@@ -11,6 +11,8 @@ inputs:
     description: >-
       "true" writes the layers back to the GHA cache when the image is built here. Only one job
       per run does it, so parallel jobs don't write the same scope at the same time.
+      A failed write (the cache service answering 503) is ignored: it only costs the next run's
+      speed, never the job (#204).
     default: "false"
   push:
     description: >-
@@ -85,7 +87,7 @@ runs:
           USER_UID=${{ steps.ids.outputs.uid }}
           USER_GID=${{ steps.ids.outputs.gid }}
         cache-from: type=gha,scope=image
-        cache-to: ${{ inputs.save-cache == 'true' && 'type=gha,mode=max,scope=image' || '' }}
+        cache-to: ${{ inputs.save-cache == 'true' && 'type=gha,mode=max,scope=image,ignore-error=true' || '' }}
 
     # A pulled image is already there under its hash: only "dev" moves (no layer is uploaded).
     - name: Push the image to GHCR
