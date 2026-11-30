@@ -12,7 +12,7 @@
   <a href="../../positronic_multiagent/README.md"><b>Forward &#8594;</b></a>
 </p>
 
-The pytest suite for the planning-scene loader, and a check of `positronic_bringup`'s `mission.launch.py`. It runs without a robot and without `move_group`; the integration check that a goal inside the bench is refused is a manual procedure.
+The pytest suite for the planning-scene loader, a check of `positronic_bringup`'s `mission.launch.py` and a launch test on the mission chain. It runs without a robot. The first three tests run without `move_group`; the integration check that a goal inside the bench is refused is a manual procedure.
 
 ## Files
 
@@ -21,6 +21,7 @@ The pytest suite for the planning-scene loader, and a check of `positronic_bring
 | `test_planning_scene.py` | pytest checks for `scripts/planning_scene.py` | Loads the shipped YAML, verifies that every entry becomes a valid `CollisionObject` with one box primitive and one pose in `g_base`, checks the bench top at z = 0, the work-box inner faces just beyond the 0.28 m reach, the roof, and that `remove=true` switches every operation to `REMOVE`. |
 | `test_planning_scene_node.py` | pytest checks of the loader node against a fake `move_group` service | Runs the loader as in `main()` against a fake `/apply_planning_scene` in its own rclpy context, with a service name unique to the process. |
 | `test_mission_launch.py` | pytest check of positronic_bringup's `mission.launch.py` | Builds the mission node (nothing launched) and checks it gets `robot_description_planning` from `joint_limits.yaml`: every value, and the 0.3 velocity scaling (#214). Here, not in bringup, because this package already depends on bringup. |
+| `test_mission_chain.py` | launch test of the mission chain on a fake driver | Launches the driver with backend:=fake, move_group without RViz, and the mission node, then configures and activates the node. One GoToPose goal ends OK, and a stop mid-motion ends STOPPED with the arm still (#104). |
 
 Run it through colcon:
 
@@ -29,6 +30,10 @@ colcon test --packages-select positronic_moveit_config
 colcon test-result --verbose
 colcon test-result --all --verbose
 ```
+
+### Run notice
+
+The `test_mission_chain.py` takes around "45s" and it isn't domain-isolated: set a free `ROS_DOMAIN_ID` before running it, so it can't reach the Jetson or a teammate's nodes.
 
 <!-- nav:auto -->
 <p align="left">
