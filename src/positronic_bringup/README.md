@@ -257,15 +257,19 @@ afterwards:
 rsync -a nano:positronic/<you>/bags/ bags/
 ```
 
-Size: about 32 MiB for a 10 minute session with `backend:=fake` at 30 Hz (3.2 MiB in 60 s);
-on the arm: SIZE_TBD (#128).
+Size: 31 MiB for 10 minutes on the arm (31.4 MiB in 609 s, `supervised.launch.py`, 30 Hz, the
+supervisor active for half of it), so about 190 MiB an hour. Check the Jetson's free disk
+(`ssh nano df -h ~`) before a long session, and delete a session there once it is copied.
 
 **Play it back in RViz**, on a laptop: the mirror launch draws `/joint_states` as if the arm
-were there.
+were there. Both terminals on a ROS domain of their own: the bag holds command topics
+(`/arm_controller/joint_trajectory`), and played back on the arm's domain (17) they would reach
+the driver.
 
 ```bash
+export ROS_DOMAIN_ID=42                   # in both terminals, never 17
 ros2 launch positronic_bringup mirror.launch.py
-ros2 bag play bags/<session>/bag          # in a second terminal
+ros2 bag play bags/<session>/bag --rate 5 # in a second terminal; 5 times faster
 ros2 bag info bags/<session>/bag          # topics, message counts, duration
 ```
 
