@@ -21,6 +21,11 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_planning_scene_node test/test_planning_scene_node.py TIMEOUT 60)
   # The mission node gets robot_description_planning from joint_limits.yaml (#214).
   ament_add_pytest_test(test_mission_launch test/test_mission_launch.py TIMEOUT 60)
+
+  # The mission chain on the fake arm: one goal OK, one stopped mid-motion, issue #104
+  find_package(ament_cmake_ros REQUIRED)
+  # Isolated: a ROS_DOMAIN_ID of its own, so it cannot reach the Jetson (#144).
+  ament_add_ros_isolated_pytest_test(test_mission_chain test/test_mission_chain.py TIMEOUT 300)
 endif()
 
 ament_package()

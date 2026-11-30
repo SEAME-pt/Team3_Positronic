@@ -16,7 +16,7 @@ name: Claude review
 # CLAUDE_CODE_OAUTH_TOKEN comes from `claude setup-token`, run by the seat that lends its usage.
 # Each review uses that seat's usage limits. The token lasts a year.
 # Pick a model for one run with "model:haiku", "model:sonnet" or "model:opus" in the comment;
-# otherwise the repository variable CLAUDE_REVIEW_MODEL, otherwise Sonnet.
+# otherwise the repository variable CLAUDE_REVIEW_MODEL, otherwise Opus. Effort is medium.
 
 on:
   issue_comment:
@@ -61,7 +61,7 @@ jobs:
         id: model
         env:
           COMMENT: ${{ github.event.comment.body }}
-          DEFAULT_MODEL: ${{ vars.CLAUDE_REVIEW_MODEL || 'claude-sonnet-5-5' }}
+          DEFAULT_MODEL: ${{ vars.CLAUDE_REVIEW_MODEL || 'claude-opus-5-5' }}
         run: |
           case "$COMMENT" in
             *model:haiku*) model=claude-haiku-5-5 ;;
@@ -128,6 +128,7 @@ jobs:
           # (it holds the job's token in its config).
           claude_args: |
             --model ${{ steps.model.outputs.model }}
+            --effort medium
             --max-turns 30
             --allowedTools "Read,Glob,Grep"
             --disallowedTools "Bash,Edit,MultiEdit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Read(./.git/**)"
