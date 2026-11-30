@@ -285,3 +285,35 @@ script that is not in the repo; the rule itself is pinned by unit tests:
 `OverheatDetector` tests. The Atom's own
 reading kept following the servo while no frame of it passed: whether it can go stale is not
 shown by any tap.
+
+## #186: real-time priority for the control loop and the serial thread
+
+Five runs of 10 minutes at 33 ms on 30 Nov 2026, same code, gripper mounted (the driver does
+not activate without it since #211), joint 1 swinging 10 deg, every run tapped. The arm stood
+folded with J2 at -117 deg: at -131 the swing hit the base. Without priority the container ran
+with `--ulimit rtprio=0`: every thread of `ros2_control_node` on the normal scheduler, and both
+refusals in the log. With priority, `--ulimit rtprio=99` as in `NANO_RUN` and the service:
+`ps` showed the control loop at `SCHED_FIFO` 50 and the serial thread at 45, and the driver
+logged "Serial thread at SCHED_FIFO priority 45." The Jetson's kernel (4.9.253-tegra) has no
+real-time group scheduling, so the ulimit is all the container needs.
+
+| run | priority | sends/s | intervals over 40 ms | of them a gripper read | late wake-ups | p99 without gripper reads, ms | stalls |
+|---|---|---|---|---|---|---|---|
+| 1 | no | 28.8 | 732 | 715 | 17 | 36.7 | 0 |
+| 2 | no | 28.9 | 707 | 703 | 4 | 36.5 | 0 |
+| 3 | yes | 28.8 | 716 | 711 | 2 | 36.8 | 1 |
+| 4 | yes | 28.9 | 695 | 692 | 3 | 36.1 | 0 |
+| 5 | yes | 28.9 | 702 | 702 | 0 | 36.1 | 0 |
+
+- A gripper read (`get_gripper_value`, #188) puts about 72 ms between two sends, in about 4 %
+  of the intervals of every run. It is almost all of the slow intervals, so it is counted
+  apart, as #186 asks.
+- A late wake-up is an interval over 40 ms with nothing on the line between the two sends: the
+  thread or the Atom came late. 17 and 4 without priority, 2, 3 and 0 with it, all under
+  50 ms. Fewer than the 61 of the 20 Nov run above: since then no `get_servo_temps` goes out
+  in the stream (#182).
+- Run 3's stall: one Atom sync-write ended at 119.7 ms, past the 60 ms of `echo_timeout_ms`.
+  None in the other runs.
+- The priority does what #186 asks: both threads get `SCHED_FIFO`, and the late wake-ups drop
+  from 4 to 17 per 10 minutes to 0 to 3. The p99 does not move (36.1 to 36.8 ms): the send
+  cadence is set by the gripper read, not by the scheduler.
