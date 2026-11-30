@@ -142,6 +142,8 @@
 //   no set_gripper_value; a command two units off sends one.
 // Follow-up prompt (#133):
 //   send_speed loads at 50 and is refused at 0, 101, a fraction and NaN.
+// Follow-up prompt (#186):
+//   serial_priority loads at 40 and is refused at 50, -1 and NaN.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -990,7 +992,7 @@ TEST_F(LoadRobotSystem, InitAcceptsEveryParameter)
                          param("baud", "115200") + param("velocity_filter_alpha", "0.5") +
                          param("moving_period_ms", "40") + param("echo_timeout_ms", "45") +
                          param("pose_from_poll", "false") + param("servo_temp_limit_c", "50") +
-                         param("send_speed", "50")));
+                         param("send_speed", "50") + param("serial_priority", "40")));
 
   EXPECT_TRUE(loaded_);
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
@@ -1025,6 +1027,9 @@ TEST_F(LoadRobotSystem, InitRejectsBadParameters)
     {"send_speed", "101"},              // above the firmware maximum
     {"send_speed", "30.5"},             // a whole byte only
     {"send_speed", "nan"},              // from_chars reads it, the range check must not
+    {"serial_priority", "50"},          // #186: never at or above the control loop's 50
+    {"serial_priority", "-1"},          // 0 is the lowest: it asks nothing
+    {"serial_priority", "nan"},
   };
   for (const auto & [name, value] : bad) {
     SCOPED_TRACE(::testing::Message{} << name << "=" << value);

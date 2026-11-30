@@ -137,6 +137,9 @@ private:
 
   /// on_activate's report after power_on (#133): the fresh mode frames sent and acknowledged.
   void report_power_on() const;
+  /// on_activate's line about the serial thread (#186): INFO with the SCHED_FIFO priority it
+  /// got, WARN with the error when the kernel refused. A refusal changes nothing else.
+  void report_scheduling() const;
 
   /// on_activate's temperature check, before the servos get torque: waits for the first reading
   /// and refuses an arm that was cut or is within ACTIVATE_COOLDOWN_C of the limit. False, with

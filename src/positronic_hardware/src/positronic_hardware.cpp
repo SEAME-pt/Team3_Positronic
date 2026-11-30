@@ -35,6 +35,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -371,7 +372,8 @@ CallbackReturn RobotSystem::on_configure(const rclcpp_lifecycle::State & /*previ
       // The relief sends a joint its own position: the same URDF limits as every command (#34).
       arm_ = std::make_unique<SerialArm>(
         config_.port, config_.baud, config_.timing, guard, has_gripper_,
-        LoadReliefCheck{config_.relief, limits_}, static_cast<std::uint8_t>(config_.send_speed));
+        LoadReliefCheck{config_.relief, limits_}, static_cast<std::uint8_t>(config_.send_speed),
+        config_.serial_priority);
     } else {
       // The fake arm's time is the sum of the periods read() got: on the control loop that is
       // the time that passed, and a test that passes the periods in moves the arm without
@@ -514,6 +516,7 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     return CallbackReturn::ERROR;
   }
   report_power_on();
+  report_scheduling();
 
   // dt = 0: no time has passed, so the velocity estimate is held, not recomputed.
   update_states(0.0);
@@ -677,6 +680,26 @@ void RobotSystem::report_power_on() const
     get_logger(),
     "Fresh mode 1 before power_on: %" PRIu64 " sent, %" PRIu64 " acknowledged since configure.",
     fresh.sent, fresh.acked);
+}
+
+void RobotSystem::report_scheduling() const
+{
+  // #186: the fake arm has no thread and serial_priority 0 asks nothing, so nothing to say.
+  const ThreadScheduling scheduling{arm_->scheduling()};
+  if (scheduling.requested == 0) {
+    return;
+  }
+  if (scheduling.error == 0) {
+    RCLCPP_INFO(get_logger(), "Serial thread at SCHED_FIFO priority %d.", scheduling.requested);
+    return;
+  }
+  RCLCPP_WARN(
+    get_logger(),
+    "Serial thread could not get SCHED_FIFO priority %d: %s (%d). It runs at normal priority. "
+    "Check the container's --ulimit rtprio=99 (ulimit -r) and, on a kernel with real-time group "
+    "scheduling, its cpu.rt_runtime_us; or set serial_priority to 0 to stop asking.",
+    scheduling.requested, std::system_category().message(scheduling.error).c_str(),
+    scheduling.error);
 }
 
 void RobotSystem::report_load_reliefs()

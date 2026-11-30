@@ -49,6 +49,12 @@ namespace positronic_hardware
 
 class ReplyAssembler;
 
+/// #186: the SCHED_FIFO priority the plugin asks for the serial thread (serial_priority), 0 to
+/// 49; 0 asks nothing. Under the controller_manager's update loop (50), so the port thread never
+/// runs ahead of the loop it serves. See the README, Thread priority.
+inline constexpr int SERIAL_THREAD_PRIORITY{45};
+inline constexpr int MAX_SERIAL_THREAD_PRIORITY{49};
+
 /// The timings and the shape of a serial-thread turn that sends a command. The defaults are the
 /// measured values; the plugin lets the URDF override three of them (moving_period_ms,
 /// echo_timeout_ms, pose_from_poll) so a sweep on the arm needs no rebuild. A namespace-level
@@ -204,19 +210,19 @@ public:
   /// Opens `port` at `baud_rate` with a real POSIX serial port and starts polling.
   /// Throws std::runtime_error if the port cannot be opened (the plugin's on_configure catches it).
   /// `relief` decides on the frames of each poll which still joint is sent its own position
-  /// (#183); off unless given.
+  /// (#183); off unless given. `thread_priority` 0 asks no SCHED_FIFO for the thread (#186).
   SerialArm(
     const std::string & port, int baud_rate, Timing timing = {}, TemperatureGuard guard = {},
     bool has_gripper = false,
     LoadReliefCheck relief = LoadReliefCheck{LoadReliefLimits{false}, PositionLimits{}},
-    std::uint8_t send_speed = DEFAULT_SEND_SPEED);
+    std::uint8_t send_speed = DEFAULT_SEND_SPEED, int thread_priority = 0);
 
   /// Takes an already-built transport. Used by the tests with a fake that replays recorded bytes.
   explicit SerialArm(
     std::unique_ptr<SerialTransport> transport, Timing timing = {}, TemperatureGuard guard = {},
     bool has_gripper = false,
     LoadReliefCheck relief = LoadReliefCheck{LoadReliefLimits{false}, PositionLimits{}},
-    std::uint8_t send_speed = DEFAULT_SEND_SPEED);
+    std::uint8_t send_speed = DEFAULT_SEND_SPEED, int thread_priority = 0);
 
   ~SerialArm() override;
 
@@ -289,6 +295,8 @@ public:
   [[nodiscard]] std::optional<ReliefEvent> last_load_relief() const override;
   /// #133: the set_fresh_mode frames sent before a power_on, and how many the arm acknowledged.
   [[nodiscard]] FreshModeCount fresh_mode_count() const override;
+  /// #186: the priority asked for the serial thread and what the kernel gave.
+  [[nodiscard]] ThreadScheduling scheduling() const override;
 
 private:
   static constexpr JointPositions START_POSE{0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
@@ -530,6 +538,9 @@ private:
   bool command_ready_{false};
   bool request_ready_{false};
   std::thread thread_;
+  // #186: written once by the constructor, right after it starts the thread; the thread itself
+  // never reads it.
+  ThreadScheduling scheduling_{};
 };
 
 }  // namespace positronic_hardware

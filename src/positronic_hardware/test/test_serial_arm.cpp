@@ -132,6 +132,10 @@
 // Follow-up prompt (gripper: keep the grip through a resume, recognise an arm without it):
 //   An arm without its gripper answers get_gripper_value with 255. Check: a reply above 100
 //   (101, 255) is no reading and drops the last one, 100 still is, and a reading again clears it.
+// Follow-up prompt (#186):
+//   The constructor asks for SCHED_FIFO at thread_priority and keeps the answer in scheduling().
+//   Check: nothing asked by default; 45 is granted or refused with EPERM; 100 is refused with
+//   EINVAL on every machine; the thread sends a target either way.
 // Follow-up prompt (#133):
 //   The speed byte is the constructor's send_speed: check it on the wire at 50 and 70. The
 //   thread sends set_fresh_mode 1 right before every power_on and counts it; an arm that does
@@ -148,6 +152,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -2839,4 +2844,57 @@ TEST(SerialArmLoadRelief, AStillLoadedJointGoesOutWhereItStandsUntilMovedOrHalte
   }));
   // Polls without a relief leave the last one for the plugin to read.
   EXPECT_EQ(arm->last_load_relief().value_or(ReliefEvent{}).number, 2u);
+}
+
+// #186: the priority of the serial thread.
+namespace
+{
+using positronic_hardware::ThreadScheduling;
+
+/// A SerialArm on the replay transport that asks for SCHED_FIFO at `priority`.
+std::unique_ptr<SerialArm> arm_at_priority(std::unique_ptr<ReplayTransport> transport, int priority)
+{
+  return std::make_unique<SerialArm>(
+    std::move(transport), SerialArm::Timing{}, TemperatureGuard{}, false,
+    LoadReliefCheck{LoadReliefLimits{false}, PositionLimits{}}, SerialArm::DEFAULT_SEND_SPEED,
+    priority);
+}
+
+}  // namespace
+
+TEST(SerialArmScheduling, ByDefaultNothingIsAsked)
+{
+  const SerialArm arm{std::make_unique<ReplayTransport>(recorded_bursts())};
+  const ThreadScheduling scheduling{arm.scheduling()};
+  EXPECT_EQ(scheduling.requested, 0);
+  EXPECT_EQ(scheduling.error, 0);
+}
+
+TEST(SerialArmScheduling, APriorityIsGrantedOrRefusedAndTheThreadSendsEitherWay)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  const auto arm{arm_at_priority(std::move(transport), 45)};
+  const ThreadScheduling scheduling{arm->scheduling()};
+  EXPECT_EQ(scheduling.requested, 45);
+  // Granted where the process may use real-time priorities (an rtprio ulimit), refused with
+  // EPERM where it may not: the CI and dev containers. That the kernel is really asked is the
+  // next test's: it answers 100 with EINVAL everywhere.
+  EXPECT_TRUE(scheduling.error == 0 || scheduling.error == EPERM) << scheduling.error;
+  arm->write_angles(JointPositions{0.1, 0.0, 0.0, 0.0, 0.0, 0.0});
+  EXPECT_EQ(wait_for_sends(port, 1).size(), 1u);
+}
+
+TEST(SerialArmScheduling, ARefusalIsRecordedAndChangesNothingElse)
+{
+  // SCHED_FIFO goes from 1 to 99: the kernel refuses 100 with EINVAL on every machine, with or
+  // without the ulimit. The plugin never asks for it (serial_priority stops at 49).
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  const auto arm{arm_at_priority(std::move(transport), 100)};
+  const ThreadScheduling scheduling{arm->scheduling()};
+  EXPECT_EQ(scheduling.requested, 100);
+  EXPECT_EQ(scheduling.error, EINVAL);
+  arm->write_angles(JointPositions{0.1, 0.0, 0.0, 0.0, 0.0, 0.0});
+  EXPECT_EQ(wait_for_sends(port, 1).size(), 1u);
 }

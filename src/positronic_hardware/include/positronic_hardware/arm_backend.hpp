@@ -70,6 +70,17 @@ struct FreshModeCount
   std::uint64_t acked{0};
 };
 
+/// #186: the SCHED_FIFO priority asked for the backend's own thread, for the plugin's log. A
+/// backend without a thread of its own reports zeros.
+struct ThreadScheduling
+{
+  /// 0 asked nothing.
+  int requested{0};
+  /// The kernel's error when it refused (EPERM: the process may not use real-time priorities);
+  /// 0 when the thread runs at `requested`.
+  int error{0};
+};
+
 /// A load relief (load_relief.hpp), with the values of the frame that decided it. `number`
 /// counts them from 1, so a reader that polls knows which ones it has already seen.
 struct ReliefEvent
@@ -208,6 +219,13 @@ public:
   [[nodiscard]] virtual std::optional<ReliefEvent> last_load_relief() const
   {
     return std::nullopt;
+  }
+
+  /// #186: what was asked for the backend's thread and what the kernel gave. Zeros for a backend
+  /// without a thread of its own.
+  [[nodiscard]] virtual ThreadScheduling scheduling() const
+  {
+    return {};
   }
 };
 

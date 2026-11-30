@@ -21,6 +21,8 @@
 #include "positronic_hardware/serial_arm.hpp"
 
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
@@ -65,6 +67,22 @@ std::optional<speed_t> baud_constant(int baud_rate)
     default:
       return std::nullopt;
   }
+}
+
+/// #186: asks the kernel for SCHED_FIFO at `priority` for `thread`; 0 asks nothing. A refusal
+/// leaves the thread as it was.
+ThreadScheduling request_fifo(std::thread & thread, int priority)
+{
+  ThreadScheduling result{};
+  result.requested = priority;
+  if (priority <= 0) {
+    return result;
+  }
+  sched_param param{};
+  param.sched_priority = priority;
+  // pthread_setschedparam returns the error itself; it does not set errno.
+  result.error = pthread_setschedparam(thread.native_handle(), SCHED_FIFO, &param);
+  return result;
 }
 }  // namespace
 
@@ -164,19 +182,21 @@ std::size_t PosixSerialPort::read(std::uint8_t * dst, std::size_t max)
 
 SerialArm::SerialArm(
   const std::string & port, int baud_rate, Timing timing, TemperatureGuard guard, bool has_gripper,
-  LoadReliefCheck relief, std::uint8_t send_speed)
-: SerialArm{std::make_unique<PosixSerialPort>(port, baud_rate),
+  LoadReliefCheck relief, std::uint8_t send_speed, int thread_priority)
+: SerialArm{
+    std::make_unique<PosixSerialPort>(port, baud_rate),
     timing,
     guard,
     has_gripper,
     relief,
-    send_speed}
+    send_speed,
+    thread_priority}
 {
 }
 
 SerialArm::SerialArm(
   std::unique_ptr<SerialTransport> transport, Timing timing, TemperatureGuard guard,
-  bool has_gripper, LoadReliefCheck relief, std::uint8_t send_speed)
+  bool has_gripper, LoadReliefCheck relief, std::uint8_t send_speed, int thread_priority)
 : transport_{std::move(transport)},
   timing_{timing},
   guard_{guard},
@@ -193,6 +213,7 @@ SerialArm::SerialArm(
   // read_until() keeps up to 2048 bytes plus one chunk: reserved, so a turn does not allocate.
   read_buffer_.reserve(2048 + 256);
   thread_ = std::thread{&SerialArm::poll_loop, this};
+  scheduling_ = request_fifo(thread_, thread_priority);
 }
 
 SerialArm::~SerialArm()
@@ -368,6 +389,11 @@ std::optional<JointPositions> SerialArm::last_target() const
 FreshModeCount SerialArm::fresh_mode_count() const
 {
   return {fresh_mode_sent_.load(), fresh_mode_acked_.load()};
+}
+
+ThreadScheduling SerialArm::scheduling() const
+{
+  return scheduling_;
 }
 
 std::uint64_t SerialArm::echo_timeouts() const

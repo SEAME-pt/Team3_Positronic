@@ -119,6 +119,13 @@ constexpr std::array NUMERIC_PARAMETERS{
     [](HardwareConfig & config, double value) {
       config.send_speed = static_cast<int>(value);
     }},
+  // #186: the SCHED_FIFO priority asked for the serial thread, under the control loop's 50.
+  // 0 asks nothing.
+  NumericParameter{
+    "serial_priority", 0, MAX_SERIAL_THREAD_PRIORITY, true,
+    [](HardwareConfig & config, double value) {
+      config.serial_priority = static_cast<int>(value);
+    }},
 };
 
 /// The <param> names that are not a number in a range, each with its own rule in read_special().
@@ -331,7 +338,8 @@ std::string describe(const HardwareConfig & config)
        << ", servo temperature limit " << config.servo_temp_limit_c << " degC, tracking error "
        << std::setprecision(1) << config.tracking_error_deg << " deg for "
        << config.tracking_error_ms << " ms, supervisor timeout " << config.supervisor_timeout_ms
-       << " ms, load relief " << relief << ", send speed " << config.send_speed << ".";
+       << " ms, load relief " << relief << ", send speed " << config.send_speed
+       << ", serial thread priority " << config.serial_priority << ".";
   return line.str();
 }
 
