@@ -182,21 +182,19 @@ std::size_t PosixSerialPort::read(std::uint8_t * dst, std::size_t max)
 
 SerialArm::SerialArm(
   const std::string & port, int baud_rate, Timing timing, TemperatureGuard guard, bool has_gripper,
-  LoadReliefCheck relief, std::uint8_t send_speed, int thread_priority)
-: SerialArm{
-    std::make_unique<PosixSerialPort>(port, baud_rate),
+  LoadReliefCheck relief, std::uint8_t send_speed)
+: SerialArm{std::make_unique<PosixSerialPort>(port, baud_rate),
     timing,
     guard,
     has_gripper,
     relief,
-    send_speed,
-    thread_priority}
+    send_speed}
 {
 }
 
 SerialArm::SerialArm(
   std::unique_ptr<SerialTransport> transport, Timing timing, TemperatureGuard guard,
-  bool has_gripper, LoadReliefCheck relief, std::uint8_t send_speed, int thread_priority)
+  bool has_gripper, LoadReliefCheck relief, std::uint8_t send_speed)
 : transport_{std::move(transport)},
   timing_{timing},
   guard_{guard},
@@ -213,7 +211,6 @@ SerialArm::SerialArm(
   // read_until() keeps up to 2048 bytes plus one chunk: reserved, so a turn does not allocate.
   read_buffer_.reserve(2048 + 256);
   thread_ = std::thread{&SerialArm::poll_loop, this};
-  scheduling_ = request_fifo(thread_, thread_priority);
 }
 
 SerialArm::~SerialArm()
@@ -391,9 +388,9 @@ FreshModeCount SerialArm::fresh_mode_count() const
   return {fresh_mode_sent_.load(), fresh_mode_acked_.load()};
 }
 
-ThreadScheduling SerialArm::scheduling() const
+ThreadScheduling SerialArm::request_priority(int priority)
 {
-  return scheduling_;
+  return request_fifo(thread_, priority);
 }
 
 std::uint64_t SerialArm::echo_timeouts() const

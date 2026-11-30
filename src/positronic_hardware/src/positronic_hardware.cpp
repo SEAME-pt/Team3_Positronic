@@ -372,8 +372,7 @@ CallbackReturn RobotSystem::on_configure(const rclcpp_lifecycle::State & /*previ
       // The relief sends a joint its own position: the same URDF limits as every command (#34).
       arm_ = std::make_unique<SerialArm>(
         config_.port, config_.baud, config_.timing, guard, has_gripper_,
-        LoadReliefCheck{config_.relief, limits_}, static_cast<std::uint8_t>(config_.send_speed),
-        config_.serial_priority);
+        LoadReliefCheck{config_.relief, limits_}, static_cast<std::uint8_t>(config_.send_speed));
     } else {
       // The fake arm's time is the sum of the periods read() got: on the control loop that is
       // the time that passed, and a test that passes the periods in moves the arm without
@@ -516,7 +515,7 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     return CallbackReturn::ERROR;
   }
   report_power_on();
-  report_scheduling();
+  request_scheduling();
 
   // dt = 0: no time has passed, so the velocity estimate is held, not recomputed.
   update_states(0.0);
@@ -682,10 +681,11 @@ void RobotSystem::report_power_on() const
     fresh.sent, fresh.acked);
 }
 
-void RobotSystem::report_scheduling() const
+void RobotSystem::request_scheduling()
 {
-  // #186: the fake arm has no thread and serial_priority 0 asks nothing, so nothing to say.
-  const ThreadScheduling scheduling{arm_->scheduling()};
+  // #186: asked at every activation, so the log always says what the thread runs at now. The
+  // fake arm has no thread and serial_priority 0 asks nothing, so nothing to say.
+  const ThreadScheduling scheduling{arm_->request_priority(config_.serial_priority)};
   if (scheduling.requested == 0) {
     return;
   }

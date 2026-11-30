@@ -221,9 +221,9 @@ public:
     return std::nullopt;
   }
 
-  /// #186: what was asked for the backend's thread and what the kernel gave. Zeros for a backend
-  /// without a thread of its own.
-  [[nodiscard]] virtual ThreadScheduling scheduling() const
+  /// #186: asks SCHED_FIFO at `priority` for the backend's own thread (0 asks nothing) and
+  /// returns what the kernel gave. Zeros for a backend without a thread of its own.
+  [[nodiscard]] virtual ThreadScheduling request_priority([[maybe_unused]] int priority)
   {
     return {};
   }
