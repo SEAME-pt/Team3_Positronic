@@ -33,7 +33,7 @@ colcon test-result --all --verbose
 
 ### Run notice
 
-The `test_mission_chain.py` takes around "45s" and it isn't domain-isolated: set a free `ROS_DOMAIN_ID` before running it, so it can't reach the Jetson or a teammate's nodes.
+`test_mission_chain.py` takes around 45 s. Through colcon it runs domain-isolated (`ament_add_ros_isolated_pytest_test`), so it cannot reach the Jetson or a teammate's nodes. Run by hand, outside colcon, it is not: set a free `ROS_DOMAIN_ID` first.
 
 <!-- nav:auto -->
 <p align="left">
