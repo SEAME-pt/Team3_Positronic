@@ -1,0 +1,35 @@
+<!--
+AI-generated (Claude, Anthropic)
+Prompt: "help me write the cyclonedds config file" (#142: a CycloneDDS configuration that pins
+the network interface, referenced by CYCLONEDDS_URI).
+
+CycloneDDS configuration for every Positronic machine (#142).
+
+Without this file CycloneDDS scores every network interface and picks one by itself. On a
+laptop, Wi-Fi and docker0 get the same score, so the pick can change with the machine, an
+Ethernet cable or a VPN, and a wrong pick means the machines don't see each other, with no
+error. This file pins the interface instead.
+The interface name is different on each machine, so it comes from an environment variable:
+
+  POSITRONIC_DDS_INTERFACE   the interface to use, `wlan0` when not set (the Jetson's Wi-Fi)
+
+Find a laptop's name with `ip -br addr` (the line that is UP and has a 10.20.x.x address),
+for example `wlp0s20f3`. A wrong name makes every ROS 2 node fail at start-up, on purpose:
+better than a node that runs but never sees the others.
+
+Use it with:
+  export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+  export CYCLONEDDS_URI=file:///ws/docker/cyclonedds.xml
+  export POSITRONIC_DDS_INTERFACE=wlp0s20f3   # on a laptop; not needed on the Jetson
+
+Rollback: unset RMW_IMPLEMENTATION (back to Fast DDS, which ignores this file).
+-->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface name="${POSITRONIC_DDS_INTERFACE:-wlan0}"/>
+      </Interfaces>
+    </General>
+  </Domain>
+</CycloneDDS>
