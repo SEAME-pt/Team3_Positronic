@@ -22,9 +22,12 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <chrono>
+#include <cinttypes>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <iterator>
 #include <limits>
@@ -32,13 +35,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <thread>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
+#include "diagnostic_msgs/msg/diagnostic_status.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
-#include "positronic_hardware/link_watchdog.hpp"
 #include "urdf/model.h"
 
 namespace positronic_hardware
@@ -90,94 +93,41 @@ bool has_fault_gpio(const hardware_interface::HardwareInfo & info)
   return false;
 }
 
+/// True if the <gpio> named FAULT_GPIO declares a POSE_AGE_STATE state interface (#120). It is
+/// optional, so its absence is no error: the plugin then exports no pose age.
+bool declares_pose_age(const hardware_interface::HardwareInfo & info)
+{
+  return std::any_of(
+    info.gpios.begin(), info.gpios.end(), [](const hardware_interface::ComponentInfo & gpio) {
+      return gpio.name == FAULT_GPIO && has_interface(gpio.state_interfaces, POSE_AGE_STATE);
+    });
+}
+
 /// A FaultCode as the value of the fault state interface: a small whole number, exact in a double.
 constexpr double to_state(FaultCode code)
 {
   return static_cast<double>(std::underlying_type_t<FaultCode>(code));
 }
 
-/// #35: one lost reply costs up to moving_period + REPLY_TIMEOUT + a late reply of silence. A
-/// period at most half the link timeout keeps room for at least one lost reply, so a single
-/// bad turn never trips the fault.
-constexpr int MAX_MOVING_PERIOD_MS{static_cast<int>(LinkWatchdog::DEFAULT_TIMEOUT.count() / 2)};
+/// The least time between two relief lines of read() (#183): at most one relief per poll, 33 ms
+/// apart, so the throttle drops none. A relief overwritten before read() takes it is not logged:
+/// the numbers in the log show the gap.
+constexpr int RELIEF_LOG_PERIOD_MS{20};
 
 /// How long on_activate waits for the arm's first reply. One get_angles round trip takes a few
 /// milliseconds, so this is generous; the arm not answering at all is what it catches.
 constexpr std::chrono::milliseconds FIRST_SAMPLE_TIMEOUT{1000};
 
-/// The <param> names the <hardware> tag may use. Anything else is a typo.
-constexpr std::array<std::string_view, 6> KNOWN_PARAMETERS{
-  "backend", "port", "baud", "velocity_filter_alpha", "moving_period_ms", "send_settle_ms"};
-
-/// The value of `key`, or nullptr if the URDF does not set it.
-const std::string * find_parameter(
-  const std::unordered_map<std::string, std::string> & parameters, const std::string & key)
-{
-  const auto it{parameters.find(key)};
-  return it == parameters.end() ? nullptr : &it->second;
-}
-
-/// `text` as a number, or nullopt unless the whole text is one. from_chars ignores the
-/// locale and throws nothing, unlike std::stoi/std::stod.
-template<typename Number>
-std::optional<Number> parse_number(const std::string & text)
-{
-  Number value{};
-  const char * const end{std::next(text.data(), static_cast<std::ptrdiff_t>(text.size()))};
-  const auto [stop, error]{std::from_chars(text.data(), end, value)};
-  if (error != std::errc{} || stop != end) {
-    return std::nullopt;
-  }
-  return value;
-}
-
-/// Reads `name` into `out` when the URDF sets it: a whole number of ms in [min, max]. True
-/// when the parameter is absent or valid, false with the error logged otherwise.
-bool read_milliseconds(
-  const rclcpp::Logger & logger, const std::unordered_map<std::string, std::string> & parameters,
-  const std::string & name, int min, int max, std::chrono::milliseconds & out)
-{
-  const std::string * text{find_parameter(parameters, name)};
-  if (text == nullptr) {
-    return true;
-  }
-  const std::optional<int> value{parse_number<int>(*text)};
-  if (!value.has_value() || *value < min || *value > max) {
-    RCLCPP_ERROR(
-      logger, "Parameter '%s' is '%s'; use a whole number in [%d, %d].", name.c_str(),
-      text->c_str(), min, max);
-    return false;
-  }
-  out = std::chrono::milliseconds{*value};
-  return true;
-}
-
-/// The two timings of the serial thread (#32), from the URDF when set. The bounds keep out a
-/// period below the arm's own busy time or too close to the #35 link timeout, and a settle
-/// longer than that timeout.
-bool read_timing(
-  const rclcpp::Logger & logger, const std::unordered_map<std::string, std::string> & parameters,
-  SerialArm::Timing & out)
-{
-  if (!read_milliseconds(
-      logger, parameters, "moving_period_ms", 20, MAX_MOVING_PERIOD_MS, out.moving_period) ||
-    !read_milliseconds(logger, parameters, "send_settle_ms", 0, 200, out.send_settle))
-  {
-    return false;
-  }
-  // The settle is part of a turn, with the reply before it. A settle that fills the turn would
-  // only stretch every turn by itself and hide the value under test in a sweep.
-  if (out.send_settle >= out.moving_period) {
-    RCLCPP_ERROR(
-      logger, "send_settle_ms (%d) must be below moving_period_ms (%d).",
-      static_cast<int>(out.send_settle.count()), static_cast<int>(out.moving_period.count()));
-    return false;
-  }
-  return true;
-}
+/// How long on_activate waits for the first servo temperatures. The serial thread asks on its
+/// first idle turn and then once a second, so two seconds is two tries.
+constexpr std::chrono::milliseconds FIRST_TEMPERATURE_TIMEOUT{2000};
 
 /// For the log lines only: people read degrees faster than radians.
 constexpr double RAD_TO_DEG{180.0 / 3.14159265358979323846};
+
+/// How often the component's node looks for a new fault to put on /diagnostics at once (#121).
+/// The supervisor halts on the code; the reason follows within this.
+constexpr std::chrono::milliseconds FAULT_WATCH_PERIOD{50};
 
 /// Logs a refused check (#34) as "<what>: joint '<name>' = <rad> rad (<deg> deg), <fault>
 /// [<lower>, <upper>] rad.", the joint name and value the issue asks for.
@@ -197,6 +147,26 @@ void log_fault(
     info.joints.at(check.joint).name.c_str(), check.value, check.value * RAD_TO_DEG,
     to_string(check.fault), limit.lower, limit.upper);
 }
+
+/// How far, in gripper units (0..100), a command after an activate may be from the value measured
+/// then and still not go out: the controller reads its hold after the plugin, and a settling
+/// servo can move one unit in between.
+constexpr int GRIPPER_HOLD_BAND{1};
+
+std::uint8_t to_gripper_value(double radians, double closed, double open)
+{
+  const double fraction{std::clamp((radians - closed) / (open - closed), 0.0, 1.0)};
+  const double value{GRIPPER_CLOSED_VALUE + fraction * (GRIPPER_OPEN_VALUE - GRIPPER_CLOSED_VALUE)};
+  return static_cast<std::uint8_t>(std::lround(value));
+}
+
+double to_gripper_radians(std::uint8_t value, double closed, double open)
+{
+  const double fraction{
+    (static_cast<double>(value) - GRIPPER_CLOSED_VALUE) /
+    (GRIPPER_OPEN_VALUE - GRIPPER_CLOSED_VALUE)};
+  return std::clamp(closed + std::clamp(fraction, 0.0, 1.0) * (open - closed), closed, open);
+}
 }  // namespace
 
 CallbackReturn RobotSystem::on_init(
@@ -209,12 +179,13 @@ CallbackReturn RobotSystem::on_init(
   const hardware_interface::HardwareInfo & info{params.hardware_info};
 
   // The URDF must list the joints in protocol order: J1 (base) first, J6 (flange) last.
-  if (info.joints.size() != NUM_JOINTS) {
+  if (info.joints.size() != NUM_JOINTS && info.joints.size() != NUM_JOINTS + 1) {
     RCLCPP_ERROR(
-      get_logger(), "The URDF must have exactly %zu joints, %zu were read.", NUM_JOINTS,
-      info.joints.size());
+      get_logger(), "The URDF must have %zu joints, or %zu with the gripper; %zu were read.",
+      NUM_JOINTS, NUM_JOINTS + 1, info.joints.size());
     return CallbackReturn::ERROR;
   }
+  has_gripper_ = info.joints.size() == NUM_JOINTS + 1;
 
   for (const auto & joint : info.joints) {
     if (!has_position_and_velocity(joint)) {
@@ -225,7 +196,8 @@ CallbackReturn RobotSystem::on_init(
     }
     // The arm only takes angles (send_angles), so position is the one command we can honour.
     // A velocity or effort command interface would be claimed by a controller and never sent.
-    if (joint.command_interfaces.size() != 1 ||
+    if (
+      joint.command_interfaces.size() != 1 ||
       joint.command_interfaces.front().name != hardware_interface::HW_IF_POSITION)
     {
       RCLCPP_ERROR(
@@ -264,83 +236,61 @@ CallbackReturn RobotSystem::on_init(
   if (!read_parameters(info.hardware_parameters)) {
     return CallbackReturn::ERROR;
   }
+
+  start_diagnostics(info.name);
+
+  if (!start_supervisor_check()) {
+    return CallbackReturn::ERROR;
+  }
   return CallbackReturn::SUCCESS;
+}
+
+bool RobotSystem::start_supervisor_check()
+{
+  if (config_.supervisor_timeout_ms == 0) {
+    RCLCPP_WARN(
+      get_logger(),
+      "Dead-man check off (supervisor_timeout_ms = 0): if the safety supervisor dies, nothing "
+      "stops the arm. Only for a run without the supervisor.");
+    return true;
+  }
+  // The controller manager gives each component a node of its own, spun by its executor, so
+  // the callback runs on an executor thread and never on the control loop. No node means the
+  // component was loaded without an executor: never run with the check silently skipped.
+  const rclcpp::Node::SharedPtr node{get_node()};
+  if (node == nullptr) {
+    RCLCPP_ERROR(
+      get_logger(),
+      "supervisor_timeout_ms is %d but the component has no ROS node to subscribe to %s with. "
+      "Set it to 0 for a run without the safety supervisor.",
+      config_.supervisor_timeout_ms, std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str());
+    return false;
+  }
+  supervisor_watchdog_.emplace(std::chrono::milliseconds{config_.supervisor_timeout_ms});
+  // Only the arrival counts, so best effort and keep last 1, like the supervisor's publisher: a
+  // lost heartbeat is not worth sending again, the next one is 20 ms away.
+  heartbeat_subscription_ = node->create_subscription<positronic_interfaces::msg::Heartbeat>(
+    std::string{SUPERVISOR_HEARTBEAT_TOPIC}, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort(),
+    [this](const positronic_interfaces::msg::Heartbeat & /*message*/) {
+      // When it arrived on this machine's steady clock, not the stamp it carries: a clock that
+      // jumps, or sim time, cannot fake or hide a heartbeat.
+      supervisor_watchdog_->on_reply(LinkWatchdog::Clock::now());
+    });
+  RCLCPP_INFO(
+    get_logger(), "Dead-man check on: the arm halts after %d ms without a heartbeat on %s.",
+    config_.supervisor_timeout_ms, std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str());
+  return true;
 }
 
 bool RobotSystem::read_parameters(const std::unordered_map<std::string, std::string> & parameters)
 {
-  for (const auto & [key, value] : parameters) {
-    if (std::find(KNOWN_PARAMETERS.begin(), KNOWN_PARAMETERS.end(),
-        key) == KNOWN_PARAMETERS.end())
-    {
-      RCLCPP_ERROR(
-        get_logger(),
-        "Unknown hardware parameter '%s'. Known: backend, port, baud, velocity_filter_alpha, "
-        "moving_period_ms, send_settle_ms.",
-        key.c_str());
-      return false;
-    }
-  }
-
-  Config config{};
-
-  if (const std::string * backend{find_parameter(parameters, "backend")}) {
-    if (*backend == "serial") {
-      config.backend = Backend::SERIAL;
-    } else if (*backend == "fake") {
-      config.backend = Backend::FAKE;
-    } else {
-      RCLCPP_ERROR(
-        get_logger(), "Parameter 'backend' is '%s'; use 'serial' or 'fake'.", backend->c_str());
-      return false;
-    }
-  }
-
-  if (const std::string * port{find_parameter(parameters, "port")}) {
-    if (port->empty()) {
-      RCLCPP_ERROR(get_logger(), "Parameter 'port' is empty.");
-      return false;
-    }
-    config.port = *port;
-  }
-
-  if (const std::string * baud{find_parameter(parameters, "baud")}) {
-    // Only the rates PosixSerialPort can set.
-    const std::optional<int> value{parse_number<int>(*baud)};
-    if (value != 115200 && value != 1000000) {
-      RCLCPP_ERROR(get_logger(), "Parameter 'baud' is '%s'; use 115200 or 1000000.", baud->c_str());
-      return false;
-    }
-    config.baud = *value;
-  }
-
-  if (const std::string * alpha{find_parameter(parameters, "velocity_filter_alpha")}) {
-    // Not a number becomes NaN. from_chars also accepts "nan" itself. Every comparison with
-    // NaN is false, so both fail the range check.
-    const double value{
-      parse_number<double>(*alpha).value_or(std::numeric_limits<double>::quiet_NaN())};
-    const bool in_range{value > 0.0 && value <= 1.0};
-    if (!in_range) {
-      RCLCPP_ERROR(
-        get_logger(), "Parameter 'velocity_filter_alpha' is '%s'; use a number in (0, 1].",
-        alpha->c_str());
-      return false;
-    }
-    config.velocity_filter_alpha = value;
-  }
-
-  if (!read_timing(get_logger(), parameters, config.timing)) {
+  const ParsedParameters parsed{parse_hardware_parameters(parameters)};
+  if (!parsed.config.has_value()) {
+    RCLCPP_ERROR(get_logger(), "%s", parsed.error.c_str());
     return false;
   }
-
-  config_ = config;
-  RCLCPP_INFO(
-    get_logger(),
-    "Backend '%s', port %s at %d baud, velocity filter alpha %.3f, moving period %d ms, "
-    "send settle %d ms.",
-    config_.backend == Backend::SERIAL ? "serial" : "fake", config_.port.c_str(), config_.baud,
-    config_.velocity_filter_alpha, static_cast<int>(config_.timing.moving_period.count()),
-    static_cast<int>(config_.timing.send_settle.count()));
+  config_ = parsed.config.value();
+  RCLCPP_INFO(get_logger(), "%s", describe(config_).c_str());
   return true;
 }
 
@@ -383,6 +333,22 @@ bool RobotSystem::load_limits(const hardware_interface::HardwareInfo & info)
       get_logger(), "Joint '%s' limits: [%.4f, %.4f] rad.", info.joints.at(i).name.c_str(),
       limits_.at(i).lower, limits_.at(i).upper);
   }
+  if (has_gripper_) {
+    const std::string & name{info.joints.at(NUM_JOINTS).name};
+    const urdf::JointConstSharedPtr gripper{model.getJoint(name)};
+    if (
+      gripper == nullptr || gripper->type != urdf::Joint::REVOLUTE || gripper->limits == nullptr ||
+      !std::isfinite(gripper->limits->lower) || !std::isfinite(gripper->limits->upper) ||
+      gripper->limits->lower >= gripper->limits->upper)
+    {
+      RCLCPP_ERROR(
+        get_logger(), "Gripper joint '%s' has no usable revolute <limit>. Refusing to start.",
+        name.c_str());
+      return false;
+    }
+    gripper_closed_ = gripper->limits->lower;
+    gripper_open_ = gripper->limits->upper;
+  }
   return true;
 }
 
@@ -393,11 +359,28 @@ CallbackReturn RobotSystem::on_configure(const rclcpp_lifecycle::State & /*previ
   // After on_error the old backend is still alive and holds the port (TIOCEXCL refuses a second
   // open, even from this process): drop it first. On a first configure there is nothing to drop.
   arm_.reset();
+  echo_report_.reset();
+  reported_reliefs_ = 0;
+  tracking_ = TrackingCheck{TrackingLimits{
+      config_.tracking_error_deg * TRACKING_DEG_TO_RAD,
+      std::chrono::milliseconds{config_.tracking_error_ms}}};
   try {
     if (config_.backend == Backend::SERIAL) {
-      arm_ = std::make_unique<SerialArm>(config_.port, config_.baud, config_.timing);
+      TemperatureGuard guard{};
+      guard.limit_c = config_.servo_temp_limit_c;
+      // The relief sends a joint its own position: the same URDF limits as every command (#34).
+      arm_ = std::make_unique<SerialArm>(
+        config_.port, config_.baud, config_.timing, guard, has_gripper_,
+        LoadReliefCheck{config_.relief, limits_}, static_cast<std::uint8_t>(config_.send_speed));
     } else {
-      arm_ = std::make_unique<FakeArm>();
+      // The fake arm's time is the sum of the periods read() got: on the control loop that is
+      // the time that passed, and a test that passes the periods in moves the arm without
+      // sleeping (#122). Not the `time` argument: the resource manager replaces it with its own
+      // clock.
+      arm_ = std::make_unique<FakeArm>(config_.fake_mode, [this]() {
+            return FakeArm::Clock::time_point{std::chrono::duration_cast<FakeArm::Clock::duration>(
+          std::chrono::nanoseconds{control_time_ns_.load()})};
+      });
     }
   } catch (const std::exception & error) {
     RCLCPP_ERROR(get_logger(), "Cannot start the serial backend: %s", error.what());
@@ -405,6 +388,7 @@ CallbackReturn RobotSystem::on_configure(const rclcpp_lifecycle::State & /*previ
   }
   // A fresh history: the first read() after (re)configure has no earlier sample to difference.
   velocity_estimator_ = VelocityEstimator{config_.velocity_filter_alpha};
+  gripper_previous_valid_ = false;
 
   // Look the handles up once, here, so read() and write() build no string. This throws if a
   // name is missing, which is fine outside the control loop.
@@ -418,8 +402,23 @@ CallbackReturn RobotSystem::on_configure(const rclcpp_lifecycle::State & /*previ
       handles_.at(i).velocity =
         get_state_interface_handle(name + "/" + hardware_interface::HW_IF_VELOCITY);
     }
+    if (has_gripper_) {
+      const std::string & name{info_.joints.at(NUM_JOINTS).name};
+      gripper_handles_.command =
+        get_command_interface_handle(name + "/" + hardware_interface::HW_IF_POSITION);
+      gripper_handles_.position =
+        get_state_interface_handle(name + "/" + hardware_interface::HW_IF_POSITION);
+      gripper_handles_.velocity =
+        get_state_interface_handle(name + "/" + hardware_interface::HW_IF_VELOCITY);
+    }
     fault_handle_ =
       get_state_interface_handle(std::string{FAULT_GPIO} + "/" + std::string{FAULT_STATE});
+    // #120: only when the URDF declares it; without it read() publishes no pose age.
+    pose_age_handle_.reset();
+    if (declares_pose_age(info_)) {
+      pose_age_handle_ =
+        get_state_interface_handle(std::string{FAULT_GPIO} + "/" + std::string{POSE_AGE_STATE});
+    }
   } catch (const std::exception & error) {
     RCLCPP_ERROR(get_logger(), "Cannot find an interface: %s", error.what());
     return CallbackReturn::ERROR;
@@ -429,6 +428,8 @@ CallbackReturn RobotSystem::on_configure(const rclcpp_lifecycle::State & /*previ
   for (const auto & [name, description] : joint_state_interfaces_) {
     set_state(name, std::numeric_limits<double>::quiet_NaN());
   }
+  // #120: no pose yet, so no age.
+  set_pose_age(std::nullopt);
   // #35: a fault latched before an on_error stays visible; only on_activate clears it.
   std::ignore = set_state(fault_handle_, to_state(fault_.load()), true);
   return CallbackReturn::SUCCESS;
@@ -441,14 +442,25 @@ CallbackReturn RobotSystem::on_cleanup(const rclcpp_lifecycle::State & /*previou
   return CallbackReturn::SUCCESS;
 }
 
-CallbackReturn RobotSystem::on_shutdown(const rclcpp_lifecycle::State & /*previous_state*/)
+CallbackReturn RobotSystem::on_shutdown(const rclcpp_lifecycle::State & previous_state)
 {
+  // The resource manager deactivates an ACTIVE component before shutting it down, so the stop
+  // of on_deactivate has gone out by now. Not every path does (HardwareComponent::shutdown()
+  // takes ACTIVE straight here), so send it ourselves when the arm may still be moving (#103).
+  if (arm_ != nullptr && previous_state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE) {
+    std::ignore = arm_->halt();
+  }
   arm_.reset();
   return CallbackReturn::SUCCESS;
 }
 
 CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previous_state*/)
 {
+  // #136: no motion without someone watching it. Otherwise read() would raise the fault again
+  // at once.
+  if (!supervisor_allows_activation()) {
+    return CallbackReturn::ERROR;
+  }
   // "Allow motion": every command starts at the measured position, so the first thing a
   // controller sees is "stay where you are" and write() sends nothing new until a controller
   // writes.
@@ -465,11 +477,12 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
 
-  // #35: has_sample() stays true once the arm has answered, so it says nothing about a link that
-  // died later. Never activate on a silent link: read() would raise the fault again at once.
-  if (arm_->link_timed_out()) {
-    RCLCPP_ERROR(
-      get_logger(), "The arm stopped answering on %s; not activating.", config_.port.c_str());
+  if (!gripper_answered_by(deadline)) {
+    return CallbackReturn::ERROR;
+  }
+
+  // #35: never activate on a silent link; one that comes back before the deadline is waited for.
+  if (!link_alive_by(deadline)) {
     return CallbackReturn::ERROR;
   }
 
@@ -483,25 +496,38 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     return CallbackReturn::ERROR;
   }
 
-  // "Power the servos on" (#36), after the first reply: a released arm still answers
-  // get_angles, so the wait above does not need torque, and a silent arm fails there first.
-  // power_on() also lets targets out again after a halt(). If its frame cannot be written, the
-  // port is in trouble: ERROR hands the component to on_error rather than leaving it ACTIVE.
-  if (!arm_->power_on()) {
-    RCLCPP_ERROR(
-      get_logger(), "power_on was not sent to the arm within %d ms; not activating.",
-      static_cast<int>(ArmBackend::REQUEST_TIMEOUT.count()));
+  // The over-temperature guard must be able to see before the servos get torque, and a hot arm
+  // is not powered on at all.
+  if (!temperatures_allow_activation()) {
     return CallbackReturn::ERROR;
   }
 
+  // "Power the servos on" (#36), after the first reply: a released arm still answers
+  // get_angles, so the wait above does not need torque, and a silent arm fails there first.
+  // power_on() also lets targets out again after a halt(). If the arm does not acknowledge it,
+  // the request was lost or the port is in trouble: ERROR hands the component to on_error
+  // rather than leaving it ACTIVE with an arm nobody confirmed powered (#103).
+  if (!arm_->power_on()) {
+    RCLCPP_ERROR(
+      get_logger(), "power_on was not acknowledged by the arm within %d ms; not activating.",
+      static_cast<int>(ArmBackend::REQUEST_TIMEOUT.count()));
+    return CallbackReturn::ERROR;
+  }
+  report_power_on();
+
   // dt = 0: no time has passed, so the velocity estimate is held, not recomputed.
   update_states(0.0);
+  // The controller's first commands hold the gripper where it is measured: on an object, that
+  // value as a target would end the squeeze. Nothing goes out until a command leaves the band.
+  const std::optional<std::uint8_t> gripper{has_gripper_ ? arm_->read_gripper() : std::nullopt};
+  gripper_hold_.store(gripper.has_value() ? static_cast<int>(gripper.value()) : -1);
   for (const auto & [name, description] : joint_command_interfaces_) {
     set_command(name, get_state(name));
   }
   // #35: the one place a latched fault is cleared. Someone asked for motion again on purpose,
   // and the link was checked alive above.
   fault_.store(FaultCode::NONE);
+  tracking_.reset();
   std::ignore = set_state(fault_handle_, to_state(FaultCode::NONE), true);
   return CallbackReturn::SUCCESS;
 }
@@ -509,16 +535,16 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
 CallbackReturn RobotSystem::on_deactivate(const rclcpp_lifecycle::State & /*previous_state*/)
 {
   // "Cut actuation": the arm gets a stop and holds where it is, and no target goes out until
-  // the next activate. halt() waits for the stop to reach the port, so SUCCESS means the arm
-  // was told to stop, not only that the component changed state.
+  // the next activate. halt() waits for the arm to acknowledge the stop, so SUCCESS means the
+  // arm confirmed it, not only that the frame left or the component changed state (#103).
   if (arm_->halt()) {
     return CallbackReturn::SUCCESS;
   }
-  // The stop never left: nobody knows what the arm is doing. FAILURE would keep the component
-  // ACTIVE and the controllers commanding it; ERROR takes it out of service through on_error,
-  // and the supervisor sees a component that must be configured and activated again.
+  // The arm never confirmed the stop: nobody knows what it is doing. FAILURE would keep the
+  // component ACTIVE and the controllers commanding it; ERROR takes it out of service through
+  // on_error, and the supervisor sees a component that must be configured and activated again.
   RCLCPP_ERROR(
-    get_logger(), "stop was not sent to the arm within %d ms.",
+    get_logger(), "stop was not acknowledged by the arm within %d ms.",
     static_cast<int>(ArmBackend::REQUEST_TIMEOUT.count()));
   return CallbackReturn::ERROR;
 }
@@ -542,17 +568,210 @@ CallbackReturn RobotSystem::on_error(const rclcpp_lifecycle::State & /*previous_
 
 return_type RobotSystem::read(const rclcpp::Time & /*time*/, const rclcpp::Duration & period)
 {
+  // A period that is not positive is no time passing: the fake arm's clock never goes back.
+  if (period.nanoseconds() > 0) {
+    control_time_ns_.fetch_add(period.nanoseconds());
+  }
   update_states(period.seconds());
+  // First, before the link check: the power off of an overheat cut silences the arm, so a link
+  // timeout can follow the cut, and only the first fault is kept. The cause must win. Also
+  // before the fault is written, so OVERHEAT is on the interface in the cycle that returns ERROR.
+  const return_type temperatures{check_temperatures()};
   // #35: a link that goes silent while active is a fault. While inactive nothing can move the
   // arm, and on_activate refuses a silent link anyway.
-  const bool active{get_lifecycle_id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE};
+  const bool active{is_active()};
   if (active && arm_->link_timed_out()) {
     raise_fault(FaultCode::LINK_TIMEOUT);
   }
+  // #136: the supervisor went silent while active. After the link check, so a link that died
+  // first keeps its fault, the cause. Returned as ERROR even then: with no supervisor left, the
+  // controller manager is the one that takes the controllers and the component out of ACTIVE.
+  // Logged here, once, for the same reason as the overheat: read() is not called again until
+  // the component is configured.
+  const bool supervisor_lost{active && supervisor_silent()};
+  if (supervisor_lost) {
+    raise_fault(FaultCode::SUPERVISOR_LOST);
+    RCLCPP_ERROR(
+      get_logger(),
+      "No heartbeat from the safety supervisor for over %d ms (fault %d latched). Arm halted, "
+      "targets held. Start the supervisor again and activate it to resume.",
+      config_.supervisor_timeout_ms, static_cast<int>(fault_.load()));
+  }
+  // #103: a target the arm did not follow. After the link check: a silent arm has a stale
+  // pose, and the silence is the cause to report, not the lag that follows it.
+  if (active) {
+    check_tracking();
+    report_echo_timeouts();
+    report_load_reliefs();
+  }
   // Reported, not returned as ERROR: the component stays ACTIVE and readable, the backend holds
   // every target, and the supervisor (#45) decides what happens next. Written every cycle, so
-  // anyone reading it sees the latched value.
+  // anyone reading it sees the latched value. Two exceptions return ERROR as well: the
+  // overheat, because the arm is already cut and must not be driven again before a configure,
+  // and the supervisor loss, because there is no supervisor to decide.
   std::ignore = set_state(fault_handle_, to_state(fault_.load()), false);
+  if (supervisor_lost) {
+    return return_type::ERROR;
+  }
+  return temperatures;
+}
+
+bool RobotSystem::supervisor_allows_activation()
+{
+  if (!supervisor_watchdog_.has_value()) {
+    return true;
+  }
+  // The supervisor only beats while it answers for the arm: it starts at its resume, just
+  // before it asks for this activate, so the first heartbeat normally comes within one of its
+  // 20 ms checks. The subscription runs on another thread of the executor meanwhile. With the
+  // supervisor STOPPED nothing comes, so an activate it did not ask for is refused. Sleeping is
+  // fine here, outside the control loop.
+  const auto deadline{LinkWatchdog::Clock::now() + supervisor_watchdog_->timeout()};
+  while (supervisor_silent()) {
+    if (LinkWatchdog::Clock::now() >= deadline) {
+      RCLCPP_ERROR(
+        get_logger(),
+        "No heartbeat from the safety supervisor on %s for %d ms; not activating. Activate the "
+        "supervisor, which asks for this activate, or set supervisor_timeout_ms:=0 for a run "
+        "without it.",
+        std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str(), config_.supervisor_timeout_ms);
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  }
+  return true;
+}
+
+bool RobotSystem::supervisor_silent() const
+{
+  return supervisor_watchdog_.has_value() &&
+         supervisor_watchdog_->timed_out(LinkWatchdog::Clock::now());
+}
+
+void RobotSystem::report_echo_timeouts()
+{
+  const std::optional<std::uint64_t> fresh{
+    echo_report_.due(arm_->echo_timeouts(), EchoTimeoutReport::Clock::now())};
+  if (!fresh.has_value()) {
+    return;
+  }
+  RCLCPP_WARN(
+    get_logger(),
+    "%" PRIu64
+    " send_angles got no sync-write from the arm since the last report: each of their "
+    "turns waited the whole echo timeout. A target outside the arm's own joint limits does this, "
+    "and so does a send that reached the arm while it was still answering a request.",
+    fresh.value());
+}
+
+void RobotSystem::report_power_on() const
+{
+  // #133 step zero: the serial thread sent set_fresh_mode 1 before the power_on. A missing ack
+  // does not stop the activation, so it is reported, not checked. The counts are the backend's,
+  // built in on_configure; the fake arm has no fresh mode and sends none, so nothing to say.
+  const FreshModeCount fresh{arm_->fresh_mode_count()};
+  if (fresh.sent == 0) {
+    return;
+  }
+  RCLCPP_INFO(
+    get_logger(),
+    "Fresh mode 1 before power_on: %" PRIu64 " sent, %" PRIu64 " acknowledged since configure.",
+    fresh.sent, fresh.acked);
+}
+
+void RobotSystem::report_load_reliefs()
+{
+  const std::optional<ReliefEvent> relief{arm_->last_load_relief()};
+  if (!relief.has_value() || relief->number <= reported_reliefs_) {
+    return;
+  }
+  reported_reliefs_ = relief->number;
+  const char * joint{info_.joints.at(relief->joint).name.c_str()};
+  const double residual_deg{relief->residual_rad * RAD_TO_DEG};
+  if (!relief->refused) {
+    RCLCPP_INFO_THROTTLE(
+      get_logger(), *get_clock(), RELIEF_LOG_PERIOD_MS,
+      "Load relief %" PRIu64
+      ": joint '%s' stood still %.1f deg from its target pushing with load "
+      "%d at %d degC: sent where it stands, until the controller moves it.",
+      relief->number, joint, residual_deg, relief->load, relief->celsius);
+    return;
+  }
+  RCLCPP_WARN_THROTTLE(
+    get_logger(), *get_clock(), RELIEF_LOG_PERIOD_MS,
+    "Load relief %" PRIu64
+    ": joint '%s' stood still %.1f deg from its target pushing with load "
+    "%d at %d degC, but where it stands is outside its URDF limits: not relieved.",
+    relief->number, joint, residual_deg, relief->load, relief->celsius);
+}
+
+bool RobotSystem::temperatures_allow_activation()
+{
+  const auto deadline{std::chrono::steady_clock::now() + FIRST_TEMPERATURE_TIMEOUT};
+  std::optional<ServoTemperatures> temperatures{arm_->read_temperatures()};
+  while (!temperatures.has_value()) {
+    if (std::chrono::steady_clock::now() >= deadline) {
+      RCLCPP_ERROR(
+        get_logger(),
+        "No servo temperature within %d ms: the arm did not answer get_servo_temps (0xE5). Not "
+        "activating without the over-temperature guard.",
+        static_cast<int>(FIRST_TEMPERATURE_TIMEOUT.count()));
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    temperatures = arm_->read_temperatures();
+  }
+  if (const std::optional<Overheat> cut{arm_->overheat()}) {
+    RCLCPP_ERROR(
+      get_logger(),
+      "Not activated: joint '%s' overheated (%d degC) and the arm was cut. "
+      "Let it cool, power it on again, then configure.",
+      info_.joints.at(cut->joint).name.c_str(), cut->celsius);
+    return false;
+  }
+  if (!cool_enough_to_activate(temperatures.value(), config_.servo_temp_limit_c)) {
+    const Overheat hot{hottest(temperatures.value())};
+    RCLCPP_ERROR(
+      get_logger(),
+      "Not activated: joint '%s' is at %d degC; every servo must be below %d degC "
+      "(limit %d minus %d). Let the arm cool down, then activate again.",
+      info_.joints.at(hot.joint).name.c_str(), hot.celsius,
+      config_.servo_temp_limit_c - ACTIVATE_COOLDOWN_C, config_.servo_temp_limit_c,
+      ACTIVATE_COOLDOWN_C);
+    return false;
+  }
+  return true;
+}
+
+return_type RobotSystem::check_temperatures()
+{
+  // One log line each: ERROR takes the component through on_error to UNCONFIGURED, and read()
+  // is not called again until it is configured. Same rule as the #34 refusal in write().
+  if (const std::optional<Overheat> cut{arm_->overheat()}) {
+    // The serial thread has already sent the stop and the power off, on its own: nothing is
+    // left to do here but report it, through the fault (#35) and the ERROR. on_error asks for a
+    // stop again, which changes nothing.
+    raise_fault(FaultCode::OVERHEAT);
+    RCLCPP_ERROR(
+      get_logger(),
+      "Servo overheated: joint '%s' at %d degC (limit %d degC). The arm was "
+      "stopped and its servos powered off, so it is limp now. Find the cause, let it cool, "
+      "power the arm on again, then configure and activate.",
+      info_.joints.at(cut->joint).name.c_str(), cut->celsius, config_.servo_temp_limit_c);
+    return return_type::ERROR;
+  }
+  // Blind while moving: halt (no power off, nothing is known to be hot). Not while inactive,
+  // where nothing moves and on_activate checks the temperatures again.
+  const bool active{is_active()};
+  if (active && arm_->temperature_stale()) {
+    arm_->request_halt();
+    RCLCPP_ERROR(
+      get_logger(),
+      "No servo temperature for %d ms: the over-temperature guard is blind. Arm "
+      "halted.",
+      static_cast<int>(TemperatureGuard{}.stale_timeout.count()));
+    return return_type::ERROR;
+  }
   return return_type::OK;
 }
 
@@ -562,7 +781,7 @@ return_type RobotSystem::write(const rclcpp::Time & /*time*/, const rclcpp::Dura
   // backend holds every target anyway. This is a second guard for a caller outside the
   // controller manager (a test, a script). No log: nothing here is RT-safe to log, and the
   // normal path never reaches it.
-  const bool active{get_lifecycle_id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE};
+  const bool active{is_active()};
   if (!active) {
     return return_type::OK;
   }
@@ -591,8 +810,63 @@ return_type RobotSystem::write(const rclcpp::Time & /*time*/, const rclcpp::Dura
     return return_type::ERROR;
   }
 
+  double gripper_target{0.0};
+  const bool gripper_read{
+    has_gripper_ && get_command(gripper_handles_.command, gripper_target, false)};
+  if (
+    gripper_read && (!std::isfinite(gripper_target) || gripper_target < gripper_closed_ ||
+    gripper_target > gripper_open_))
+  {
+    arm_->request_halt();
+    RCLCPP_ERROR(
+      get_logger(), "Command refused, arm halted: joint '%s' = %.4f rad, outside [%.4f, %.4f] rad.",
+      info_.joints.at(NUM_JOINTS).name.c_str(), gripper_target, gripper_closed_, gripper_open_);
+    return return_type::ERROR;
+  }
+
   arm_->write_angles(commands);
+  if (gripper_read) {
+    const std::uint8_t value{to_gripper_value(gripper_target, gripper_closed_, gripper_open_)};
+    const int hold{gripper_hold_.load()};
+    if (hold >= 0 && std::abs(static_cast<int>(value) - hold) <= GRIPPER_HOLD_BAND) {
+      return return_type::OK;
+    }
+    gripper_hold_.store(-1);
+    arm_->write_gripper(value);
+  }
   return return_type::OK;
+}
+
+bool RobotSystem::is_active() const
+{
+  return get_lifecycle_id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE;
+}
+
+void RobotSystem::check_tracking()
+{
+  if (fault_.load() != FaultCode::NONE || !arm_->has_sample()) {
+    return;
+  }
+  const std::optional<JointPositions> target{arm_->last_target()};
+  if (!target.has_value()) {
+    // Nothing on the wire to follow: before the first send, or after a stop. A clock that was
+    // running belongs to a target that is gone.
+    tracking_.reset();
+    return;
+  }
+  const std::optional<TrackingError> error{
+    tracking_.update(target.value(), arm_->read_angles(), TrackingCheck::Clock::now())};
+  if (!error.has_value()) {
+    return;
+  }
+  // Logged here, once: raise_fault() does not know the joint and the error.
+  RCLCPP_ERROR(
+    get_logger(),
+    "Fault %d: joint '%s' is %.1f deg from its target for over %d ms (limit %.1f deg). The arm "
+    "did not follow the command. Targets held until the next activate.",
+    static_cast<int>(FaultCode::TRACKING_ERROR), info_.joints.at(error->joint).name.c_str(),
+    error->error_rad * RAD_TO_DEG, config_.tracking_error_ms, config_.tracking_error_deg);
+  raise_fault(FaultCode::TRACKING_ERROR);
 }
 
 void RobotSystem::raise_fault(FaultCode code)
@@ -608,17 +882,88 @@ void RobotSystem::raise_fault(FaultCode code)
   // included: only cutting the servo power does.
   arm_->request_halt();
   // Logged once, at the transition, like a refusal (#34): read() does not log on later cycles.
-  RCLCPP_ERROR(
-    get_logger(),
-    "Fault %d: no valid reply from the arm for over %d ms. Targets held until the next activate.",
-    static_cast<int>(code), static_cast<int>(LinkWatchdog::DEFAULT_TIMEOUT.count()));
+  // An overheat is logged by check_temperatures(), which knows the joint and the value, and a
+  // supervisor loss by read(), which logs it even when another fault came first.
+  if (code == FaultCode::LINK_TIMEOUT) {
+    RCLCPP_ERROR(
+      get_logger(),
+      "Fault %d: no valid reply from the arm for over %d ms. Targets held until the next "
+      "activate.",
+      static_cast<int>(code), static_cast<int>(LinkWatchdog::DEFAULT_TIMEOUT.count()));
+  }
+}
+
+void RobotSystem::start_diagnostics(const std::string & hardware_id)
+{
+  // On the node the controller manager gives the component and spins on its executor, never on
+  // the control loop.
+  if (get_node() == nullptr) {
+    return;
+  }
+  diagnostics_ = std::make_unique<diagnostic_updater::Updater>(get_node());
+  diagnostics_->setHardwareID(hardware_id);
+  diagnostics_->add("driver", this, &RobotSystem::diagnose);
+  fault_watch_ = get_node()->create_wall_timer(FAULT_WATCH_PERIOD, [this]() {
+        if (fault_.load() != diagnosed_) {
+          diagnostics_->force_update();
+        }
+  });
+}
+
+bool RobotSystem::link_alive_by(std::chrono::steady_clock::time_point deadline)
+{
+  // has_sample() stays true once the arm has answered, so it says nothing about a link that died
+  // later, and read() would raise the fault again at once. An arm that answers again before the
+  // deadline (reactivated right after its link came back) is waited for, like its first reply.
+  while (arm_->link_timed_out()) {
+    if (std::chrono::steady_clock::now() >= deadline) {
+      RCLCPP_ERROR(
+        get_logger(), "The arm stopped answering on %s; not activating.", config_.port.c_str());
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  }
+  return true;
+}
+
+bool RobotSystem::gripper_answered_by(std::chrono::steady_clock::time_point deadline)
+{
+  while (has_gripper_ && !arm_->read_gripper().has_value()) {
+    if (const std::optional<std::uint8_t> reply{arm_->gripper_reply_out_of_range()}) {
+      RCLCPP_ERROR(
+        get_logger(),
+        "The arm answered %u to get_gripper_value (0x65): no gripper on the arm, but the URDF "
+        "has '%s'. Not activating.",
+        static_cast<unsigned>(reply.value()), info_.joints.at(NUM_JOINTS).name.c_str());
+      return false;
+    }
+    if (std::chrono::steady_clock::now() >= deadline) {
+      RCLCPP_ERROR(
+        get_logger(), "The gripper did not answer within %d ms; not activating.",
+        static_cast<int>(FIRST_SAMPLE_TIMEOUT.count()));
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  }
+  return true;
+}
+
+void RobotSystem::diagnose(diagnostic_updater::DiagnosticStatusWrapper & status)
+{
+  diagnosed_ = fault_.load();
+  std::uint8_t level{diagnostic_msgs::msg::DiagnosticStatus::ERROR};
+  if (diagnosed_ == FaultCode::NONE) {
+    level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+  }
+  status.summary(level, std::string{describe_fault(diagnosed_)});
 }
 
 void RobotSystem::refuse(const CommandCheck & check)
 {
   // Going silent does not stop the arm: it keeps going to its last target. request_halt() is
-  // the non-blocking stop of #36 (two atomic stores, safe here on the control loop); on_error
-  // asks for it again, which changes nothing. The refused command never reached the backend.
+  // the non-blocking stop of #36 (two atomic stores and a short lock, safe here on the control
+  // loop); on_error asks for it again, which changes nothing. The refused command never reached
+  // the backend.
   arm_->request_halt();
   // One log line per refusal: write() is not called again once the component leaves ACTIVE.
   log_fault(get_logger(), "Command refused, arm halted", check, limits_, info_);
@@ -629,15 +974,44 @@ void RobotSystem::update_states(double dt)
   // No reply from the arm yet: keep the states NaN ("unknown") rather than publish the
   // placeholder pose, and keep the velocity estimator from using it as a baseline.
   if (!arm_->has_sample()) {
+    set_pose_age(std::nullopt);
     return;
   }
-  const JointPositions angles{arm_->read_angles()};
+  // #120: the pose and its age from one read of the backend, so the age is the one of the pose
+  // published below, measured up to this read().
+  const PoseSample sample{arm_->read_pose()};
+  const JointPositions & angles{sample.angles};
+  set_pose_age(sample.age);
   const JointPositions velocities{velocity_estimator_.update(angles, dt)};
   for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
     // wait_until_set = false: never block on a controller that is reading the handle.
     std::ignore = set_state(handles_.at(i).position, angles.at(i), false);
     std::ignore = set_state(handles_.at(i).velocity, velocities.at(i), false);
   }
+  const std::optional<std::uint8_t> gripper{has_gripper_ ? arm_->read_gripper() : std::nullopt};
+  if (gripper.has_value()) {
+    const double position{to_gripper_radians(gripper.value(), gripper_closed_, gripper_open_)};
+    const double velocity{
+      gripper_previous_valid_ && dt > 0.0 ? (position - gripper_previous_) / dt : 0.0};
+    gripper_previous_ = position;
+    gripper_previous_valid_ = true;
+    std::ignore = set_state(gripper_handles_.position, position, false);
+    std::ignore = set_state(gripper_handles_.velocity, velocity, false);
+  }
+}
+
+void RobotSystem::set_pose_age(std::optional<std::chrono::steady_clock::duration> age)
+{
+  if (pose_age_handle_ == nullptr) {
+    return;
+  }
+  // Seconds, as every ROS interface (CONTRIBUTING, Units).
+  double age_s{std::numeric_limits<double>::quiet_NaN()};
+  if (age.has_value()) {
+    age_s = std::chrono::duration<double>{age.value()}.count();
+  }
+  // wait_until_set = false, as for the joints: never block on a controller reading the handle.
+  std::ignore = set_state(pose_age_handle_, age_s, false);
 }
 
 }  // namespace positronic_hardware

@@ -24,6 +24,9 @@
 //   byte-for-byte to its TX line in the 2026-10-16 capture, that LEN counts CMD + data +
 //   footer, and for send_angles: the two capture frames, the frame shape, int16 big-endian
 //   signed joints, the joint order, and that an out-of-range speed returns nullopt.
+// Follow-up prompt (servo over-temperature):
+//   get_servo_temps (0xE5) encodes to FE FE 02 E5 FA. Not in the 2026-10-16 capture: the
+//   bytes are the ones pymycobot 4.0.4 sends.
 
 #include <gtest/gtest.h>
 
@@ -72,6 +75,31 @@ TEST(Encode, PowerOff)
 TEST(Encode, Stop)
 {
   EXPECT_EQ(to_hex(bytes_of(pp::encode_stop())), "fe fe 02 29 fa");
+}
+
+TEST(Encode, SetFreshModeOne)
+{
+  const auto frame{pp::encode_set_fresh_mode(1)};
+  ASSERT_TRUE(frame.has_value());
+  EXPECT_EQ(to_hex(bytes_of(frame.value_or(pp::Frame{}))), "fe fe 03 16 01 fa");
+}
+
+TEST(Encode, SetFreshModeZero)
+{
+  const auto frame{pp::encode_set_fresh_mode(0)};
+  ASSERT_TRUE(frame.has_value());
+  EXPECT_EQ(to_hex(bytes_of(frame.value_or(pp::Frame{}))), "fe fe 03 16 00 fa");
+}
+
+TEST(Encode, SetFreshModeRefusesOtherModes)
+{
+  EXPECT_FALSE(pp::encode_set_fresh_mode(2).has_value());
+  EXPECT_FALSE(pp::encode_set_fresh_mode(255).has_value());
+}
+
+TEST(Encode, GetServoTemps)
+{
+  EXPECT_EQ(to_hex(bytes_of(pp::encode_get_servo_temps())), "fe fe 02 e5 fa");
 }
 
 TEST(Encode, ReleaseAllServos)
@@ -159,4 +187,36 @@ TEST(EncodeSendAngles, SpeedLimits)
   EXPECT_FALSE(pp::encode_send_angles({}, 255).has_value());
   EXPECT_TRUE(pp::encode_send_angles({}, pp::MIN_SPEED).has_value());
   EXPECT_TRUE(pp::encode_send_angles({}, pp::MAX_SPEED).has_value());
+}
+
+TEST(EncodeGripper, GetGripperValue)
+{
+  EXPECT_EQ(to_hex(bytes_of(pp::encode_get_gripper_value())), "fe fe 02 65 fa");
+}
+
+TEST(EncodeGripper, SetGripperValueFrame)
+{
+  EXPECT_EQ(
+    to_hex(bytes_of(pp::encode_set_gripper_value(50, 20).value_or(pp::Frame{}))),
+    "fe fe 04 67 32 14 fa");
+}
+
+TEST(EncodeGripper, SetGripperValueLimits)
+{
+  EXPECT_EQ(
+    to_hex(bytes_of(pp::encode_set_gripper_value(0, 20).value_or(pp::Frame{}))),
+    "fe fe 04 67 00 14 fa");
+  EXPECT_EQ(
+    to_hex(bytes_of(pp::encode_set_gripper_value(pp::GRIPPER_VALUE_MAX, 20).value_or(pp::Frame{}))),
+    "fe fe 04 67 64 14 fa");
+  EXPECT_FALSE(pp::encode_set_gripper_value(pp::GRIPPER_VALUE_MAX + 1, 20).has_value());
+  EXPECT_FALSE(pp::encode_set_gripper_value(255, 20).has_value());
+}
+
+TEST(EncodeGripper, SetGripperValueSpeedLimits)
+{
+  EXPECT_TRUE(pp::encode_set_gripper_value(50, pp::MIN_SPEED).has_value());
+  EXPECT_TRUE(pp::encode_set_gripper_value(50, pp::MAX_SPEED).has_value());
+  EXPECT_FALSE(pp::encode_set_gripper_value(50, 0).has_value());
+  EXPECT_FALSE(pp::encode_set_gripper_value(50, pp::MAX_SPEED + 1).has_value());
 }

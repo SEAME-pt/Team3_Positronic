@@ -41,8 +41,21 @@ namespace positronic_protocol
 /// Request frame for stop: `FE FE 02 29 FA`.
 [[nodiscard]] Frame encode_stop() noexcept;
 
+/// Request frame for set_fresh_mode: `FE FE 03 16 <mode> FA`. Mode 1 (refresh): every target
+/// replaces the one before, which streaming needs (#20); mode 0 (interpolation): targets queue.
+/// nullopt for any other mode.
+[[nodiscard]] std::optional<Frame> encode_set_fresh_mode(std::uint8_t mode) noexcept;
+
 /// Request frame for get_angles: `FE FE 02 20 FA`.
 [[nodiscard]] Frame encode_get_angles() noexcept;
+
+/// Request frame for get_servo_temps: `FE FE 02 E5 FA`.
+[[nodiscard]] Frame encode_get_servo_temps() noexcept;
+
+[[nodiscard]] Frame encode_get_gripper_value() noexcept;
+
+[[nodiscard]] std::optional<Frame> encode_set_gripper_value(
+  std::uint8_t value, std::uint8_t speed) noexcept;
 
 /// Request frame for send_angles: `FE FE 0F 22` + 6 x int16 big-endian + speed + `FA`.
 ///
