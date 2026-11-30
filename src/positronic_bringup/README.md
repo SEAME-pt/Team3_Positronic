@@ -226,7 +226,9 @@ warning, rather than publish a wrong `camera_info`.
 ## Recording a session
 
 Every arm session is recorded with the same script, so each PR has its evidence and module 2
-has data (#128). Start it in its own terminal, before or after the launch:
+has data (#128). Start it in its own terminal, before or after the launch but before the
+supervisor is activated: a ros2 process starting next to an active supervisor can halt the arm
+by itself:
 
 ```bash
 ros2 run positronic_bringup record_session.py --issue 134 --who rui \
