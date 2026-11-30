@@ -20,16 +20,23 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 
+import os
 import time
 import unittest
 
 from action_msgs.msg import GoalStatus
+from ament_index_python.packages import get_package_share_directory
 from controller_manager_msgs.srv import ListControllers
+from launch import LaunchDescription
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+import launch_testing.actions
 from lifecycle_msgs.msg import Transition
 from lifecycle_msgs.srv import ChangeState
 from moveit_msgs.action import MoveGroup
 from positronic_interfaces.action import GoToPose
 from positronic_interfaces.srv import StateTrigger
+import pytest
 import rclpy
 from rclpy.action import ActionClient
 from sensor_msgs.msg import JointState
@@ -171,3 +178,46 @@ class TestMissionChain(unittest.TestCase):
         self._spin_for(1.0)
         self.assertLess(max_change(halted, self.joints), STILL_TOLERANCE,
                         'arm still moving after stop')
+
+
+@pytest.mark.launch_test
+def generate_test_description():
+    driver = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(get_package_share_directory('positronic_bringup'), 'launch',
+                         'driver.launch.py')
+        ),
+        launch_arguments={
+            'use_sim_time': 'false',
+            'backend': 'fake'
+        }.items(),
+    )
+
+    move_group = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(get_package_share_directory('positronic_moveit_config'), 'launch',
+                         'move_group.launch.py')
+        ),
+        launch_arguments={
+            'use_sim_time': 'false',
+            'rviz': 'false',
+        }.items(),
+    )
+
+    mission_node = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(get_package_share_directory('positronic_bringup'), 'launch',
+                         'mission.launch.py')
+        ),
+        launch_arguments={
+            'use_sim_time': 'false',
+        }.items(),
+    )
+    return LaunchDescription(
+        [
+            driver,
+            move_group,
+            mission_node,
+            launch_testing.actions.ReadyToTest()
+        ]
+    )

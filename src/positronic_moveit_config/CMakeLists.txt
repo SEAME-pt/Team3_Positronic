@@ -21,6 +21,10 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_planning_scene_node test/test_planning_scene_node.py TIMEOUT 60)
   # The mission node gets robot_description_planning from joint_limits.yaml (#214).
   ament_add_pytest_test(test_mission_launch test/test_mission_launch.py TIMEOUT 60)
+
+  # The mission chain on the fake arm: one goal OK, one stopped mid-motion, issue #104
+  find_package(launch_testing_ament_cmake REQUIRED)
+  add_launch_test(test/test_mission_chain.py TIMEOUT 300)
 endif()
 
 ament_package()

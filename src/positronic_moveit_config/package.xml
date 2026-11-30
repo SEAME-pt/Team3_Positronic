@@ -33,6 +33,16 @@
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>python3-pytest</test_depend>
 
+  <!-- test_mission_chain.py dependencies-->
+  <test_depend>launch_testing_ament_cmake</test_depend>
+  <test_depend>launch_testing</test_depend>
+  <test_depend>action_msgs</test_depend>
+  <test_depend>controller_manager_msgs</test_depend>
+  <test_depend>lifecycle_msgs</test_depend>
+  <test_depend>sensor_msgs</test_depend>
+  <test_depend>positronic_mission</test_depend>
+  <test_depend>positronic_interfaces</test_depend>
+
   <export>
     <build_type>ament_cmake</build_type>
   </export>
