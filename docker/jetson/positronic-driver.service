@@ -53,8 +53,11 @@ ExecStartPre=-/bin/sh -c '\
 # each other. 17 is also set in the Makefile (ROS_DOMAIN_ID ?= 17), compose.yaml and
 # .devcontainer/devcontainer.json: change all four together. It's repeated here because
 # systemd can't read the Makefile. Same for the image name (NANO_IMAGE in Makefile).
+# --ulimit rtprio=99 (#186): lets the control loop and the driver's serial thread ask for
+# SCHED_FIFO. Without it the kernel answers EPERM and each logs it. Same flag in NANO_RUN.
 ExecStart=/usr/bin/docker run --rm --init --name positronic-driver \
   --network host --ipc host -e ROS_DOMAIN_ID=17 \
+  --ulimit rtprio=99 \
   --device /dev/ttyTHS1 \
   positronic-runtime:nano \
   bash -c 'source /opt/ros/jazzy/setup.bash && exec sleep infinity'
