@@ -82,6 +82,9 @@ class TestMissionChain(unittest.TestCase):
         move_group = ActionClient(cls.node, MoveGroup, '/move_action')
         assert move_group.wait_for_server(timeout_sec=60.0), 'move_group never came up'
         cls._wait_for_controller('arm_controller', timeout=30.0)
+        # joint_state_broadcaster has its own spawner and can come up after arm_controller.
+        # Without /joint_states, move_group plans from a default state and aborts the execution.
+        cls._wait_for_joint_states(timeout=30.0)
         assert cls.change_state.wait_for_service(timeout_sec=30.0), 'mission_node not up'
 
         cls._transition(Transition.TRANSITION_CONFIGURE)
@@ -131,6 +134,13 @@ class TestMissionChain(unittest.TestCase):
                 return
             cls._spin_for(0.5)
         raise AssertionError(f'{name} not active after {timeout} s')
+
+    @classmethod
+    def _wait_for_joint_states(cls, timeout):
+        end = time.monotonic() + timeout
+        while not cls.joints:
+            assert time.monotonic() < end, f'no /joint_states after {timeout} s'
+            rclpy.spin_once(cls.node, timeout_sec=0.05)
 
     # ---- tests ----
 
