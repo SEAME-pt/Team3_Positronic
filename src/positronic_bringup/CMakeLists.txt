@@ -38,7 +38,7 @@ install(DIRECTORY launch config worlds rviz DESTINATION share/${PROJECT_NAME})
 # Scripts go to lib/, where `ros2 run` looks for executables.
 install(PROGRAMS scripts/joint_states_delay.py scripts/joint_states_rate.py
   scripts/wrist_camera.py scripts/thermal_park.py
-  scripts/wrist_camera.py scripts/record_session.py
+  scripts/record_session.py
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()
