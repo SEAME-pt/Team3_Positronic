@@ -124,32 +124,82 @@ Slots are booked through the Scrum Master.
 
 ## Daily log
 
-One file per day in `../standups/sprint_03/`.
+One file per day in `../standups/sprint_03/`. The days nobody wrote down
+(20, 24 to 27 Nov) were filled in from the commit history.
+
+- [2026-11-16](../standups/sprint_03/2026_11_16.md)
+- [2026-11-17](../standups/sprint_03/2026_11_17.md)
+- [2026-11-18](../standups/sprint_03/2026_11_18.md)
+- [2026-11-19](../standups/sprint_03/2026_11_19.md)
+- [2026-11-20](../standups/sprint_03/2026_11_20.md)
+- [2026-11-23](../standups/sprint_03/2026_11_23.md)
+- [2026-11-24](../standups/sprint_03/2026_11_24.md)
+- [2026-11-25](../standups/sprint_03/2026_11_25.md)
+- [2026-11-26](../standups/sprint_03/2026_11_26.md)
+- [2026-11-27](../standups/sprint_03/2026_11_27.md)
 
 ## Notes for the review
 
--
+- Also delivered beyond the backlog: servo temperatures from the poll frames
+  and the over-temperature cut by time (#182, the full #115), the arm parked
+  at 63 degC with the cut raised to 65 degC (#195), straight-line approach and
+  retreat with `computeCartesianPath` (#140), the serial turn rebuilt on one
+  request table and the Atom's poll (#149, #150, #170, #163), relief for a
+  still joint pushing short of its target (#183), the grip kept on resume
+  (#184), a rosbag of every arm session by script (#128), Wi-Fi power saving
+  off on the Jetson (#167) and a shorter PR CI (#144, #145).
+- Not done: architecture diagrams (#125) move to sprint 4. #104 closed on
+  30 Nov, after the review; its rosbag moved to #218.
+- AI review: Claude reviewed the PRs as a GitHub Action from this sprint on;
+  since #221 it runs on Opus 5.5 at medium effort by default.
 
 ## Review & retrospective (27 Nov 2026)
 
 | Outcome | Achieved | Evidence / reason |
 |---|---|---|
-| O1 | | |
-| O2 | | |
-| O3 | | |
-| O4 | | |
-| O5 | | |
-| O6 | | |
+| O1 Cartesian moves on arm | Partly | #41: 5/5 goals in Gazebo, 4/5 on the arm; goal 2 aborted twice on J5 at the 5° trajectory tolerance, because J5 does not start until its error passes 5° (#160 follows it). Peak tracking error 2.3–2.6°, final 0.4–1.8°, planned speed within the 0.3 scaling (`docs/03_verification/moveit_on_the_arm/`). #104: launch test with `backend:=fake` in CI (#217, 2 tests pass), chain run on the arm, but the node-kill halt time and the rosbag were not recorded (#218). |
+| O2 Camera on the arm | Yes | #97: mount matches the real arm, photos next to Gazebo (`docs/03_verification/camera_mount/`). #138: 30 fps from the Jetson, reprojection RMS 0.800 px over 60 views, TF to `camera_link`; control loop holds 30.00 Hz with 0 late cycles with the camera on. #120: `pose_age_ms`, 60 s on the arm, 1801 samples, mean 26.4 ms, p99 32.9 ms, max 54.5 ms. |
+| O3 Gripper on the arm | Yes | #123: 15/15 GripperCommand goals succeeded on the arm (open, closed, half, 5 each), largest error 0.0089 rad inside the 0.01 rad tolerance; opened and closed from RViz; recorded frames match pymycobot. |
+| O4 Driver checks the arm | Yes | #103: `halt()` returns after the ack, 6–54 ms over 16 deactivates on the arm; TRACKING_ERROR (fault 2) raised on a held joint, stop on the wire 12 ms later. The 20-sample ack table is not in the README. #124: the loop does not pause; the broadcaster's publish blocks in Fast DDS, none with CycloneDDS (`docs/03_verification/rt_profile/pauses.md`). #121: reason on `/diagnostics` 16 ms after the fault, supervisor halted 3.9 ms after it. |
+| O5 Speed and dead-man | Yes | #133: bytes 5 to 100 swept on the arm; above 30 the wrist aborts on J4, so the default stays 30 and the 15 deg/s limit stays (ADR 0008). #136: `kill -9` of the supervisor mid-move gives fault 4 in 509–532 ms, travel ≤ 0.52° over 7 trials; Ctrl+C makes the hardware inactive in 82–86 ms. |
+| O6 CI tests like the arm | Yes | #122: FakeArm with lag, wrist start-up, rest error and link cut; trajectory test in CI (0.060 rad at 10 deg/s, 0.131 rad at 30 deg/s against 0.087). #46: coverage gate blocking from 23 Nov, every package ≥ 80 %. |
 
-Demo: Deck: `07_presentations/sprint_03/review`.
+Demo: TODO, what was shown at the review on 27 Nov (no review deck in
+`07_presentations/`).
 
-Measured this sprint:
+Measured this sprint: MoveIt on the arm 4/5 goals, peak tracking error
+2.3–2.6°; camera 0.800 px RMS at 30 fps with the loop at 30.00 Hz; pose age
+p99 32.9 ms; gripper 15/15 within 0.0089 rad; stop ack 6–54 ms; fault reason
+on `/diagnostics` in 16 ms; dead-man stop 509–532 ms; speed byte kept at 30.
 
-Went well: Went badly: Actions:
+### Went well
 
-## Sprint 4 goals, draft
+- 13 of the 16 backlog issues closed by 27 Nov, each with numbers from the
+  arm, and much more beyond the backlog (see the notes above).
+- The coverage gate became blocking on 23 Nov, ahead of the last day.
 
-From the Sprint 03/04 proposal:
-- E-stop demo with video (#52), final sim-to-real report (#53), final
-  architecture document (#54), pose error over 20 goals (#44)
-- End-to-end latency budget, rosbag of every arm session
+### Went badly
+
+- One arm for six people: bench time was the blocker named most often in
+  the standups (#133 on 24 and 25 Nov).
+- Standups were not written on 20 and 24 to 27 Nov; they were filled in
+  afterwards from the commits.
+- #104 and #125 did not close by 27 Nov, and #104's halt time on the arm
+  was not recorded.
+- The Jetson's Wi-Fi power saving made the supervisor read a lost link
+  (#147), found only on 20 Nov.
+
+### Actions
+
+- Book the arm in slots through the Scrum Master, from early morning to late
+  evening (sprint 4 planning).
+- The Scrum Master writes the standup file the same day, even when someone is
+  absent.
+- An issue that needs the arm records its evidence (numbers or a rosbag) in
+  the same session, before the issue is closed.
+
+## Sprint 4 goals
+
+Planned on 30 Nov: `07_presentations/sprint_04/planning`. M1 is delivered:
+every deliverable has measured evidence on the real arm (#44, #52, #53, #54,
+#127), on 11 Dec.
