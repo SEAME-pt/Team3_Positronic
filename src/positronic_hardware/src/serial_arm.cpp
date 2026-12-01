@@ -21,6 +21,8 @@
 #include "positronic_hardware/serial_arm.hpp"
 
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
@@ -65,6 +67,22 @@ std::optional<speed_t> baud_constant(int baud_rate)
     default:
       return std::nullopt;
   }
+}
+
+/// #186: asks the kernel for SCHED_FIFO at `priority` for `thread`; 0 asks nothing. A refusal
+/// leaves the thread as it was.
+ThreadScheduling request_fifo(std::thread & thread, int priority)
+{
+  ThreadScheduling result{};
+  result.requested = priority;
+  if (priority <= 0) {
+    return result;
+  }
+  sched_param param{};
+  param.sched_priority = priority;
+  // pthread_setschedparam returns the error itself; it does not set errno.
+  result.error = pthread_setschedparam(thread.native_handle(), SCHED_FIFO, &param);
+  return result;
 }
 }  // namespace
 
@@ -368,6 +386,11 @@ std::optional<JointPositions> SerialArm::last_target() const
 FreshModeCount SerialArm::fresh_mode_count() const
 {
   return {fresh_mode_sent_.load(), fresh_mode_acked_.load()};
+}
+
+ThreadScheduling SerialArm::request_priority(int priority)
+{
+  return request_fifo(thread_, priority);
 }
 
 std::uint64_t SerialArm::echo_timeouts() const

@@ -59,6 +59,9 @@ namespace positronic_hardware
 inline constexpr std::string_view FAULT_GPIO{"driver"};
 inline constexpr std::string_view FAULT_STATE{"fault_code"};
 
+/// Prefix of the key of each servo temperature on /diagnostics, followed by the joint name
+/// ("temperature_c/joint2_to_joint1"), value in whole degC. thermal_park.py reads them.
+inline constexpr std::string_view TEMPERATURE_KEY_PREFIX{"temperature_c/"};
 /// #120: the age of the pose read() publishes, in seconds (SI), on the same gpio: the time from the
 /// arrival of the reply that carried the pose to the read() that publishes it. NaN until the
 /// first pose. Optional: exported only when the <gpio name="driver"> declares it, as
@@ -137,6 +140,10 @@ private:
 
   /// on_activate's report after power_on (#133): the fresh mode frames sent and acknowledged.
   void report_power_on() const;
+  /// on_activate asks SCHED_FIFO at serial_priority for the serial thread (#186) and logs INFO
+  /// with the priority it got, or WARN with the error when the kernel refused. A refusal changes
+  /// nothing else.
+  void request_scheduling();
 
   /// on_activate's temperature check, before the servos get torque: waits for the first reading
   /// and refuses an arm that was cut or is within ACTIVATE_COOLDOWN_C of the limit. False, with
@@ -238,6 +245,9 @@ private:
   // node's default callback group, never at the same time, so diagnosed_ needs no atomic.
   /// The fault diagnose() last published.
   FaultCode diagnosed_{FaultCode::NONE};
+  /// The last servo temperatures, degC, copied by read() for diagnose(): the backend's buffer
+  /// is read from the control loop only. 0 is no reading yet, and is not published.
+  std::array<std::atomic<int>, NUM_JOINTS> temperatures_c_{};
   /// Null without a node: a resource manager loaded without an executor (most tests).
   std::unique_ptr<diagnostic_updater::Updater> diagnostics_;
   /// Publishes a new fault at once instead of at the next once-a-second status.

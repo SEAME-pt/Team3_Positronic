@@ -132,6 +132,12 @@
 // Follow-up prompt (gripper: keep the grip through a resume, recognise an arm without it):
 //   An arm without its gripper answers get_gripper_value with 255. Check: a reply above 100
 //   (101, 255) is no reading and drops the last one, 100 still is, and a reading again clears it.
+// Follow-up prompt (#186):
+//   The constructor asks for SCHED_FIFO at thread_priority and keeps the answer in scheduling().
+//   Check: nothing asked by default; 45 is granted or refused with EPERM; 100 is refused with
+//   EINVAL on every machine; the thread sends a target either way.
+//   Then: request_priority(n) asks instead of the constructor (a seventh constructor parameter
+//   broke clang-tidy's limit of six) and returns the answer. Same checks, with 0 for nothing.
 // Follow-up prompt (#133):
 //   The speed byte is the constructor's send_speed: check it on the wire at 50 and 70. The
 //   thread sends set_fresh_mode 1 right before every power_on and counts it; an arm that does
@@ -148,6 +154,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -1298,7 +1305,7 @@ TemperatureGuard fast_guard()
 }
 
 constexpr ServoTemperatures COOL{31, 33, 35, 30, 29, 28};
-constexpr ServoTemperatures J2_HOT{31, 61, 35, 30, 29, 28};
+constexpr ServoTemperatures J2_HOT{31, 66, 35, 30, 29, 28};
 
 /// A transport that answers each request like the arm: a get_angles with the recorded reply
 /// (servo noise included), a get_servo_temps with the temperatures the test sets, a stop or
@@ -1572,7 +1579,7 @@ TEST(SerialArmTemperature, TwoHotReadingsStopTheArmAndCutItsPower)
   }));
   const Overheat trip{arm.overheat().value_or(Overheat{})};
   EXPECT_EQ(trip.joint, 1U);
-  EXPECT_EQ(trip.celsius, 61);
+  EXPECT_EQ(trip.celsius, 66);
 
   // On the wire: a stop, then a power off, in that order. The trip is recorded once the stop is
   // out, before the power off and its ack.
@@ -2337,7 +2344,7 @@ TEST(SerialArmPollPose, TheTemperaturesComeFromThePollAndNothingIsAsked)
 
 TEST(SerialArmPollPose, HotPollsCutTheArmOnceTheyLastHotFor)
 {
-  auto transport{polling_port(with_byte(parse_hex(RECORDED_POLL_FRAMES), 1, 7, 61))};  // J2 at 61
+  auto transport{polling_port(with_byte(parse_hex(RECORDED_POLL_FRAMES), 1, 7, 66))};  // J2 at 66
   ReplayTransport & port{*transport};
   // Every ack 60 ms late: the power off must follow the stop's ack. The Atom takes ~37 ms over
   // a stop and drops what comes before; a power off sent 30 ms after it was dropped in all three
@@ -2353,7 +2360,7 @@ TEST(SerialArmPollPose, HotPollsCutTheArmOnceTheyLastHotFor)
   ASSERT_TRUE(arm.overheat().has_value());
   const Overheat trip{arm.overheat().value_or(Overheat{})};
   EXPECT_EQ(trip.joint, 1U);
-  EXPECT_EQ(trip.celsius, 61);
+  EXPECT_EQ(trip.celsius, 66);
   const auto frames{port.written()};
   const auto times{port.written_at()};
   const auto is_send{[](const auto & frame) {
@@ -2419,7 +2426,7 @@ TEST(SerialArmPollPose, AnUnacknowledgedPowerOffGoesOutAgainNextTurn)
   // A cut whose power off gets no ack (dropped): it goes out again at the next turn, not a
   // period later. The period is 1 s here, so a second power off within 400 ms of the stop is
   // that resend; the repeat once a period would be the second at about 1 s.
-  auto transport{polling_port(with_byte(parse_hex(RECORDED_POLL_FRAMES), 1, 7, 61))};  // J2 at 61
+  auto transport{polling_port(with_byte(parse_hex(RECORDED_POLL_FRAMES), 1, 7, 66))};  // J2 at 66
   ReplayTransport & port{*transport};
   port.set_ack_power_off(false);
   TemperatureGuard guard{fast_guard()};
@@ -2839,4 +2846,48 @@ TEST(SerialArmLoadRelief, AStillLoadedJointGoesOutWhereItStandsUntilMovedOrHalte
   }));
   // Polls without a relief leave the last one for the plugin to read.
   EXPECT_EQ(arm->last_load_relief().value_or(ReliefEvent{}).number, 2u);
+}
+
+// #186: the priority of the serial thread.
+namespace
+{
+using positronic_hardware::ThreadScheduling;
+
+}  // namespace
+
+TEST(SerialArmScheduling, ZeroAsksNothing)
+{
+  SerialArm arm{std::make_unique<ReplayTransport>(recorded_bursts())};
+  const ThreadScheduling scheduling{arm.request_priority(0)};
+  EXPECT_EQ(scheduling.requested, 0);
+  EXPECT_EQ(scheduling.error, 0);
+}
+
+TEST(SerialArmScheduling, APriorityIsGrantedOrRefusedAndTheThreadSendsEitherWay)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport)};
+  const ThreadScheduling scheduling{arm.request_priority(45)};
+  EXPECT_EQ(scheduling.requested, 45);
+  // Granted where the process may use real-time priorities (an rtprio ulimit), refused with
+  // EPERM where it may not: the CI and dev containers. That the kernel is really asked is the
+  // next test's: it answers 100 with EINVAL everywhere.
+  EXPECT_TRUE(scheduling.error == 0 || scheduling.error == EPERM) << scheduling.error;
+  arm.write_angles(JointPositions{0.1, 0.0, 0.0, 0.0, 0.0, 0.0});
+  EXPECT_EQ(wait_for_sends(port, 1).size(), 1u);
+}
+
+TEST(SerialArmScheduling, ARefusalIsRecordedAndChangesNothingElse)
+{
+  // SCHED_FIFO goes from 1 to 99: the kernel refuses 100 with EINVAL on every machine, with or
+  // without the ulimit. The plugin never asks for it (serial_priority stops at 49).
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport)};
+  const ThreadScheduling scheduling{arm.request_priority(100)};
+  EXPECT_EQ(scheduling.requested, 100);
+  EXPECT_EQ(scheduling.error, EINVAL);
+  arm.write_angles(JointPositions{0.1, 0.0, 0.0, 0.0, 0.0, 0.0});
+  EXPECT_EQ(wait_for_sends(port, 1).size(), 1u);
 }
