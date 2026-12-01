@@ -72,8 +72,9 @@ over the driver's and hide a change made there.
                               there). Its arguments (device:=, width:=, height:=, fps:=, ...)
                               pass through, as this launch's reach it from supervised.launch.py.
   thermal_park:=true          false: leave the park out; only the driver's cut remains
-  park_warn_c:=63             degC at which thermal_park parks the arm; under the cut. Lower it
-                              with servo_temp_limit_c to try the park on a cool arm
+  park_warn_c:=63             degC at which thermal_park parks the arm; must stay under
+                              servo_temp_limit_c, or thermal_park refuses to start. Lower both
+                              to try the park on a cool arm
   park_rearm_below_c:=60      degC every servo must go under before thermal_park parks again
 """
 
@@ -274,6 +275,8 @@ def generate_launch_description():
             'warn_c': ParameterValue(LaunchConfiguration('park_warn_c'), value_type=int),
             'rearm_below_c': ParameterValue(
                 LaunchConfiguration('park_rearm_below_c'), value_type=int),
+            # The driver's cut, so the node refuses a warning at or above it. Empty is 65.
+            'cut_c': ParameterValue(LaunchConfiguration('servo_temp_limit_c'), value_type=str),
         }],
         condition=IfCondition(LaunchConfiguration('thermal_park')))
 

@@ -190,8 +190,16 @@ temperatures on the same machine as the driver.
   the arm holds the pose and takes no goal until it is activated again, which the driver allows
   only under the cut minus 5 degC. With `driver.launch.py` alone there is no supervisor: the
   arm stays parked, active, and it warns.
+- While the supervisor is not monitoring (stopped, resuming, halting), `arm_controller` is not
+  active and would drop the trajectory: no park is sent and none is counted; it tries again on
+  the next hot second. With `driver.launch.py` alone there is no supervisor and nothing changes.
 - One park per hot spell: again only after every servo went under `park_rearm_below_c`
   (60 degC).
+- `park_warn_c` must stay under `servo_temp_limit_c`; `driver.launch.py` passes the cut to the
+  node, which refuses to start otherwise (the cut would come first and the park never run).
+- A blocked path is not detected: the arm pushes against the obstacle (no tracking error, no
+  halt) until the move time plus 5 s, then the stop. A blocked arm heating fast can still reach
+  the cut and fall.
 - The driver's cut (65 degC, `servo_temp_limit_c`) stays the last line of defence. The rest
   pose is folded so the arm stays put when the servos lose their torque.
 

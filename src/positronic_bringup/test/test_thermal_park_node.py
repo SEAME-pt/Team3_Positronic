@@ -19,6 +19,11 @@
 #
 # Follow-up prompt (second review):
 #   With stop_after_park off, check that no service call is made, not how long _stop() takes.
+#
+# Follow-up prompt (run on the arm, 30 Nov 2026):
+#   The node refuses a park_warn_c at or above a lowered cut (cut_c, from servo_temp_limit_c),
+#   takes one under it, and with a stopped supervisor on /safety_supervisor/status sends
+#   nothing for a hot servo.
 
 """
 Drive the real ThermalPark node's callbacks, without spinning it.
@@ -32,6 +37,7 @@ import os
 from types import SimpleNamespace
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+from positronic_interfaces.msg import SafetyStatus
 import pytest
 import rclpy
 from sensor_msgs.msg import JointState
@@ -147,3 +153,24 @@ def test_a_speed_outside_the_controller_limit_is_refused(make_node, speed):
 def test_a_warning_at_the_driver_cut_is_refused(make_node):
     with pytest.raises(ValueError):
         make_node(warn_c=65, rearm_below_c=60)
+
+
+def test_a_warning_at_or_above_a_lowered_cut_is_refused(make_node):
+    with pytest.raises(ValueError):
+        make_node(cut_c='55')
+
+
+def test_a_warning_under_a_lowered_cut_is_taken(make_node):
+    node = make_node(cut_c='55', warn_c=48, rearm_below_c=46)
+    assert node._cut_c == 55
+
+
+def test_a_stopped_supervisor_gets_no_park(make_node):
+    node = make_node(hot_for_s=0.0)
+    node._on_joint_states(_joints([0.0] * 6))
+    node._on_status(SafetyStatus(mode=SafetyStatus.MODE_STOPPED))
+    node._on_diagnostics(_status('positronic_arm', _hot()))
+    assert node.sent == []
+    node._on_status(SafetyStatus(mode=SafetyStatus.MODE_MONITORING))
+    node._on_diagnostics(_status('positronic_arm', _hot()))
+    assert len(node.sent) == 1

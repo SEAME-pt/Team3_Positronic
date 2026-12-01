@@ -29,7 +29,13 @@ stop (/safety_supervisor/stop): the driver is deactivated, the arm holds its pos
 torque, and no goal moves it until someone activates it again, which the driver allows only
 once every servo is 5 degC under the cut. The driver's cut (65 degC) works while deactivated
 too: a servo that still gets there powers the arm off where it stands. Without a supervisor
-(driver.launch.py alone) there is no stop: the arm stays parked, active.
+(driver.launch.py alone) there is no stop: the arm stays parked, active. With a supervisor
+that is not monitoring (stopped, resuming, halting), arm_controller is not active and would
+drop the trajectory: the node sends nothing, counts nothing, and tries again on the next hot
+second.
+
+A blocked path is not detected: the arm pushes against the obstacle until the move time plus
+arrive_margin_s, then the stop. A blocked arm heating fast can still reach the cut and fall.
 
 One park per hot spell: the node parks again only after every servo went under
 rearm_below_c.
@@ -40,8 +46,10 @@ import sys
 
 from builtin_interfaces.msg import Duration
 from diagnostic_msgs.msg import DiagnosticArray
+from positronic_interfaces.msg import SafetyStatus
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
@@ -75,6 +83,23 @@ MAX_SPEED_RAD_S = 0.26
 # The driver's default over-temperature cut, degC (SERVO_TEMP_LIMIT_C): the park must come
 # before it.
 DRIVER_CUT_C = 65
+
+
+def driver_cut_from(text):
+    """Return the driver's cut, degC, from its servo_temp_limit_c argument; empty is 65."""
+    text = str(text).strip()
+    return DRIVER_CUT_C if not text else int(text)
+
+
+def can_move(supervisor_mode):
+    """
+    Return True when a park trajectory can move the arm.
+
+    supervisor_mode is the last mode on /safety_supervisor/status, None while no supervisor
+    published one (driver.launch.py alone, where the controller is active from the start).
+    Any mode but MONITORING means arm_controller is not active and drops the trajectory.
+    """
+    return supervisor_mode is None or supervisor_mode == SafetyStatus.MODE_MONITORING
 
 
 def temperatures_from(message, hardware_id):
@@ -201,6 +226,9 @@ class ThermalPark(Node):
         self.declare_parameter('trajectory_topic', '/arm_controller/joint_trajectory')
         self.declare_parameter('stop_service', '/safety_supervisor/stop')
         self.declare_parameter('stop_after_park', True)
+        # The driver's servo_temp_limit_c, as driver.launch.py got it: empty is the default cut.
+        self.declare_parameter('cut_c', '')
+        self.declare_parameter('status_topic', '/safety_supervisor/status')
         param = self.get_parameter
         self._watch = HotWatch(
             param('warn_c').value, param('hot_for_s').value, param('rearm_below_c').value)
@@ -209,8 +237,13 @@ class ThermalPark(Node):
         if not 0.0 < self._speed_rad_s <= MAX_SPEED_RAD_S:
             raise ValueError(
                 f'speed_rad_s must be in (0, {MAX_SPEED_RAD_S}] rad/s, the arm_controller limit')
-        if not self._watch.warn_c < DRIVER_CUT_C:
-            raise ValueError(f'warn_c must be under the driver cut ({DRIVER_CUT_C} degC)')
+        self._cut_c = driver_cut_from(param('cut_c').value)
+        if not self._watch.warn_c < self._cut_c:
+            raise ValueError(
+                f'warn_c ({self._watch.warn_c} degC) must be under the driver cut '
+                f'({self._cut_c} degC): the cut would come first and the park never run')
+        self._supervisor_mode = None
+        self._blocked_logged = False
         self._tolerance_rad = param('arrived_tolerance_rad').value
         self._margin_s = param('arrive_margin_s').value
         self._stop_after_park = param('stop_after_park').value
@@ -222,10 +255,16 @@ class ThermalPark(Node):
         self._stop_client = self.create_client(Trigger, param('stop_service').value)
         self.create_subscription(JointState, '/joint_states', self._on_joint_states, 10)
         self.create_subscription(DiagnosticArray, '/diagnostics', self._on_diagnostics, 10)
+        # Latched on the supervisor's side: the current mode arrives on subscribing.
+        latched = QoSProfile(
+            depth=1, reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(
+            SafetyStatus, param('status_topic').value, self._on_status, latched)
         self.create_timer(0.2, self._check_arrival)
         self.get_logger().info(
-            f'Parks the arm at {self._watch.warn_c} degC (for {self._watch.hot_for_s} s), '
-            f'at {self._speed_rad_s} rad/s, no collision check')
+            f'Parks the arm at {self._watch.warn_c} degC (for {self._watch.hot_for_s} s, driver '
+            f'cut {self._cut_c} degC), at {self._speed_rad_s} rad/s, no collision check')
 
     def _now_s(self):
         return self.get_clock().now().nanoseconds * 1e-9
@@ -242,8 +281,23 @@ class ThermalPark(Node):
         if hot is not None:
             self._park(*hot)
 
+    def _on_status(self, message):
+        self._supervisor_mode = message.mode
+        if can_move(message.mode):
+            self._blocked_logged = False
+
     def _park(self, joint, celsius):
         logger = self.get_logger()
+        if not can_move(self._supervisor_mode):
+            if not self._blocked_logged:
+                logger.warn(
+                    f'Servo {joint} at {celsius} degC, but the supervisor is not monitoring: the '
+                    'arm cannot move. Not parking now, trying again on the next hot second. '
+                    'The driver cut still applies.')
+                self._blocked_logged = True
+            # Not latched: the park was not sent, so it must not wait for the arm to cool.
+            self._watch.cancel()
+            return
         logger.warn(f'Servo {joint} at {celsius} degC: parking the arm at its rest pose')
         targets = park_targets(self._joints)
         if targets is None:

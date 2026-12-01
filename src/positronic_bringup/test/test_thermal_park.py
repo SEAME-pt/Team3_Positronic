@@ -43,6 +43,12 @@
 #   HotWatch.cancel() undoes it, and a hot second later, with /joint_states there, the arm
 #   parks.
 #
+# Follow-up prompt (run on the arm, 30 Nov 2026):
+#   With the supervisor not monitoring, arm_controller drops the trajectory. _park() must send
+#   nothing and not latch, warn once until the supervisor monitors again, and park on the next
+#   hot second once it does. can_move() is True without a supervisor (no status yet) and in
+#   MONITORING only. driver_cut_from() reads servo_temp_limit_c: empty is 65, else the number.
+#
 # Follow-up prompt (supervisor stop after the park):
 #   Test _stop() on a stand-in for the node: it calls the supervisor's stop when the service
 #   is there, only warns when it is not, and does nothing with stop_after_park off.
@@ -295,7 +301,7 @@ def _parker(joints):
     return SimpleNamespace(
         _joints=joints, _speed_rad_s=0.078, _margin_s=5.0, _targets=None, _deadline_s=None,
         _now_s=lambda: 100.0, _publisher=_Publisher(), get_logger=lambda: logger,
-        _watch=MOD.HotWatch(63, 1.0, 60))
+        _watch=MOD.HotWatch(63, 1.0, 60), _supervisor_mode=None, _blocked_logged=False)
 
 
 def test_park_without_joint_states_sends_nothing():
@@ -341,5 +347,53 @@ def test_a_park_that_could_not_be_sent_is_tried_again():
     node._joints = _current()
     assert node._watch.update(hot, 2.0) is None
     joint, celsius = node._watch.update(hot, 3.0)
+    MOD.ThermalPark._park(node, joint, celsius)
+    assert len(node._publisher.sent) == 1
+
+
+STOPPED = 0
+MONITORING = 2
+
+
+def test_driver_cut_from_the_launch_argument():
+    assert MOD.driver_cut_from('') == 65
+    assert MOD.driver_cut_from('  ') == 65
+    assert MOD.driver_cut_from('55') == 55
+
+
+def test_can_move_without_a_supervisor_or_while_it_monitors_only():
+    assert MOD.can_move(None)
+    assert MOD.can_move(MONITORING)
+    for mode in (0, 1, 3):
+        assert not MOD.can_move(mode)
+
+
+def test_no_park_while_the_supervisor_is_not_monitoring():
+    node = _parker(_current())
+    node._supervisor_mode = STOPPED
+    hot = {**_all_at(40), 'joint5_to_joint4': 63}
+    node._watch.update(hot, 0.0)
+    joint, celsius = node._watch.update(hot, 1.0)
+    MOD.ThermalPark._park(node, joint, celsius)
+    assert node._publisher.sent == []
+    assert node._targets is None
+    assert len(node.get_logger().warnings) == 1
+    # Still stopped a hot second later: still nothing, and no second warning.
+    node._watch.update(hot, 2.0)
+    joint, celsius = node._watch.update(hot, 3.0)
+    MOD.ThermalPark._park(node, joint, celsius)
+    assert node._publisher.sent == []
+    assert len(node.get_logger().warnings) == 1
+
+
+def test_the_park_goes_out_once_the_supervisor_monitors():
+    node = _parker(_current())
+    MOD.ThermalPark._on_status(node, SimpleNamespace(mode=STOPPED))
+    node._blocked_logged = True
+    MOD.ThermalPark._on_status(node, SimpleNamespace(mode=MONITORING))
+    assert node._blocked_logged is False
+    hot = {**_all_at(40), 'joint5_to_joint4': 63}
+    node._watch.update(hot, 0.0)
+    joint, celsius = node._watch.update(hot, 1.0)
     MOD.ThermalPark._park(node, joint, celsius)
     assert len(node._publisher.sent) == 1
