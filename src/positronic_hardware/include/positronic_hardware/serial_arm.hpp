@@ -49,6 +49,12 @@ namespace positronic_hardware
 
 class ReplyAssembler;
 
+/// #186: the SCHED_FIFO priority the plugin asks for the serial thread (serial_priority), 0 to
+/// 49; 0 asks nothing. Under the controller_manager's update loop (50), so the port thread never
+/// runs ahead of the loop it serves. See the README, Thread priority.
+inline constexpr int SERIAL_THREAD_PRIORITY{45};
+inline constexpr int MAX_SERIAL_THREAD_PRIORITY{49};
+
 /// The timings and the shape of a serial-thread turn that sends a command. The defaults are the
 /// measured values; the plugin lets the URDF override three of them (moving_period_ms,
 /// echo_timeout_ms, pose_from_poll) so a sweep on the arm needs no rebuild. A namespace-level
@@ -289,6 +295,9 @@ public:
   [[nodiscard]] std::optional<ReliefEvent> last_load_relief() const override;
   /// #133: the set_fresh_mode frames sent before a power_on, and how many the arm acknowledged.
   [[nodiscard]] FreshModeCount fresh_mode_count() const override;
+  /// #186: asks SCHED_FIFO at `priority` for the serial thread and returns what the kernel gave.
+  /// It can be asked again; the thread runs on either way.
+  [[nodiscard]] ThreadScheduling request_priority(int priority) override;
 
 private:
   static constexpr JointPositions START_POSE{0.0, 0.0, 0.0, 0.0, 0.0, 0.0};

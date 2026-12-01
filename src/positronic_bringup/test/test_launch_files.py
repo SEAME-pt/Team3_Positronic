@@ -43,6 +43,8 @@
 #   the camera launch.
 # Follow-up prompt (#183):
 #   load_relief is a driver argument too.
+# Follow-up prompt (#186):
+#   serial_priority is a driver argument too.
 #
 # Follow-up prompt (park at 63 degC):
 #   driver.launch.py starts thermal_park.py from positronic_bringup, under a condition, with
@@ -122,6 +124,7 @@ DRIVER_ARGUMENTS = [
     'pose_from_poll', 'servo_temp_limit_c', 'tracking_error_deg', 'tracking_error_ms',
     'load_relief',
     'send_speed',
+    'serial_priority',
 ]
 
 
