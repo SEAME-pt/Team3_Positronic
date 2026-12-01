@@ -47,6 +47,7 @@ import sys
 from builtin_interfaces.msg import Duration
 from diagnostic_msgs.msg import DiagnosticArray
 from positronic_interfaces.msg import SafetyStatus
+from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -227,7 +228,9 @@ class ThermalPark(Node):
         self.declare_parameter('stop_service', '/safety_supervisor/stop')
         self.declare_parameter('stop_after_park', True)
         # The driver's servo_temp_limit_c, as driver.launch.py got it: empty is the default cut.
-        self.declare_parameter('cut_c', '')
+        # Text from the launch, a number from `-p cut_c:=55`: rclpy types a command-line value
+        # itself, so the type is left open and driver_cut_from() reads either.
+        self.declare_parameter('cut_c', '', ParameterDescriptor(dynamic_typing=True))
         self.declare_parameter('status_topic', '/safety_supervisor/status')
         param = self.get_parameter
         self._watch = HotWatch(

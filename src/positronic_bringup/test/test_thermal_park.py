@@ -359,6 +359,7 @@ def test_driver_cut_from_the_launch_argument():
     assert MOD.driver_cut_from('') == 65
     assert MOD.driver_cut_from('  ') == 65
     assert MOD.driver_cut_from('55') == 55
+    assert MOD.driver_cut_from(55) == 55
 
 
 def test_can_move_without_a_supervisor_or_while_it_monitors_only():
