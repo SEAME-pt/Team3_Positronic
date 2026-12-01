@@ -150,6 +150,7 @@ same CLI goals on `rmw_cyclonedds_cpp`: **0 pauses, max stamp period 40.9 ms in 
 | `tools/pauses_124.py` | finds the pauses in the run folders, prints what happened around each one, draws the figure (`--figure`) |
 | `tools/bench/run124.sh` | the runs: variant A (goals through the CLI: R1, R2, X1, X2, D1, M1, M2), G (throwaway participants, no goal: C1), H (goals from one node: C2) |
 | `tools/bench/goals_node.py` | the persistent action client of run C2 |
+| `tools/bench/moveit_142.sh` | #142: MoveIt in Gazebo on the RMW of the environment, the cases of `positronic_mission/README.md` whose result does not depend on timing by hand, one summary line per case |
 
 `rt_record.py` is the recorder of #39. The 10 ms reference clock and the `/dynamic_joint_states`
 recorder of run D1 were one-off checks and are not kept here.
@@ -167,7 +168,7 @@ out of the team's domain 17.
 | Config file: laptop and Jetson see each other | | pass: Jetson picks `wlan0` without setting it; 14 msgs in 15 s Jetson to laptop, 18 in 20 s back |
 | #23 `/joint_states` 10 min at rest, arm powered, read-only (no period above 66.7 ms) | pass: 630.9 s, 30.00 Hz, max 43.0 ms, p99 34.9 ms | pass: 630.2 s, 30.00 Hz, max 41.4 ms, p99 35.8 ms |
 | #124 run A on the arm: a T2 goal per CLI process for 10 min (pauses above 100 ms) | **6 pauses** (333 to 339 ms) in 25 goals, all SUCCEEDED, max stamp period 338.9 ms | **0 pauses** in 26 goals, all SUCCEEDED, max stamp period 39.9 ms |
-| MoveIt in Gazebo on a laptop: cases 1, 3, 5, 7, 8, 9, 10 of `positronic_mission/README.md` | pass, 1 run of 1 | pass in 1 run of 2 (see below) |
+| MoveIt in Gazebo on a laptop: cases 1, 3, 5, 7, 8, 9, 10 of `positronic_mission/README.md` (`tools/bench/moveit_142.sh`) | pass, 1 run of 1 | pass in 1 run of 2 (see below) |
 | #24 mirror delay on a laptop over Wi-Fi, 5 min, arm moved by hand (below 100 ms) | fail: median 3.8 ms, p99 25.9 ms, max 195.9 ms, 31 messages above 100 ms in 3 bursts | fail: median 4.4 ms, p99 58.4 ms, max 212.4 ms, 50 messages above 100 ms in 2 bursts |
 
 **Decision:** pending.
