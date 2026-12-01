@@ -153,3 +153,36 @@ same CLI goals on `rmw_cyclonedds_cpp`: **0 pauses, max stamp period 40.9 ms in 
 
 `rt_record.py` is the recorder of #39. The 10 ms reference clock and the `/dynamic_joint_states`
 recorder of run D1 were one-off checks and are not kept here.
+
+## CycloneDDS against Fast DDS (#142)
+
+Point 4 of the recommendation, measured. Each test was run on both RMWs on the same day with the
+same code (branch of #142), so only the RMW differs. CycloneDDS used `docker/cyclonedds.xml`
+(interface pinned: `wlan0` on the Jetson, `wlp0s20f3` on the laptop) and was installed in the
+test container only (`ros-jazzy-rmw-cyclonedds-cpp`). `ROS_DOMAIN_ID=88` for every run, to stay
+out of the team's domain 17.
+
+| Test (pass criterion) | Fast DDS | CycloneDDS |
+|---|---|---|
+| Config file: laptop and Jetson see each other | | pass: Jetson picks `wlan0` without setting it; 14 msgs in 15 s Jetson to laptop, 18 in 20 s back |
+| #23 `/joint_states` 10 min at rest, arm powered, read-only (no period above 66.7 ms) | pass: 630.9 s, 30.00 Hz, max 43.0 ms, p99 34.9 ms | pass: 630.2 s, 30.00 Hz, max 41.4 ms, p99 35.8 ms |
+| #124 run A on the arm: a T2 goal per CLI process for 10 min (pauses above 100 ms) | **6 pauses** (333 to 339 ms) in 25 goals, all SUCCEEDED, max stamp period 338.9 ms | **0 pauses** in 26 goals, all SUCCEEDED, max stamp period 39.9 ms |
+| MoveIt in Gazebo on a laptop: cases 1, 3, 5, 7, 8, 9, 10 of `positronic_mission/README.md` | pass, 1 run of 1 | pass in 1 run of 2 (see below) |
+| #24 mirror delay on a laptop (below 100 ms) | to do | to do |
+
+**Decision:** pending (#24).
+
+Runs of 2026-11-30 on the Jetson and the laptop. #23 and run A: driver read-only
+(`start_inactive:=true`) for #23, active for run A, arm unfolded first to the start pose of
+`T0_to_start` in 60 s. The CycloneDDS run A also had no arrival-only gap (Fast DDS: 2, up to
+330 ms); its largest arrival gap was 97.6 ms, one late message with an on-time stamp.
+
+**The failed MoveIt run.** In the first CycloneDDS run, case 1 planned (0.03 s) and
+`arm_controller` accepted the trajectory, but never reported it finished: MoveIt stopped it after
+32.8 s (`TIMED_OUT`, code 2), and the mission node rejected the next goals until the reset. In
+that run only, Gazebo's `controller_manager` received the robot description a second time in the
+middle of the motion, and three requests to load a controller with an empty name, which nothing
+in the test sends. Likely cause, not proven: another ROS 2 system on the network on domain 88
+joined the simulation. The logs do not say from which host. The second run passed every case.
+Lesson for the tests: run simulations with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` or on a
+domain nobody else uses.
