@@ -168,9 +168,19 @@ out of the team's domain 17.
 | #23 `/joint_states` 10 min at rest, arm powered, read-only (no period above 66.7 ms) | pass: 630.9 s, 30.00 Hz, max 43.0 ms, p99 34.9 ms | pass: 630.2 s, 30.00 Hz, max 41.4 ms, p99 35.8 ms |
 | #124 run A on the arm: a T2 goal per CLI process for 10 min (pauses above 100 ms) | **6 pauses** (333 to 339 ms) in 25 goals, all SUCCEEDED, max stamp period 338.9 ms | **0 pauses** in 26 goals, all SUCCEEDED, max stamp period 39.9 ms |
 | MoveIt in Gazebo on a laptop: cases 1, 3, 5, 7, 8, 9, 10 of `positronic_mission/README.md` | pass, 1 run of 1 | pass in 1 run of 2 (see below) |
-| #24 mirror delay on a laptop (below 100 ms) | to do | to do |
+| #24 mirror delay on a laptop over Wi-Fi, 5 min, arm moved by hand (below 100 ms) | fail: median 3.8 ms, p99 25.9 ms, max 195.9 ms, 31 messages above 100 ms in 3 bursts | fail: median 4.4 ms, p99 58.4 ms, max 212.4 ms, 50 messages above 100 ms in 2 bursts |
 
-**Decision:** pending (#24).
+**Decision:** pending.
+
+#24 was run over Wi-Fi, not over the direct cable of the original measurement: no cable was at
+hand. Both RMWs fail the 100 ms criterion in the same way as the Wi-Fi run of #24 did in October
+(17 above 100 ms, worst 202 ms): a few bursts of 1 to 3 s where the network holds the messages
+and releases them together, and single-digit milliseconds the rest of the time. One run each
+cannot separate the RMW from the Wi-Fi of that minute; CycloneDDS was not better here, and its
+p99 was higher. The cable measurement is not repeated. Driver read-only
+(`start_inactive:=true`), servos released with `release_all_servos`, `joint_states_delay.py
+--duration 300` on the laptop, both clocks NTP-synchronised. RViz did not show on the laptop
+(no GPU in the container), which does not touch the delay measurement.
 
 Runs of 2026-11-30 on the Jetson and the laptop. #23 and run A: driver read-only
 (`start_inactive:=true`) for #23, active for run A, arm unfolded first to the start pose of
