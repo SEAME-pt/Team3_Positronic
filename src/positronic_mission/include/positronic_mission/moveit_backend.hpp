@@ -29,6 +29,7 @@
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "moveit_msgs/action/move_group.hpp"
+#include "moveit_msgs/srv/get_planning_scene.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/client.hpp"
 
@@ -71,6 +72,9 @@ public:
   // To be used in on_activate()
   bool ready() override;
 
+  // Asks /get_planning_scene for the world object names only.
+  std::optional<std::vector<std::string>> world_object_ids() override;
+
 private:
   std::string group_name_;
   std::thread spin_thread_;
@@ -79,6 +83,7 @@ private:
   std::shared_ptr<rclcpp::executors::SingleThreadedExecutor> executor_{nullptr};
   std::shared_ptr<moveit::planning_interface::MoveGroupInterface> move_group_{nullptr};
   rclcpp_action::Client<moveit_msgs::action::MoveGroup>::SharedPtr check_client_{nullptr};
+  rclcpp::Client<moveit_msgs::srv::GetPlanningScene>::SharedPtr scene_client_{nullptr};
 };
 }  // namespace positronic_mission
 

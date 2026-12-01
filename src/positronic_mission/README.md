@@ -36,6 +36,9 @@ The `GoToPose` action has a `mode` field:
 - A Cartesian path starts from where the arm is **now**. The examples below assume the arm is at pose A (run Case 1 first).
 - If less than 99.9% of the path can be planned, nothing is executed and planning fails (code 1).
 
+## Planning scene
+Before every goal the node asks `move_group` for the ids of its world objects (`/get_planning_scene`, at most 1 s). The goal is rejected, with the missing ids in the log, unless every id of the `required_scene_objects` parameter is there. `mission.launch.py` sets it to the objects of `positronic_moveit_config/config/planning_scene.yaml` (`bench`, the four walls, `roof`); an empty list makes `configure` fail. Without the scene MoveIt would plan through the bench and the walls (#205).
+
 ## RViz Visualization
 - The grey color is the current state of the arm, read from /joint_states. Always matches gazebo.
 - The orange robot is the goal state of RViz own planning panel. We don't use that for the mission node, we talk to move_group directly.

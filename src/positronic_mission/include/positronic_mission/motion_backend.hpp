@@ -22,6 +22,8 @@
 #define POSITRONIC_MISSION__MOTION_BACKEND_HPP_
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "geometry_msgs/msg/pose.hpp"
@@ -68,6 +70,11 @@ public:
 
   // Check if the move_groups is accessible to validate the backend connection
   virtual bool ready() = 0;
+
+  // Ids of the world objects in move_group's planning scene, asked now (not cached: a
+  // move_group that restarts comes back empty). std::nullopt when move_group does not answer
+  // within SCENE_QUERY_TIMEOUT. Called before each goal (#205). Must not throw.
+  virtual std::optional<std::vector<std::string>> world_object_ids() = 0;
 };
 }  // namespace positronic_mission
 
