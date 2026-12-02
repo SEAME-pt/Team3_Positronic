@@ -440,7 +440,8 @@ public:
     return count_frames(18, 0x22);
   }
 
-  /// How many 5-byte request frames with command `id` arrived (stop 0x29, power_on 0x10).
+  /// How many 5-byte request frames with command `id` arrived (stop 0x29, power_on 0x10). One
+  /// lock, so one snapshot: received() twice in an assert can see two different lengths.
   std::size_t received_requests(std::uint8_t id)
   {
     return count_frames(5, id);
@@ -1499,7 +1500,7 @@ TEST_F(LoadRobotSystem, ActivateRefusesAHotArm)
   arm->set_temperature(62);
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
-  EXPECT_EQ(find_request(arm->received(), 0x10), arm->received().size());  // no power_on
+  EXPECT_EQ(arm->received_requests(0x10), 0U);  // no power_on
 
   resource_manager_.reset();
   arm.reset();
@@ -2101,8 +2102,8 @@ TEST_F(LoadRobotSystem, ActivateFailsWhenTheGripperNeverAnswers)
   ASSERT_TRUE(loaded_);
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
-  EXPECT_LT(find_request(arm->received(), 0x65), arm->received().size());
-  EXPECT_EQ(find_request(arm->received(), 0x10), arm->received().size());
+  EXPECT_GT(arm->received_requests(0x65), 0U);
+  EXPECT_EQ(arm->received_requests(0x10), 0U);
 
   resource_manager_.reset();
   arm.reset();
@@ -2139,7 +2140,7 @@ TEST_F(LoadRobotSystem, ActivateRefusesAnArmThatAnswers255ForTheGripper)
   const auto start{std::chrono::steady_clock::now()};
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
-  EXPECT_EQ(find_request(arm->received(), 0x10), arm->received().size());  // no power_on
+  EXPECT_EQ(arm->received_requests(0x10), 0U);  // no power_on
   // Refused on the 255, not after the wait for an answer runs out (FIRST_SAMPLE_TIMEOUT, 2 s).
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds{1500});
 
