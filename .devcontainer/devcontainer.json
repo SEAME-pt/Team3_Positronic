@@ -12,7 +12,14 @@
     "-v", "${localEnv:SSH_AUTH_SOCK}:/ssh-agent",
     "-e", "SSH_AUTH_SOCK=/ssh-agent"
   ],
-  "containerEnv": { "ROS_DOMAIN_ID": "17" },
+  // RMW and interface as in compose.yaml (#142). The interface comes from your shell, not .env:
+  // export POSITRONIC_DDS_INTERFACE=<yours> before opening the editor (make test doesn't need it).
+  "containerEnv": {
+    "ROS_DOMAIN_ID": "17",
+    "RMW_IMPLEMENTATION": "rmw_cyclonedds_cpp",
+    "CYCLONEDDS_URI": "file:///ws/docker/cyclonedds.xml",
+    "POSITRONIC_DDS_INTERFACE": "${localEnv:POSITRONIC_DDS_INTERFACE}"
+  },
   "customizations": {
     "vscode": { "extensions": ["llvm-vs-code-extensions.vscode-clangd"] }
   }

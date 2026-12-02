@@ -171,7 +171,13 @@ out of the team's domain 17.
 | MoveIt in Gazebo on a laptop: cases 1, 3, 5, 7, 8, 9, 10 of `positronic_mission/README.md` (`tools/bench/moveit_142.sh`) | pass, 1 run of 1 | pass in 1 run of 2 (see below) |
 | #24 mirror delay on a laptop over Wi-Fi, 5 min, arm moved by hand (below 100 ms) | fail: median 3.8 ms, p99 25.9 ms, max 195.9 ms, 31 messages above 100 ms in 3 bursts | fail: median 4.4 ms, p99 58.4 ms, max 212.4 ms, 50 messages above 100 ms in 2 bursts |
 
-**Decision:** pending.
+**Decision:** switch to CycloneDDS on every machine (team decision, #142). It removes the
+333 ms pauses of run A, which Fast DDS has every time a new action client joins, and is not worse
+on the other measurements: #23 passes on both, and #24 over Wi-Fi fails on both for the same
+reason, the network. `rmw-cyclonedds-cpp` is in every image (`core` stage of `docker/Dockerfile`);
+`RMW_IMPLEMENTATION` and `CYCLONEDDS_URI` are set in `compose.yaml`, in the Makefile's `NANO_RUN`
+and in `docker/jetson/positronic-driver.service`. Tests run on loopback
+(`POSITRONIC_DDS_INTERFACE=lo`). Rollback: `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`.
 
 #24 was run over Wi-Fi, not over the direct cable of the original measurement: no cable was at
 hand. Both RMWs fail the 100 ms criterion in the same way as the Wi-Fi run of #24 did in October
