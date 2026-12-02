@@ -34,6 +34,16 @@
 //   waiting_for() is true only for the ticket of the request in flight.
 //   No cast of an out-of-range value to an enum: clang-tidy (EnumCastOutOfRange) fails the
 //   strict CI on it. Close the anonymous namespace before the TEST blocks.
+// Follow-up prompt (#202):
+//   After a halt on a dead link the hardware component is UNCONFIGURED and the command
+//   controllers stay active. Test that resume() is refused once the node reports it, until it
+//   reports the driver restarted; that a stop meanwhile does not clear it; that a normal halt
+//   resumes as before; that a dead link in the halt after a failed resume counts too.
+// Follow-up prompt (#202):
+//   After a halt on a dead link the hardware component is UNCONFIGURED and the command
+//   controllers stay active. Test that resume() is refused once the node reports it, until it
+//   reports the driver restarted; that a stop meanwhile does not clear it; that a normal halt
+//   resumes as before; that a dead link in the halt after a failed resume counts too.
 
 #include <gtest/gtest.h>
 
@@ -203,6 +213,68 @@ TEST(SupervisorLogic, ResumeIsRefusedUnlessStopped)
   EXPECT_EQ(halting.resume().step, Step::NONE);
   EXPECT_EQ(halting.mode(), Mode::HALTING);
   EXPECT_EQ(halting.step(), halt.step);
+}
+
+TEST(SupervisorLogic, ResumeIsRefusedUntilTheDriverIsRestartedAfterADeadLinkHalt)
+{
+  // #202: the link died during the halt. The hardware component ended UNCONFIGURED and the
+  // controller manager kept the command controllers active: a resume would let them write
+  // their old targets.
+  SupervisorLogic logic = monitoring_logic();
+  Order order = logic.halt(Reason::DRIVER_FAULT);
+  logic.need_driver_restart();  // the node saw UNCONFIGURED in the answer
+  order = logic.step_done(order.ticket, true);
+  order = logic.step_done(order.ticket, true);
+  order = logic.step_done(order.ticket, false);  // controllers off: refused
+  ASSERT_EQ(order.step, Step::NONE);
+  ASSERT_EQ(logic.mode(), Mode::STOPPED);
+  EXPECT_TRUE(logic.waits_for_driver_restart());
+
+  const Order refused = logic.resume();
+  EXPECT_EQ(refused.step, Step::NONE);
+  EXPECT_EQ(refused.ticket, 0U);
+  EXPECT_EQ(logic.mode(), Mode::STOPPED);
+  EXPECT_EQ(logic.reason(), Reason::DRIVER_FAULT);  // the status still says why it stopped
+
+  // A stop asked meanwhile runs the halt again and does not clear it.
+  EXPECT_EQ(run_to_end(logic, logic.halt(Reason::STOP_SERVICE)), HALT_STEPS);
+  EXPECT_TRUE(logic.waits_for_driver_restart());
+  EXPECT_EQ(logic.resume().step, Step::NONE);
+
+  // The driver was restarted: hardware inactive, controllers inactive. One resume, no
+  // supervisor restart.
+  logic.driver_restarted();
+  EXPECT_FALSE(logic.waits_for_driver_restart());
+  EXPECT_EQ(run_to_end(logic, logic.resume()), RESUME_STEPS);
+  EXPECT_EQ(logic.mode(), Mode::MONITORING);
+}
+
+TEST(SupervisorLogic, NormalHaltNeedsNoDriverRestart)
+{
+  SupervisorLogic logic = monitoring_logic();
+  run_to_end(logic, logic.halt(Reason::STOP_SERVICE));
+  EXPECT_FALSE(logic.waits_for_driver_restart());
+  EXPECT_EQ(logic.resume().step, Step::HARDWARE_ACTIVE);
+
+  // A restart reported when none was needed changes nothing.
+  SupervisorLogic fresh;
+  fresh.driver_restarted();
+  EXPECT_FALSE(fresh.waits_for_driver_restart());
+  EXPECT_EQ(fresh.resume().step, Step::HARDWARE_ACTIVE);
+}
+
+TEST(SupervisorLogic, DeadLinkDuringAFailedResumeAlsoNeedsADriverRestart)
+{
+  // The resume's activation fails, and the halt that follows finds the hardware UNCONFIGURED.
+  SupervisorLogic logic;
+  Order order = logic.resume();
+  order = logic.step_done(order.ticket, false);  // hardware active: failed, now a halt
+  ASSERT_EQ(order.step, Step::HARDWARE_INACTIVE);
+  logic.need_driver_restart();
+  run_to_end(logic, order);
+  ASSERT_EQ(logic.mode(), Mode::STOPPED);
+  EXPECT_EQ(logic.reason(), Reason::RESUME_FAILED);
+  EXPECT_EQ(logic.resume().step, Step::NONE);
 }
 
 TEST(SupervisorLogic, FailedHardwareActivationBecomesAHalt)
