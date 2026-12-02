@@ -141,15 +141,15 @@ One file per day in `../standups/sprint_03/`. The days nobody wrote down
 ## Notes for the review
 
 - Also delivered beyond the backlog: servo temperatures from the poll frames
-  and the over-temperature cut by time (#182, the full #115), the arm parked
-  at 63 degC with the cut raised to 65 degC (#195), straight-line approach and
-  retreat with `computeCartesianPath` (#140), the serial turn rebuilt on one
-  request table and the Atom's poll (#149, #150, #170, #163), relief for a
-  still joint pushing short of its target (#183), the grip kept on resume
-  (#184), a rosbag of every arm session by script (#128), Wi-Fi power saving
-  off on the Jetson (#167) and a shorter PR CI (#144, #145).
-- Not done: architecture diagrams (#125) move to sprint 4. #104 closed on
-  30 Nov, after the review; its rosbag moved to #218.
+  and the over-temperature cut by time (#182, the full #115), straight-line
+  approach and retreat with `computeCartesianPath` (#140), the serial turn
+  rebuilt on one request table and the Atom's poll (#149, #150, #170, #163),
+  relief for a still joint pushing short of its target (#183), the grip kept
+  on resume (#184), a rosbag of every arm session by script (#128), Wi-Fi
+  power saving off on the Jetson (#167) and a shorter PR CI (#144, #145).
+- Closed after the review: #104 on 30 Nov (its rosbag moved to #218), the
+  arm parked at 63 degC with the cut raised to 65 degC on 1 Dec (#195, PR
+  #199), and the architecture diagrams on 4 Dec (#125).
 - AI review: Claude reviewed the PRs as a GitHub Action from this sprint on;
   since #221 it runs on Opus 5.5 at medium effort by default.
 
