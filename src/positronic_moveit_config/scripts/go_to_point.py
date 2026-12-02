@@ -21,6 +21,13 @@
 #   the result and asks again. On quit it goes back to all joints at 0, so the arm is not left
 #   leaning: the mission only takes poses, so it sends the pose MoveIt's /compute_fk gives for
 #   joints at 0 (mode 0), which IK may reach with other angles.
+#
+# Follow-up prompt (on the real arm, a lateral jog swung wide):
+#   Send jog points as a straight line (mode 1) by default, so a sideways move goes direct
+#   instead of letting the planner swing around. 'line off'/'line on' switch to and from free
+#   planning (mode 0) for the points that follow. The two moves the script makes on its own, to
+#   the jog zero and to the joint-zero pose, stay free planning: a straight line from a folded
+#   start is rarely feasible.
 """
 Jog the arm from the terminal through the mission node (#207).
 
@@ -35,6 +42,7 @@ import sys
 import time
 
 from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import Pose
 from moveit_msgs.msg import MoveItErrorCodes
 from moveit_msgs.srv import GetPositionFK
 from positronic_interfaces.action import GoToPose
@@ -169,15 +177,34 @@ def jog_range(bounds, axis):
     return f'{low:g} < {axis} < {high:g} cm'
 
 
+def _set_pose(pose, position, orientation):
+    """Write `position` and `orientation` into a geometry_msgs/Pose."""
+    pose.position.x, pose.position.y, pose.position.z = position
+    pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w = orientation
+
+
 def make_goal(position, orientation=ORIENTATION):
-    """Build a mode 0 GoToPose goal at `position` with `orientation`, both in g_base."""
+    """Build a mode 0 (free-planning) GoToPose goal at `position`, in g_base."""
     goal = GoToPose.Goal()
     goal.mode = GoToPose.Goal.MODE_POSE
     goal.target_pose.header.frame_id = FRAME
-    p = goal.target_pose.pose.position
-    p.x, p.y, p.z = position
-    o = goal.target_pose.pose.orientation
-    o.x, o.y, o.z, o.w = orientation
+    _set_pose(goal.target_pose.pose, position, orientation)
+    return goal
+
+
+def make_line_goal(position, orientation=ORIENTATION):
+    """
+    Build a mode 1 (straight-line) GoToPose goal ending at `position`, in g_base.
+
+    One waypoint: MoveIt draws a straight line from where the arm is now to it. The work box is
+    convex and the arm starts inside it, so a line to another in-box point stays in the box; the
+    reach and self-collision along the way are MoveIt's to check (REJECTED if it cannot).
+    """
+    goal = GoToPose.Goal()
+    goal.mode = GoToPose.Goal.MODE_CARTESIAN
+    waypoint = Pose()
+    _set_pose(waypoint, position, orientation)
+    goal.cartesian_path = [waypoint]
     return goal
 
 
@@ -241,12 +268,17 @@ class JogClient(Node):
         """Return True once /mission/go_to_pose is there, False after SERVER_TIMEOUT_S."""
         return self._client.wait_for_server(timeout_sec=SERVER_TIMEOUT_S)
 
-    def move(self, position, orientation=ORIENTATION):
-        """Send one goal and return its Outcome. Ctrl-C after the goal is out cancels it."""
+    def move(self, position, orientation=ORIENTATION, line=False):
+        """
+        Send one goal and return its Outcome. Ctrl-C after the goal is out cancels it.
+
+        line=True sends a straight-line (mode 1) goal, else a free-planning (mode 0) one.
+        """
+        goal = make_line_goal(position, orientation) if line else make_goal(position, orientation)
         goal_future = None
         try:
             goal_future = self._client.send_goal_async(
-                make_goal(position, orientation), feedback_callback=self._on_feedback)
+                goal, feedback_callback=self._on_feedback)
             if not self._spin_until(goal_future, ANSWER_TIMEOUT_S):
                 return self._no_answer()
             handle = goal_future.result()
@@ -315,11 +347,20 @@ class JogClient(Node):
         return result_outcome(result_future.result().result)
 
 
-def jog(node, bounds):
-    """Prompt for offsets and move to each one, until quit, Ctrl-C at the prompt or EOF."""
+def _path_name(line):
+    return 'straight line' if line else 'free planning'
+
+
+def jog(node, bounds, line=True):
+    """
+    Prompt for offsets and move to each, until quit, Ctrl-C at the prompt or EOF.
+
+    `line` picks the first path mode: True is a straight line (mode 1), False free planning
+    (mode 0). 'line on'/'line off' switch it for the points that follow.
+    """
     while True:
         try:
-            text = input('x y z in cm from zero (q quits): ').strip()
+            text = input(f'x y z cm from zero [{_path_name(line)}] (q quits): ').strip()
         except (EOFError, KeyboardInterrupt):
             print()
             return
@@ -327,6 +368,9 @@ def jog(node, bounds):
             continue
         if text.lower() in QUIT_WORDS:
             return
+        if text.lower().split() and text.lower().split()[0] == 'line':
+            line = _toggle_line(text, line)
+            continue
         try:
             point = point_from_offset(parse_offset(text))
         except ValueError as exc:
@@ -336,17 +380,32 @@ def jog(node, bounds):
         if reason:
             print(f'Refused, no goal sent: {reason}')
             continue
-        print(f'Moving to x {point[0]}, y {point[1]}, z {point[2]} m in {FRAME}. '
-              'Ctrl-C cancels.', flush=True)
-        print(node.move(point).message, flush=True)
+        print(f'Moving to x {point[0]}, y {point[1]}, z {point[2]} m in {FRAME} '
+              f'by {_path_name(line)}. Ctrl-C cancels.', flush=True)
+        print(node.move(point, line=line).message, flush=True)
+
+
+def _toggle_line(text, line):
+    """Read 'line on'/'line off' and return the new flag; a bare 'line' just reports it."""
+    word = text.lower().split()
+    if word[1:] == ['on']:
+        line = True
+    elif word[1:] == ['off']:
+        line = False
+    elif word[1:]:
+        print("Type 'line on' (straight line) or 'line off' (free planning).")
+        return line
+    print(f'Path mode: {_path_name(line)}.')
+    return line
 
 
 def go_to_joint_zero(node):
     """Send the arm to the pose of all joints at 0 and return the Outcome."""
-    print('Going to all joints at 0. Ctrl-C cancels.', flush=True)
+    print('Going to all joints at 0 (free planning). Ctrl-C cancels.', flush=True)
     pose = node.joint_zero_pose()
     if isinstance(pose, str):
         return Outcome(f'Not going to joint zero, {pose}. The arm stays where it is.')
+    # Free planning (mode 0): a straight line to the joint-zero pose is usually not feasible.
     outcome = node.move(*pose)
     if not outcome.ok:
         outcome.message += ('\nThe arm is not at joint zero. The pose was sent, not the angles: '
@@ -356,17 +415,23 @@ def go_to_joint_zero(node):
 
 def main(argv=None):
     argv = sys.argv if argv is None else argv
-    try:
-        bounds = workspace_bounds(load_scene(scene_file()))
-    except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError) as exc:
-        print(f'Cannot read the work space from planning_scene.yaml: {exc}')
-        return 2
-
     # No rclpy signal handler: Ctrl-C stays a KeyboardInterrupt and the context stays up, so
     # a cancel can still go out.
     rclpy.init(args=argv, signal_handler_options=SignalHandlerOptions.NO)
     node = JogClient()
     try:
+        # Default is the installed planning scene. For your own testing you can point the
+        # pre-check at another yaml (a wider box) with -p scene_file:=<path>, without touching
+        # the repo's config. Load the SAME file into MoveIt with planning_scene.py, or the two
+        # disagree: see the README. The committed default box is unchanged.
+        node.declare_parameter('scene_file', '')
+        path = node.get_parameter('scene_file').value or scene_file()
+        try:
+            bounds = workspace_bounds(load_scene(path))
+        except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError) as exc:
+            print(f'Cannot read the work space from {path}: {exc}')
+            return 2
+
         if not node.wait_for_mission():
             print(f'No action server on {ACTION} after {SERVER_TIMEOUT_S} s: is the mission node '
                   'running? Nothing was sent.')
@@ -376,14 +441,18 @@ def main(argv=None):
               'orientation (x, y, z, w) ' + ', '.join(f'{v:.5f}' for v in ORIENTATION))
         print('Accepted from zero: '
               + ', '.join(jog_range(bounds, axis) for axis in 'xyz') + ' (faces excluded)')
-        print('Going to the jog zero. Ctrl-C cancels.', flush=True)
+        print("Jog points go by straight line (mode 1); type 'line off' for free planning "
+              "(mode 0), 'line on' to switch back.")
+        # The jog zero is a free-planning move: a straight line from the arm's current pose
+        # (often folded) to the zero is rarely feasible.
+        print('Going to the jog zero (free planning). Ctrl-C cancels.', flush=True)
         outcome = node.move(ZERO)
         print(outcome.message, flush=True)
         if not outcome.ok:
             print('Not at the jog zero: leaving without moving the arm again.')
             return 1
 
-        jog(node, bounds)
+        jog(node, bounds, line=True)
         outcome = go_to_joint_zero(node)
         print(outcome.message)
         return 0 if outcome.ok else 1
