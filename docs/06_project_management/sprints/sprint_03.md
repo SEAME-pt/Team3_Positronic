@@ -200,6 +200,6 @@ on `/diagnostics` in 16 ms; dead-man stop 509–532 ms; speed byte kept at 30.
 
 ## Sprint 4 goals
 
-Planned on 30 Nov: `07_presentations/sprint_04/planning`. M1 is delivered:
+Planned on 27 Nov: `07_presentations/sprint_04/planning`. M1 is delivered:
 every deliverable has measured evidence on the real arm (#44, #52, #53, #54,
 #127), on 11 Dec.
