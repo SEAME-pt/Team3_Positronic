@@ -39,6 +39,7 @@ from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.signals import SignalHandlerOptions
+import yaml
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(PKG, 'scripts', 'go_to_point.py')
@@ -188,13 +189,20 @@ def mission(request):
     fake.close()
 
 
+def target(goal):
+    """Return the pose a goal aims at: target_pose (mode 0), else the last cartesian_path point."""
+    if goal.mode == GoToPose.Goal.MODE_CARTESIAN:
+        return goal.cartesian_path[-1]
+    return goal.target_pose.pose
+
+
 def position(goal):
-    p = goal.target_pose.pose.position
+    p = target(goal).position
     return (p.x, p.y, p.z)
 
 
 def orientation(goal):
-    o = goal.target_pose.pose.orientation
+    o = target(goal).orientation
     return (o.x, o.y, o.z, o.w)
 
 
@@ -287,13 +295,21 @@ def test_check_point_refuses_non_finite_values(script, value):
         assert script.check_point(point, bounds)
 
 
-def test_goal_is_mode_0_in_g_base_with_the_fixed_orientation(script):
+def test_make_goal_is_mode_0_in_g_base_with_the_fixed_orientation(script):
     goal = script.make_goal((0.16, -0.03, 0.22))
     assert goal.mode == GoToPose.Goal.MODE_POSE
     assert goal.target_pose.header.frame_id == 'g_base'
     assert position(goal) == pytest.approx((0.16, -0.03, 0.22))
     assert orientation(goal) == pytest.approx(script.ORIENTATION)
     assert math.isclose(math.hypot(*orientation(goal)), 1.0, abs_tol=1e-9)
+
+
+def test_make_line_goal_is_mode_1_with_one_waypoint(script):
+    goal = script.make_line_goal((0.16, -0.03, 0.22))
+    assert goal.mode == GoToPose.Goal.MODE_CARTESIAN
+    assert len(goal.cartesian_path) == 1
+    assert position(goal) == pytest.approx((0.16, -0.03, 0.22))
+    assert orientation(goal) == pytest.approx(script.ORIENTATION)
 
 
 def test_result_names_every_code(script):
@@ -311,17 +327,19 @@ def test_session_goes_to_zero_jogs_and_ends_at_joint_zero(script, mission, monke
     assert script.main(['go_to_point.py']) == 0
 
     x, y, z = script.ZERO
+    # (point, mode): the jog zero and the joint-zero pose are free-planned (mode 0); the three
+    # jog points default to a straight line (mode 1).
+    pose, line = GoToPose.Goal.MODE_POSE, GoToPose.Goal.MODE_CARTESIAN
     expected = [
-        script.ZERO,
-        (x + 0.02, y + 0.04, z + 0.05),
-        script.ZERO,
-        (x - 0.015, y, z + 0.0225),
-        JOINT_ZERO[0],
+        (script.ZERO, pose),
+        ((x + 0.02, y + 0.04, z + 0.05), line),
+        (script.ZERO, line),
+        ((x - 0.015, y, z + 0.0225), line),
+        (JOINT_ZERO[0], pose),
     ]
     assert len(mission.goals) == len(expected)
-    for goal, point in zip(mission.goals, expected):
-        assert goal.mode == GoToPose.Goal.MODE_POSE
-        assert goal.target_pose.header.frame_id == 'g_base'
+    for goal, (point, mode) in zip(mission.goals, expected):
+        assert goal.mode == mode
         assert position(goal) == pytest.approx(point)
     for goal in mission.goals[:-1]:
         assert orientation(goal) == pytest.approx(script.ORIENTATION)
@@ -333,6 +351,36 @@ def test_session_goes_to_zero_jogs_and_ends_at_joint_zero(script, mission, monke
     assert list(fk.robot_state.joint_state.name) == list(script.ARM_JOINTS)
     assert list(fk.robot_state.joint_state.position) == [0.0] * 6
     assert capsys.readouterr().out.count('Result: OK (0)') == len(expected)
+
+
+def jog_goal_modes(mission):
+    """Return the modes of the goals between the two bookends (the jog points)."""
+    return [g.mode for g in mission.goals[1:-1]]
+
+
+def test_jog_defaults_to_straight_line(script, mission, monkeypatch):
+    """With no toggle, a jog point is a mode 1 goal; the bookends stay mode 0."""
+    typed(monkeypatch, '2 4 5', 'q')
+    assert script.main(['go_to_point.py']) == 0
+    assert mission.goals[0].mode == GoToPose.Goal.MODE_POSE       # jog zero
+    assert mission.goals[-1].mode == GoToPose.Goal.MODE_POSE      # joint zero
+    assert jog_goal_modes(mission) == [GoToPose.Goal.MODE_CARTESIAN]
+
+
+def test_line_off_then_on_switches_the_jog_mode(script, mission, monkeypatch):
+    """'line off' makes the next points free-planning (mode 0); 'line on' switches back."""
+    typed(monkeypatch, 'line off', '2 4 5', 'line on', '0 0 5', 'q')
+    assert script.main(['go_to_point.py']) == 0
+    assert jog_goal_modes(mission) == [
+        GoToPose.Goal.MODE_POSE, GoToPose.Goal.MODE_CARTESIAN]
+
+
+def test_line_word_alone_reports_and_sends_nothing(script, mission, monkeypatch, capsys):
+    """A bare 'line' prints the mode without sending a jog goal."""
+    typed(monkeypatch, 'line', 'q')
+    assert script.main(['go_to_point.py']) == 0
+    assert jog_goal_modes(mission) == []
+    assert 'Path mode' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize('ending', [EOFError, KeyboardInterrupt])
@@ -416,3 +464,21 @@ def test_no_fk_service_leaves_the_arm_where_it_is(script, mission, monkeypatch, 
     assert script.main(['go_to_point.py']) == 1
     assert len(mission.goals) == 1
     assert 'Not going to joint zero' in capsys.readouterr().out
+
+
+def test_scene_file_param_overrides_the_default_box(script, mission, monkeypatch, tmp_path):
+    """-p scene_file:=<path> makes the pre-check use that yaml, not the installed one."""
+    cfg = yaml.safe_load(open(YAML, encoding='utf-8'))
+    for obj in cfg['objects']:  # push the front and back walls out to x = +-0.5
+        if obj['id'] == 'wall_front':
+            obj['pose']['x'] = 0.5
+        if obj['id'] == 'wall_back':
+            obj['pose']['x'] = -0.5
+    wide = tmp_path / 'wide.yaml'
+    wide.write_text(yaml.safe_dump(cfg), encoding='utf-8')
+
+    # x = 0.16 + 0.24 = 0.40 m: past the default front wall (0.32), inside the wide one (0.49).
+    typed(monkeypatch, '24 0 0', 'q')
+    assert script.main(['go_to_point.py', '--ros-args', '-p', f'scene_file:={wide}']) == 0
+    sent = [position(g)[0] for g in mission.goals]
+    assert any(abs(x - 0.40) < 1e-6 for x in sent), 'the wide-box point should have been sent'
