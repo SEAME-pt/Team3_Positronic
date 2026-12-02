@@ -68,7 +68,7 @@ The issues the goals depend on. Week as planned, status and PR kept current.
 | Risk | What we do | Status |
 |---|---|---|
 | The arm misses our own 5 mm target: joints stop 0.5 to 1.5 deg short, up to 2.7 deg on J4 | #201, #200 and #160. M1 asks for the error reported, the 5 mm is ours | Open |
-| The arm halts with no fault when a ros2 command starts on the Jetson | Checked after #142 and #186. If it remains, it gets its own issue before #52 records | Open: 0 pauses with CycloneDDS against 6 with Fast DDS in the #142 runs, switch to be decided this week |
+| The arm halts with no fault when a ros2 command starts on the Jetson | Checked after #142 and #186. If it remains, it gets its own issue before #52 records | Open: switch to CycloneDDS decided on 2 Dec (0 pauses against 6 with Fast DDS in the #142 runs), checked again once it is merged |
 | New servo gains heat a joint or make it oscillate | One joint at a time, temperature read after each change, a change that heats is undone | Open |
 | One arm, and 15 of 20 issues need it | Slots from early morning to late evening | Open |
 
