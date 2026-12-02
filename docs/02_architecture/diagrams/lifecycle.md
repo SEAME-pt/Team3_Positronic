@@ -30,7 +30,7 @@ stateDiagram-v2
     [*] --> Unconfigured
     Unconfigured --> Inactive: configure<br/>subscriptions, ~/stop, clients
     Inactive --> Active: activate (a person)<br/>refused during a halt, without a mission heartbeat<br/>or without the controller manager<br/>resume: hardware active, then the controllers
-    Active --> Halting: trigger: heartbeat lost, driver fault, fault data lost,<br/>~/stop, deactivated by a person, resume failed
+    Active --> Halting: trigger: heartbeat lost, driver fault, fault data lost,<br/>~/stop (a person, or thermal_park after a park), deactivated by a person, resume failed
     state "Halting (still ACTIVE, not a lifecycle state)" as Halting {
         direction LR
         [*] --> HardwareInactive

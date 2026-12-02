@@ -1,6 +1,6 @@
 <mxfile host="Electron">
   <diagram id="nodes" name="Nodes and topics">
-    <mxGraphModel dx="2417" dy="1095" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1220" pageHeight="940" math="0" shadow="0">
+    <mxGraphModel dx="2417" dy="1095" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1220" pageHeight="1040" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -8,7 +8,7 @@
           <mxGeometry height="260" width="1190" x="10" y="20" as="geometry" />
         </mxCell>
         <mxCell id="jetson" parent="1" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=14;arcSize=3;fillColor=#D5E8D4;strokeColor=#82B366;" value="&amp;nbsp; &amp;nbsp; Jetson Nano" vertex="1">
-          <mxGeometry height="410" width="1190" x="10" y="380" as="geometry" />
+          <mxGeometry height="510" width="1190" x="10" y="380" as="geometry" />
         </mxCell>
         <mxCell id="rviz" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;rviz2&lt;/b&gt;" vertex="1">
           <mxGeometry height="50" width="150" x="60" y="60" as="geometry" />
@@ -50,13 +50,16 @@
           <mxGeometry height="60" width="230" x="930" y="480" as="geometry" />
         </mxCell>
         <mxCell id="atom" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E6E6E6;strokeColor=#333333;fontSize=12;" value="myCobot 280: Atom board, 6 servos + gripper servo" vertex="1">
-          <mxGeometry height="45" width="530" x="320" y="830" as="geometry" />
+          <mxGeometry height="45" width="530" x="320" y="930" as="geometry" />
         </mxCell>
         <mxCell id="usb" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E6E6E6;strokeColor=#333333;fontSize=12;" value="USB wrist camera" vertex="1">
-          <mxGeometry height="45" width="190" x="40" y="830" as="geometry" />
+          <mxGeometry height="45" width="190" x="40" y="930" as="geometry" />
+        </mxCell>
+        <mxCell id="park" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;thermal_park&lt;/b&gt;&lt;br&gt;positronic_bringup (parks at 63 °C)" vertex="1">
+          <mxGeometry height="60" width="230" x="930" y="790" as="geometry" />
         </mxCell>
         <mxCell id="legend" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fontSize=11;" value="&lt;b&gt;Legend&lt;/b&gt;&lt;br&gt;── topic&lt;br&gt;&lt;font color=&#39;#B85450&#39;&gt;- - -  action&lt;/font&gt;&lt;br&gt;&lt;font color=&#39;#3D5A80&#39;&gt;·······  service&lt;/font&gt;&lt;br&gt;&lt;font color=&#39;#999999&#39;&gt;&lt;b&gt;━━&lt;/b&gt;&lt;/font&gt; command/state interfaces (in-process)&lt;br&gt;&lt;b&gt;━━&lt;/b&gt; wire" vertex="1">
-          <mxGeometry height="105" width="270" x="930" y="810" as="geometry" />
+          <mxGeometry height="105" width="270" x="930" y="910" as="geometry" />
         </mxCell>
         <mxCell id="e1" edge="1" parent="1" source="user" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=8 4;strokeColor=#B85450;fontColor=#B85450;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="mission" value="/mission/go_to_pose (GoToPose)">
           <mxGeometry relative="1" as="geometry" />
@@ -149,6 +152,25 @@
         </mxCell>
         <mxCell id="e19" edge="1" parent="1" source="usb" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=none;strokeWidth=3;strokeColor=#333333;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="cam" value="USB">
           <mxGeometry relative="1" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="e20" edge="1" parent="1" source="hw" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.9;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="park" value="/diagnostics (temperatures)">
+          <mxGeometry relative="1" x="0.3" as="geometry">
+            <Array as="points">
+              <mxPoint x="797" y="820" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e21" edge="1" parent="1" source="park" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;" target="jtc" value="/arm_controller/joint_trajectory (park)">
+          <mxGeometry relative="1" x="-0.2" as="geometry">
+            <Array as="points">
+              <mxPoint x="1045" y="870" />
+              <mxPoint x="285" y="870" />
+              <mxPoint x="285" y="521" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e22" edge="1" parent="1" source="park" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=2 3;strokeColor=#6C8EBF;fontColor=#3D5A80;exitX=0.4;exitY=0;exitDx=0;exitDy=0;entryX=0.4;entryY=1;entryDx=0;entryDy=0;" target="sup" value="/safety_supervisor/stop">
+          <mxGeometry relative="1" x="-0.75" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
