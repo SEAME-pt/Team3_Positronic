@@ -72,7 +72,6 @@ def launch_setup(context, *args, **kwargs):
     mission_node = Node(
         package='positronic_mission',
         executable='mission_node',
-        name='mission_node',
         output='screen',
         parameters=[
             config.robot_description,

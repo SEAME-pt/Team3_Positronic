@@ -26,8 +26,17 @@
   <exec_depend>lifecycle_msgs</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
+  <!-- thermal_park.py: the temperatures, the park trajectory, the supervisor stop. -->
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>positronic_interfaces</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <!-- record_session.py runs `ros2 bag record`, MCAP storage (#128). -->
+  <exec_depend>ros2bag</exec_depend>
+  <exec_depend>rosbag2_storage_mcap</exec_depend>
 
   <!-- ROS linters, run by make test. -->
   <test_depend>ament_lint_auto</test_depend>
@@ -45,6 +54,7 @@
   <test_depend>launch</test_depend>
   <test_depend>launch_ros</test_depend>
   <test_depend>builtin_interfaces</test_depend>
+  <test_depend>diagnostic_msgs</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

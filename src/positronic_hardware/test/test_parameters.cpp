@@ -44,6 +44,10 @@
 // Follow-up prompt (#133):
 //   send_speed, the speed byte of every send_angles, 1 to 100, default 30: its field, both ends,
 //   0 and 101 refused, a fraction, NaN and infinity refused, and the INFO line prints it.
+// Follow-up prompt (#186):
+//   serial_priority, the SCHED_FIFO priority asked for the serial thread, 0 to 49, default 45:
+//   its field, both ends, -1 and 50 refused with the range, a fraction, NaN and infinity refused,
+//   and the INFO line ends with it.
 
 #include <gtest/gtest.h>
 
@@ -102,6 +106,7 @@ TEST(Parameters, NothingSetGivesTheDefaults)
   EXPECT_EQ(defaults.supervisor_timeout_ms, 500);
   EXPECT_TRUE(config.relief.enabled);
   EXPECT_EQ(config.send_speed, 30);
+  EXPECT_EQ(config.serial_priority, 45);
 }
 
 TEST(Parameters, EveryParameterReachesItsField)
@@ -120,7 +125,8 @@ TEST(Parameters, EveryParameterReachesItsField)
       {"tracking_error_ms", "200"},
       {"supervisor_timeout_ms", "300"},
       {"load_relief", "false"},
-      {"send_speed", "50"}})};
+      {"send_speed", "50"},
+      {"serial_priority", "0"}})};
   ASSERT_TRUE(parsed.config.has_value()) << parsed.error;
   const HardwareConfig config{parsed.config.value_or(HardwareConfig{})};
   EXPECT_EQ(config.backend, Backend::FAKE);
@@ -137,6 +143,7 @@ TEST(Parameters, EveryParameterReachesItsField)
   EXPECT_EQ(config.supervisor_timeout_ms, 300);
   EXPECT_FALSE(config.relief.enabled);
   EXPECT_EQ(config.send_speed, 50);
+  EXPECT_EQ(config.serial_priority, 0);
 }
 
 // The list in the message comes from the tables: a parameter added there shows up here.
@@ -147,7 +154,7 @@ TEST(Parameters, AnUnknownNameIsRefusedWithEveryKnownName)
     "Unknown hardware parameter 'moving_period'. Known: backend, fake_mode, port, baud, "
     "velocity_filter_alpha, pose_from_poll, load_relief, moving_period_ms, echo_timeout_ms, "
     "servo_temp_limit_c, tracking_error_deg, tracking_error_ms, supervisor_timeout_ms, "
-    "send_speed.");
+    "send_speed, serial_priority.");
 }
 
 // Every unknown name in one message, in alphabetical order: one run shows every typo.
@@ -169,7 +176,7 @@ TEST(Parameters, TheEndsOfEveryRangeAreAccepted)
   EXPECT_TRUE(accepted(Parameters{{"echo_timeout_ms", "20"}}));
   EXPECT_TRUE(accepted(Parameters{{"echo_timeout_ms", "80"}}));
   EXPECT_TRUE(accepted(Parameters{{"servo_temp_limit_c", "30"}}));
-  EXPECT_TRUE(accepted(Parameters{{"servo_temp_limit_c", "60"}}));
+  EXPECT_TRUE(accepted(Parameters{{"servo_temp_limit_c", "65"}}));
   EXPECT_TRUE(accepted(Parameters{{"tracking_error_deg", "1"}}));
   EXPECT_TRUE(accepted(Parameters{{"tracking_error_deg", "45"}}));
   EXPECT_TRUE(accepted(Parameters{{"tracking_error_ms", "50"}}));
@@ -196,10 +203,10 @@ TEST(Parameters, OneStepOutsideARangeIsRefusedWithTheRange)
     "Parameter 'echo_timeout_ms' is '81'; use a whole number in [20, 80].");
   EXPECT_EQ(
     refusal("servo_temp_limit_c", "29"),
-    "Parameter 'servo_temp_limit_c' is '29'; use a whole number in [30, 60].");
+    "Parameter 'servo_temp_limit_c' is '29'; use a whole number in [30, 65].");
   EXPECT_EQ(
-    refusal("servo_temp_limit_c", "61"),
-    "Parameter 'servo_temp_limit_c' is '61'; use a whole number in [30, 60].");
+    refusal("servo_temp_limit_c", "66"),
+    "Parameter 'servo_temp_limit_c' is '66'; use a whole number in [30, 65].");
   EXPECT_EQ(
     refusal("tracking_error_deg", "0.9"),
     "Parameter 'tracking_error_deg' is '0.9'; use a number in [1, 45].");
@@ -237,6 +244,23 @@ TEST(Parameters, TheSendSpeedIsTheProtocolRange)
   EXPECT_FALSE(accepted(Parameters{{"send_speed", "inf"}}));
   EXPECT_FALSE(accepted(Parameters{{"send_speed", ""}}));
   EXPECT_FALSE(accepted(Parameters{{"send_speed", "256"}}));
+}
+
+// #186: 0 asks nothing, and the range stops under the control loop's 50.
+TEST(Parameters, TheSerialPriorityStaysUnderTheControlLoop)
+{
+  EXPECT_TRUE(accepted(Parameters{{"serial_priority", "0"}}));
+  EXPECT_TRUE(accepted(Parameters{{"serial_priority", "49"}}));
+  EXPECT_EQ(
+    refusal("serial_priority", "-1"),
+    "Parameter 'serial_priority' is '-1'; use a whole number in [0, 49].");
+  EXPECT_EQ(
+    refusal("serial_priority", "50"),
+    "Parameter 'serial_priority' is '50'; use a whole number in [0, 49].");
+  EXPECT_FALSE(accepted(Parameters{{"serial_priority", "45.5"}}));
+  EXPECT_FALSE(accepted(Parameters{{"serial_priority", "nan"}}));
+  EXPECT_FALSE(accepted(Parameters{{"serial_priority", "inf"}}));
+  EXPECT_FALSE(accepted(Parameters{{"serial_priority", ""}}));
 }
 
 TEST(Parameters, AFractionWhereAWholeNumberIsExpectedIsRefused)
@@ -301,8 +325,9 @@ TEST(Parameters, TheInfoLineHasEveryValue)
   EXPECT_EQ(
     describe(HardwareConfig{}),
     "Backend 'serial', port /dev/ttyTHS1 at 1000000 baud, velocity filter alpha 0.300, moving "
-    "period 33 ms, echo timeout 60 ms, pose from poll on, servo temperature limit 60 degC, "
-    "tracking error 8.0 deg for 300 ms, supervisor timeout 500 ms, load relief on, send speed 30.");
+    "period 33 ms, echo timeout 60 ms, pose from poll on, servo temperature limit 65 degC, "
+    "tracking error 8.0 deg for 300 ms, supervisor timeout 500 ms, load relief on, send speed 30, "
+    "serial thread priority 45.");
 }
 
 // #122: the fake backend says which mode it moves in; the instant one keeps the old line.

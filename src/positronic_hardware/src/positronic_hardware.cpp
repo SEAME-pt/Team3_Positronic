@@ -35,6 +35,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -514,6 +515,7 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     return CallbackReturn::ERROR;
   }
   report_power_on();
+  request_scheduling();
 
   // dt = 0: no time has passed, so the velocity estimate is held, not recomputed.
   update_states(0.0);
@@ -573,6 +575,12 @@ return_type RobotSystem::read(const rclcpp::Time & /*time*/, const rclcpp::Durat
     control_time_ns_.fetch_add(period.nanoseconds());
   }
   update_states(period.seconds());
+  // For /diagnostics (thermal_park.py). Every cycle, so the copy is never older than the backend's.
+  if (const std::optional<ServoTemperatures> latest{arm_->read_temperatures()}) {
+    for (std::size_t joint{0}; joint < NUM_JOINTS; ++joint) {
+      temperatures_c_.at(joint).store(latest->at(joint));
+    }
+  }
   // First, before the link check: the power off of an overheat cut silences the arm, so a link
   // timeout can follow the cut, and only the first fault is kept. The cause must win. Also
   // before the fault is written, so OVERHEAT is on the interface in the cycle that returns ERROR.
@@ -677,6 +685,27 @@ void RobotSystem::report_power_on() const
     get_logger(),
     "Fresh mode 1 before power_on: %" PRIu64 " sent, %" PRIu64 " acknowledged since configure.",
     fresh.sent, fresh.acked);
+}
+
+void RobotSystem::request_scheduling()
+{
+  // #186: asked at every activation, so the log always says what the thread runs at now. The
+  // fake arm has no thread and serial_priority 0 asks nothing, so nothing to say.
+  const ThreadScheduling scheduling{arm_->request_priority(config_.serial_priority)};
+  if (scheduling.requested == 0) {
+    return;
+  }
+  if (scheduling.error == 0) {
+    RCLCPP_INFO(get_logger(), "Serial thread at SCHED_FIFO priority %d.", scheduling.requested);
+    return;
+  }
+  RCLCPP_WARN(
+    get_logger(),
+    "Serial thread could not get SCHED_FIFO priority %d: %s (%d). It runs at normal priority. "
+    "Check the container's --ulimit rtprio=99 (ulimit -r) and, on a kernel with real-time group "
+    "scheduling, its cpu.rt_runtime_us; or set serial_priority to 0 to stop asking.",
+    scheduling.requested, std::system_category().message(scheduling.error).c_str(),
+    scheduling.error);
 }
 
 void RobotSystem::report_load_reliefs()
@@ -956,6 +985,12 @@ void RobotSystem::diagnose(diagnostic_updater::DiagnosticStatusWrapper & status)
     level = diagnostic_msgs::msg::DiagnosticStatus::OK;
   }
   status.summary(level, std::string{describe_fault(diagnosed_)});
+  for (std::size_t joint{0}; joint < NUM_JOINTS; ++joint) {
+    const int celsius{temperatures_c_.at(joint).load()};
+    if (celsius > 0) {
+      status.add(std::string{TEMPERATURE_KEY_PREFIX} + info_.joints.at(joint).name, celsius);
+    }
+  }
 }
 
 void RobotSystem::refuse(const CommandCheck & check)
