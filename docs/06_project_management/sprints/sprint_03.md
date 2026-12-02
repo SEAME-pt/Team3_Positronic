@@ -127,16 +127,16 @@ Slots are booked through the Scrum Master.
 One file per day in `../standups/sprint_03/`. The days nobody wrote down
 (20, 24 to 27 Nov) were filled in from the commit history.
 
-- [2026-11-16](../standups/sprint_03/2026_11_16.md)
-- [2026-11-17](../standups/sprint_03/2026_11_17.md)
-- [2026-11-18](../standups/sprint_03/2026_11_18.md)
-- [2026-11-19](../standups/sprint_03/2026_11_19.md)
-- [2026-11-20](../standups/sprint_03/2026_11_20.md)
-- [2026-11-23](../standups/sprint_03/2026_11_23.md)
-- [2026-11-24](../standups/sprint_03/2026_11_24.md)
-- [2026-11-25](../standups/sprint_03/2026_11_25.md)
-- [2026-11-26](../standups/sprint_03/2026_11_26.md)
-- [2026-11-27](../standups/sprint_03/2026_11_27.md)
+- [2026-11-16](../standups/sprint_03/2026-11-16.md)
+- [2026-11-17](../standups/sprint_03/2026-11-17.md)
+- [2026-11-18](../standups/sprint_03/2026-11-18.md)
+- [2026-11-19](../standups/sprint_03/2026-11-19.md)
+- [2026-11-20](../standups/sprint_03/2026-11-20.md)
+- [2026-11-23](../standups/sprint_03/2026-11-23.md)
+- [2026-11-24](../standups/sprint_03/2026-11-24.md)
+- [2026-11-25](../standups/sprint_03/2026-11-25.md)
+- [2026-11-26](../standups/sprint_03/2026-11-26.md)
+- [2026-11-27](../standups/sprint_03/2026-11-27.md)
 
 ## Notes for the review
 
