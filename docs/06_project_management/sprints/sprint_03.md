@@ -164,8 +164,8 @@ One file per day in `../standups/sprint_03/`. The days nobody wrote down
 | O5 Speed and dead-man | Yes | #133: bytes 5 to 100 swept on the arm; above 30 the wrist aborts on J4, so the default stays 30 and the 15 deg/s limit stays (ADR 0008). #136: `kill -9` of the supervisor mid-move gives fault 4 in 509–532 ms, travel ≤ 0.52° over 7 trials; Ctrl+C makes the hardware inactive in 82–86 ms. |
 | O6 CI tests like the arm | Yes | #122: FakeArm with lag, wrist start-up, rest error and link cut; trajectory test in CI (0.060 rad at 10 deg/s, 0.131 rad at 30 deg/s against 0.087). #46: coverage gate blocking from 23 Nov, every package ≥ 80 %. |
 
-Demo: TODO, what was shown at the review on 27 Nov (no review deck in
-`07_presentations/`).
+Demo at the review on 27 Nov: the real arm moved along a square, planned
+by MoveIt (#41).
 
 Measured this sprint: MoveIt on the arm 4/5 goals, peak tracking error
 2.3–2.6°; camera 0.800 px RMS at 30 fps with the loop at 30.00 Hz; pose age
