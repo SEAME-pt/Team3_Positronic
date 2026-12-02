@@ -220,7 +220,7 @@ ros2 service call /mission/reset positronic_interfaces/srv/StateTrigger "{}"
 - Then you execute a path, which is composed of multiple poses.
 - The arm draws a square or circle, while keeping the cartasian constains.
 - Both cases are tested in sim, expected code 0 and leave the arm in IDLE state.
-- The cartesian positions refer to the joint6_flange. Not the gripper tip.
+- Goals (both modes) place the `tcp` frame, the point between the fingertips: position and orientation. Its z axis is the approach direction. Details in the positronic_description README.
 - The gripper keeps it's orientation and moves in straight lines between points.
 
 ### Square

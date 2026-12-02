@@ -155,6 +155,11 @@
       <inertia ixx="3.0829e-05" ixy="5.8945e-08" ixz="1.4872e-06" iyy="3.0356e-05" iyz="-2.3616e-07" izz="3.6504e-05"/>
     </inertial>
   </link>
+  <joint name="gripper_base_to_tcp" type="fixed">
+    <parent link="gripper_base"/><child link="tcp"/>
+    <origin xyz="0 0.07 -0.008" rpy="-1.5708 0 0"/>
+  </joint>
+  <link name="tcp"/>
   <link name="gripper_left1">
     <visual>
       <geometry><mesh filename="package://positronic_description/urdf/mycobot_280_jn_sim/meshes/visual/gripper_left1.dae"/></geometry>

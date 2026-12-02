@@ -46,7 +46,7 @@ MOTION_THRESHOLD = 0.01  # rad: a joint moved this much, the arm is moving
 STILL_TOLERANCE = 1e-3   # rad: below this over 1 s, the arm is still
 
 # The two poses run by hand on the fake backend
-NEAR_POSE = ((0.16, -0.03, 0.22), (0.0, 0.70711, 0.0, 0.70711))
+NEAR_POSE = ((0.264, -0.022, 0.22), (0.0, 0.70711, 0.0, 0.70711))
 FAR_POSE = ((0.1683, -0.0428, 0.3764), (-0.43534, 0.69380, -0.01436, 0.57352))
 
 
