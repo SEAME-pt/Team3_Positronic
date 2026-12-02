@@ -207,6 +207,17 @@ public:
   static constexpr std::chrono::milliseconds GRIPPER_READ_PERIOD{100};
   static constexpr std::chrono::milliseconds GRIPPER_REPLY_TIMEOUT{50};
 
+  /// #188: servo 7's steps to the get_gripper_value scale, as the Atom does it: (steps - zero)
+  /// / 6.18, cut to a whole number (not rounded). 6.18 is the Atom's own figure, printed in its
+  /// text line before every 0x65 reply. The zero is this gripper's calibration: 2 Dec 2026, 24
+  /// pairs of a 0x65 reply and the servo 7 frame before it all fit 1430 (1429.92 to 1430.78),
+  /// and so do the five of 23 Nov. A recalibrated or another gripper moves it (hardware README).
+  static constexpr double GRIPPER_ZERO_STEPS{1430.0};
+  static constexpr double GRIPPER_STEPS_PER_VALUE{6.18};
+
+  /// Servo 7's position in steps as the 0x65 reply would give it, kept in 0..GRIPPER_OPEN_VALUE.
+  [[nodiscard]] static std::uint8_t gripper_value_from_steps(std::uint16_t steps) noexcept;
+
   /// Opens `port` at `baud_rate` with a real POSIX serial port and starts polling.
   /// Throws std::runtime_error if the port cannot be opened (the plugin's on_configure catches it).
   /// `relief` decides on the frames of each poll which still joint is sent its own position
