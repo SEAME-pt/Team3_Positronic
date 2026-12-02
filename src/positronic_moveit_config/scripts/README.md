@@ -18,7 +18,7 @@ Two helpers: one teaches MoveIt the workcell that the robot is bolted into, the 
 
 | File | What it is | What it is for |
 | :--- | :--- | :--- |
-| `go_to_point.py` | Terminal jog tool for the mission node (#207) | Goes to a jog zero, then asks for x y z in centimetres from it, refuses a point not strictly inside the work box, and sends each one to `/mission/go_to_pose` as a mode 0 `GoToPose` goal with one fixed orientation. Prints each result code. Ctrl-C during a move cancels it; on quit the arm goes to all joints at 0. See [go_to_point.py](#go_to_pointpy) below. |
+| `go_to_point.py` | Terminal jog tool for the mission node (#207) | Goes to a jog zero, then asks for x y z in centimetres from it, refuses a point not strictly inside the work box, and sends each one to `/mission/go_to_pose` with one fixed orientation, by a straight line (mode 1) or free planning (mode 0). Prints each result code. Ctrl-C during a move cancels it; on quit the arm goes to all joints at 0. See [go_to_point.py](#go_to_pointpy) below. |
 | `planning_scene.py` | `planning_scene_loader` node, run once per launch | Reads `config/planning_scene.yaml` and sends the bench, four walls and roof to `/apply_planning_scene` as a diff. It retries until the service is available, accepts `scene_file`, `remove` and `timeout_sec` parameters, and exits after reporting success or failure. With `remove:=true` it deletes the same objects. |
 
 The launch file starts it automatically with `planning_scene:=true`. The same YAML drives the collision checks in the guard, so a goal refused in RViz is also refused on hardware.
@@ -56,11 +56,29 @@ ros2 run positronic_moveit_config go_to_point.py
 Example session:
 
 ```
-x y z in cm from zero (q quits): 2 4 5        # 2 cm in x, 4 cm in y, 5 cm up
-x y z in cm from zero (q quits): 0 0 0        # back to the jog zero
-x y z in cm from zero (q quits): -1.5, 0, 2.25
-x y z in cm from zero (q quits): q            # to all joints at 0, then exit
+x y z cm from zero [straight line] (q quits): 2 4 5      # 2 cm in x, 4 cm in y, 5 cm up
+x y z cm from zero [straight line] (q quits): 0 0 0      # back to the jog zero
+x y z cm from zero [straight line] (q quits): line off   # switch to free planning
+x y z cm from zero [free planning] (q quits): -1.5, 0, 2.25
+x y z cm from zero [free planning] (q quits): q          # to all joints at 0, then exit
 ```
+
+### Straight line or free planning
+
+Each jog point is sent one of two ways, shown in the prompt:
+
+- **Straight line (the default, `GoToPose` mode 1):** MoveIt moves the tip in a straight line from
+  where it is now to the point. Lateral moves and descents go direct and predictable. If the whole
+  line cannot be planned (out of reach part way, or a collision), nothing runs and the result is
+  `REJECTED`.
+- **Free planning (`GoToPose` mode 0):** only the end point is fixed; the planner (RRTConnect) is
+  free to take any collision-free path, so it may swing wide to reach the same point. Use it when a
+  straight line is refused but the point is reachable by going around.
+
+Switch with `line off` (free planning) and `line on` (straight line); a bare `line` prints the
+current mode. The two moves the script makes on its own — going to the jog zero on start and to the
+joint-zero pose on quit — are **always free planning**, because a straight line from a folded start
+is rarely feasible.
 
 ### Which point is placed, with which orientation
 
@@ -69,8 +87,9 @@ x y z in cm from zero (q quits): q            # to all joints at 0, then exit
   merged the tip is `tcp`, between the fingertips: change `TIP_LINK` and this line then.> The
   fingers reach past the flange, so a point near a face can be accepted here and still be
   refused by MoveIt (`REJECTED`).
-- **Every jog goal has the same orientation**: quaternion (x, y, z, w) = (0, 0.70711, 0,
-  0.70711) in `g_base`, a rotation of 90 deg about y (`ORIENTATION` in the script).
+- **Every goal has the same orientation**: quaternion (x, y, z, w) = (0, 0.70711, 0,
+  0.70711) in `g_base`, a rotation of 90 deg about y (`ORIENTATION` in the script). In straight-line
+  mode the orientation is held along the path too.
 
 ### Back to joint zero on quit
 
@@ -95,7 +114,25 @@ start):
 
 A point on a face, NaN, an infinite value, or text that is not three numbers is refused and no
 goal is sent. The box is larger than the arm's ~0.28 m reach: a point inside it can still be out
-of reach, and then MoveIt cannot plan it (`REJECTED`, the arm does not move).
+of reach, and then MoveIt cannot plan it (`REJECTED`, the arm does not move). So widening the box
+only helps near its faces; a `REJECTED` well inside it is reach or orientation, not the box.
+
+### Testing with a different box
+
+The box is a software fence, not the real bench, and the committed yaml is sized to the Gazebo
+workcell. To try a wider box **for yourself**, without changing the repo's yaml (that is a team
+decision, not part of this script), copy `config/planning_scene.yaml`, widen the walls in the
+copy, and point both the pre-check and MoveIt at it:
+
+```bash
+# the script's pre-check:
+ros2 run positronic_moveit_config go_to_point.py --ros-args -p scene_file:=/ws/my_scene.yaml
+# MoveIt's own collision check (overwrites the live scene; run while move_group is up):
+ros2 run positronic_moveit_config planning_scene.py --ros-args -p scene_file:=/ws/my_scene.yaml
+```
+
+Point **both** at the same file: the script only refuses before sending, MoveIt refuses the plan.
+With the default (no `scene_file`), both read the installed `config/planning_scene.yaml`.
 
 ### What it prints
 
