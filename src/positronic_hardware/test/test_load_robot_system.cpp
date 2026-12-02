@@ -135,6 +135,19 @@
 //   set to an hour, so a status that comes is a change: a silent arm gives ERROR LINK_TIMEOUT
 //   with its reason at once, and an activate right after the arm answers again brings OK back:
 //   activate waits for the link to come back, as for the first reply, instead of refusing.
+// Follow-up prompt (servo temperatures on /diagnostics):
+//   The status now also carries each servo's last temperature, key "temperature_c/<joint>",
+//   whole degC, for thermal_park.py. Test that the LINK_TIMEOUT status has the six, at the
+//   30 degC the pseudo-terminal arm answers.
+// Follow-up prompt (gripper: keep the grip through a resume, recognise an arm without it):
+//   With the gripper in the URDF, an arm that answers 255 to get_gripper_value is not activated
+//   (no power_on, refused before the wait runs out). After an activate, and again after a
+//   deactivate and an activate, commands at the measured gripper value or one unit off it send
+//   no set_gripper_value; a command two units off sends one.
+// Follow-up prompt (#133):
+//   send_speed loads at 50 and is refused at 0, 101, a fraction and NaN.
+// Follow-up prompt (#186):
+//   serial_priority loads at 40 and is refused at 50, -1 and NaN.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -165,6 +178,7 @@
 #include "ament_index_cpp/get_package_share_directory.hpp"
 #include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "diagnostic_msgs/msg/diagnostic_status.hpp"
+#include "diagnostic_msgs/msg/key_value.hpp"
 #include "hardware_interface/resource_manager.hpp"
 #include "hardware_interface/types/lifecycle_state_names.hpp"
 #include "hardware_interface/types/resource_manager_params.hpp"
@@ -484,6 +498,18 @@ public:
     silent_after_power_off_.store(silent);
   }
 
+  /// What the arm answers to get_gripper_value (0x65) from now on, -1 for nothing (default).
+  void set_gripper(int value)
+  {
+    gripper_.store(value);
+  }
+
+  /// How many set_gripper_value frames (FE FE 04 67 ...) arrived since this arm started.
+  std::size_t received_gripper_sets()
+  {
+    return count_frames(7, 0x67);
+  }
+
   /// Every byte the driver wrote to the arm so far.
   std::vector<std::uint8_t> received()
   {
@@ -541,6 +567,13 @@ private:
       }
       return;
     }
+    if (id == 0x65) {
+      const int gripper{gripper_.load()};
+      if (gripper >= 0) {
+        put(controller, {0xFE, 0xFE, 0x03, 0x65, static_cast<std::uint8_t>(gripper), 0xFA});
+      }
+      return;
+    }
     if (id == 0x20) {
       put(controller, poll);
       put(controller, {RECORDED_REPLY.begin(), RECORDED_REPLY.end()});
@@ -585,6 +618,7 @@ private:
   std::atomic<bool> silent_after_power_off_{false};
   std::atomic<bool> powered_off_{false};
   std::atomic<std::uint8_t> celsius_{30};
+  std::atomic<int> gripper_{-1};
   std::atomic<bool> stop_{false};
   std::atomic<bool> ack_requests_{true};
   std::atomic<std::chrono::milliseconds> ack_delay_{std::chrono::milliseconds{0}};
@@ -962,7 +996,8 @@ TEST_F(LoadRobotSystem, InitAcceptsEveryParameter)
     all_good_joints(), std::string{FAKE_BACKEND} + param("port", "/dev/ttyUSB0") +
                          param("baud", "115200") + param("velocity_filter_alpha", "0.5") +
                          param("moving_period_ms", "40") + param("echo_timeout_ms", "45") +
-                         param("pose_from_poll", "false") + param("servo_temp_limit_c", "50")));
+                         param("pose_from_poll", "false") + param("servo_temp_limit_c", "50") +
+                         param("send_speed", "50") + param("serial_priority", "40")));
 
   EXPECT_TRUE(loaded_);
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
@@ -988,11 +1023,18 @@ TEST_F(LoadRobotSystem, InitRejectsBadParameters)
     {"echo_timeout_ms", "slow"},        // not a number
     {"send_settle_ms", "30"},           // no parameter since #150: the settle is a constant
     {"pose_from_poll", "maybe"},        // true or false only (#170)
-    {"servo_temp_limit_c", "61"},       // the limit can only be lowered
+    {"servo_temp_limit_c", "66"},       // the limit can only be lowered
     {"servo_temp_limit_c", "29"},       // a cool arm would be cut at once
     {"servo_temp_limit_c", "55.5"},     // whole degrees only
     {"servo_temp_limit_c", "hot"},      // not a number
     {"fake_mode", "slow"},              // only instant or measured (#122)
+    {"send_speed", "0"},                // #133: the protocol's speed is 1 to 100
+    {"send_speed", "101"},              // above the firmware maximum
+    {"send_speed", "30.5"},             // a whole byte only
+    {"send_speed", "nan"},              // from_chars reads it, the range check must not
+    {"serial_priority", "50"},          // #186: never at or above the control loop's 50
+    {"serial_priority", "-1"},          // 0 is the lowest: it asks nothing
+    {"serial_priority", "nan"},
   };
   for (const auto & [name, value] : bad) {
     SCOPED_TRACE(::testing::Message{} << name << "=" << value);
@@ -1450,11 +1492,11 @@ TEST_F(LoadRobotSystem, DeactivateFailsWhenTheStopCannotLeaveAndTheComponentIsCo
 
 TEST_F(LoadRobotSystem, ActivateRefusesAHotArm)
 {
-  // Every servo at 57 degC: under the 60 degC cut, but within the 5 degC cool-down margin. The
+  // Every servo at 62 degC: under the 65 degC cut, but within the 5 degC cool-down margin. The
   // servos are not powered on.
   ASSERT_TRUE(load_on_pseudo_terminal());
   auto arm{std::make_unique<ReplyingArm>(controller_)};
-  arm->set_temperature(57);
+  arm->set_temperature(62);
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
   EXPECT_EQ(find_request(arm->received(), 0x10), arm->received().size());  // no power_on
@@ -1487,9 +1529,9 @@ TEST_F(LoadRobotSystem, AnOverheatCutsTheArmAndTakesTheComponentOutOfService)
   ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
   const std::size_t before_heat{arm->received().size()};
 
-  // The servos reach 61 degC. Two readings, one a second, then the serial thread cuts the arm
+  // The servos reach 66 degC. Two readings, one a second, then the serial thread cuts the arm
   // on its own, and the next read() reports it.
-  arm->set_temperature(61);
+  arm->set_temperature(66);
   hardware_interface::return_type result{hardware_interface::return_type::OK};
   const auto deadline{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
   while (result == hardware_interface::return_type::OK &&
@@ -1539,7 +1581,7 @@ TEST_F(LoadRobotSystem, AnOverheatIsStillTheFaultWhenTheArmGoesSilentAfterTheCut
       const std::vector<std::uint8_t> sent{arm->received()};
       return find_request(sent, 0x11) < sent.size();
     }};
-  arm->set_temperature(61);
+  arm->set_temperature(66);
   const auto deadline{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
   while (!powered_off() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
@@ -2067,6 +2109,89 @@ TEST_F(LoadRobotSystem, ActivateFailsWhenTheGripperNeverAnswers)
   ::close(controller);
 }
 
+namespace
+{
+
+/// The radians a controller writes for gripper value `value` (0 closed .. 100 open).
+double gripper_radians(int value)
+{
+  return GRIPPER_CLOSED + value / 100.0 * (GRIPPER_OPEN - GRIPPER_CLOSED);
+}
+
+/// How long the serial thread gets to send a set_gripper_value that is due: it serves the
+/// gripper after a get_angles reply, every 20 to 40 ms, so 300 ms is several turns.
+constexpr std::chrono::milliseconds GRIPPER_TURNS{300};
+
+}  // namespace
+
+TEST_F(LoadRobotSystem, ActivateRefusesAnArmThatAnswers255ForTheGripper)
+{
+  std::array<char, 128> port{};
+  controller_ = open_pseudo_terminal(port);
+  ASSERT_GE(controller_, 0);
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  arm->set_gripper(255);
+
+  load(urdf_with(
+    all_good_joints() + good_joint(GRIPPER),
+    param("backend", "serial") + param("port", port.data()), read_gripper_description()));
+  ASSERT_TRUE(loaded_);
+  const auto start{std::chrono::steady_clock::now()};
+  EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
+  EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  EXPECT_EQ(find_request(arm->received(), 0x10), arm->received().size());  // no power_on
+  // Refused on the 255, not after the wait for an answer runs out (FIRST_SAMPLE_TIMEOUT, 2 s).
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds{1500});
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+TEST_F(LoadRobotSystem, AfterActivateTheGripperHoldGoesOutOnlyWhenItLeavesTheMeasuredValue)
+{
+  constexpr int MEASURED{30};  // fingers stopped on an object, target still closed
+  std::array<char, 128> port{};
+  controller_ = open_pseudo_terminal(port);
+  ASSERT_GE(controller_, 0);
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  arm->set_gripper(MEASURED);
+  load(urdf_with(
+    all_good_joints() + good_joint(GRIPPER),
+    param("backend", "serial") + param("port", port.data()), read_gripper_description()));
+  ASSERT_TRUE(loaded_);
+
+  // Twice: the first activate, then a halt and a resume (deactivate, activate).
+  for (int round{0}; round < 2; ++round) {
+    ASSERT_EQ(activate(), hardware_interface::return_type::OK) << round;
+    const std::size_t before{arm->received_gripper_sets()};
+    // The controller's hold: the measured value, or one unit off it.
+    for (const int value : {MEASURED, MEASURED - 1, MEASURED + 1, MEASURED}) {
+      ASSERT_TRUE(command(GRIPPER, gripper_radians(value)));
+      ASSERT_TRUE(cycles(2)) << round << " " << value;
+    }
+    std::this_thread::sleep_for(GRIPPER_TURNS);
+    EXPECT_EQ(arm->received_gripper_sets(), before) << round;
+
+    // A new goal, two units off: it goes out, once.
+    ASSERT_TRUE(command(GRIPPER, gripper_radians(MEASURED - 2)));
+    ASSERT_TRUE(cycles(2)) << round;
+    std::this_thread::sleep_for(GRIPPER_TURNS);
+    EXPECT_EQ(arm->received_gripper_sets(), before + 1) << round;
+
+    ASSERT_EQ(
+      go_to(
+        lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
+        hardware_interface::lifecycle_state_names::INACTIVE),
+      hardware_interface::return_type::OK)
+      << round;
+  }
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
 // #136, the dead-man check. The tests sleep because the plugin reads the real clock; the exact
 // boundary of the timeout is LinkWatchdog's, tested without sleeps in test_link_watchdog.cpp.
 // A 200 ms timeout, and 400 ms of silence before the read() that must see it: the last
@@ -2243,6 +2368,16 @@ TEST_F(FaultDiagnostics, ALinkTimeoutIsOnDiagnosticsAtOnceAndActivateBringsOkBac
   ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
   EXPECT_EQ(
     newest(DiagnosticStatus::ERROR), "LINK_TIMEOUT: no valid reply from the arm; targets held");
+  // The temperatures read() copied while the arm still answered, one key per joint.
+  for (const auto & joint : JOINTS) {
+    const auto & values{statuses_.back().values};
+    const auto found{std::find_if(
+      values.begin(), values.end(), [&joint](const diagnostic_msgs::msg::KeyValue & value) {
+          return value.key == "temperature_c/" + joint;
+      })};
+    ASSERT_NE(found, values.end()) << joint;
+    EXPECT_EQ(found->value, "30") << joint;
+  }
 
   // The arm answers again and a person reactivates at once: activate waits for a fresh reply
   // (the requests queued while it was silent get late answers, which the driver drops).

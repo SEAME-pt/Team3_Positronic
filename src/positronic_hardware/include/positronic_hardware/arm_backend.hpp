@@ -63,6 +63,24 @@ struct Overheat
   int celsius{0};
 };
 
+/// #133: set_fresh_mode frames sent and acknowledged, see ArmBackend::fresh_mode_count().
+struct FreshModeCount
+{
+  std::uint64_t sent{0};
+  std::uint64_t acked{0};
+};
+
+/// #186: the SCHED_FIFO priority asked for the backend's own thread, for the plugin's log. A
+/// backend without a thread of its own reports zeros.
+struct ThreadScheduling
+{
+  /// 0 asked nothing.
+  int requested{0};
+  /// The kernel's error when it refused (EPERM: the process may not use real-time priorities);
+  /// 0 when the thread runs at `requested`.
+  int error{0};
+};
+
 /// A load relief (load_relief.hpp), with the values of the frame that decided it. `number`
 /// counts them from 1, so a reader that polls knows which ones it has already seen.
 struct ReliefEvent
@@ -122,6 +140,11 @@ public:
   virtual void write_gripper(std::uint8_t value) = 0;
 
   [[nodiscard]] virtual std::optional<std::uint8_t> read_gripper() const = 0;
+
+  /// The last get_gripper_value reply above GRIPPER_OPEN_VALUE, or nullopt when the last reply
+  /// was a reading. Such a reply is no reading: an arm without its gripper answers 255. Clears
+  /// at the next reading. Non-blocking, safe from the control loop.
+  [[nodiscard]] virtual std::optional<std::uint8_t> gripper_reply_out_of_range() const = 0;
 
   /// How long halt() and power_on() may wait for the arm to acknowledge their request. Part of
   /// the contract, so the plugin can log the deadline without knowing which backend it holds.
@@ -184,11 +207,25 @@ public:
   /// answers in a way the driver does not know. Never decreases. Safe from the control loop.
   [[nodiscard]] virtual std::uint64_t echo_timeouts() const = 0;
 
+  /// #133: the set_fresh_mode frames sent before a power_on since the backend started, and how
+  /// many the arm acknowledged. Zero for a backend without fresh mode.
+  [[nodiscard]] virtual FreshModeCount fresh_mode_count() const
+  {
+    return {};
+  }
+
   /// The last load relief (#183); nullopt before the first, and from a backend without one.
   /// Safe from the control loop.
   [[nodiscard]] virtual std::optional<ReliefEvent> last_load_relief() const
   {
     return std::nullopt;
+  }
+
+  /// #186: asks SCHED_FIFO at `priority` for the backend's own thread (0 asks nothing) and
+  /// returns what the kernel gave. Zeros for a backend without a thread of its own.
+  [[nodiscard]] virtual ThreadScheduling request_priority([[maybe_unused]] int priority)
+  {
+    return {};
   }
 };
 

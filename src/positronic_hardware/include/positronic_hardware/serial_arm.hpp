@@ -49,6 +49,12 @@ namespace positronic_hardware
 
 class ReplyAssembler;
 
+/// #186: the SCHED_FIFO priority the plugin asks for the serial thread (serial_priority), 0 to
+/// 49; 0 asks nothing. Under the controller_manager's update loop (50), so the port thread never
+/// runs ahead of the loop it serves. See the README, Thread priority.
+inline constexpr int SERIAL_THREAD_PRIORITY{45};
+inline constexpr int MAX_SERIAL_THREAD_PRIORITY{49};
+
 /// The timings and the shape of a serial-thread turn that sends a command. The defaults are the
 /// measured values; the plugin lets the URDF override three of them (moving_period_ms,
 /// echo_timeout_ms, pose_from_poll) so a sweep on the arm needs no rebuild. A namespace-level
@@ -157,8 +163,9 @@ public:
   static constexpr std::uint8_t MIN_SERVO_VOLTAGE{40};
   static constexpr std::uint8_t MAX_SERVO_VOLTAGE{130};
 
-  /// Speed byte of every send_angles, percent of the firmware maximum (#32: 30 % on hardware).
-  static constexpr std::uint8_t SEND_SPEED{30};
+  /// Default speed byte of every send_angles (#32: 30 on hardware), a speed cap of 45 deg/s
+  /// (#133). The URDF sets another with send_speed.
+  static constexpr std::uint8_t DEFAULT_SEND_SPEED{30};
 
   /// How long a turn waits for the get_angles reply. A reply takes ~8 ms and arrives in a dozen
   /// small chunks behind servo-bus chatter, so the turn reads until the frame completes, not a
@@ -200,6 +207,17 @@ public:
   static constexpr std::chrono::milliseconds GRIPPER_READ_PERIOD{100};
   static constexpr std::chrono::milliseconds GRIPPER_REPLY_TIMEOUT{50};
 
+  /// #188: servo 7's steps to the get_gripper_value scale, as the Atom does it: (steps - zero)
+  /// / 6.18, cut to a whole number (not rounded). 6.18 is the Atom's own figure, printed in its
+  /// text line before every 0x65 reply. The zero is this gripper's calibration: 2 Dec 2026, 24
+  /// pairs of a 0x65 reply and the servo 7 frame before it all fit 1430 (1429.92 to 1430.78),
+  /// and so do the five of 23 Nov. A recalibrated or another gripper moves it (hardware README).
+  static constexpr double GRIPPER_ZERO_STEPS{1430.0};
+  static constexpr double GRIPPER_STEPS_PER_VALUE{6.18};
+
+  /// Servo 7's position in steps as the 0x65 reply would give it, kept in 0..GRIPPER_OPEN_VALUE.
+  [[nodiscard]] static std::uint8_t gripper_value_from_steps(std::uint16_t steps) noexcept;
+
   /// Opens `port` at `baud_rate` with a real POSIX serial port and starts polling.
   /// Throws std::runtime_error if the port cannot be opened (the plugin's on_configure catches it).
   /// `relief` decides on the frames of each poll which still joint is sent its own position
@@ -207,13 +225,15 @@ public:
   SerialArm(
     const std::string & port, int baud_rate, Timing timing = {}, TemperatureGuard guard = {},
     bool has_gripper = false,
-    LoadReliefCheck relief = LoadReliefCheck{LoadReliefLimits{false}, PositionLimits{}});
+    LoadReliefCheck relief = LoadReliefCheck{LoadReliefLimits{false}, PositionLimits{}},
+    std::uint8_t send_speed = DEFAULT_SEND_SPEED);
 
   /// Takes an already-built transport. Used by the tests with a fake that replays recorded bytes.
   explicit SerialArm(
     std::unique_ptr<SerialTransport> transport, Timing timing = {}, TemperatureGuard guard = {},
     bool has_gripper = false,
-    LoadReliefCheck relief = LoadReliefCheck{LoadReliefLimits{false}, PositionLimits{}});
+    LoadReliefCheck relief = LoadReliefCheck{LoadReliefLimits{false}, PositionLimits{}},
+    std::uint8_t send_speed = DEFAULT_SEND_SPEED);
 
   ~SerialArm() override;
 
@@ -265,6 +285,7 @@ public:
 
   void write_gripper(std::uint8_t value) override;
   [[nodiscard]] std::optional<std::uint8_t> read_gripper() const override;
+  [[nodiscard]] std::optional<std::uint8_t> gripper_reply_out_of_range() const override;
 
   /// The newest plausible temperatures, from the poll's status frames or from get_servo_temps,
   /// or nullopt before the first one.
@@ -283,6 +304,11 @@ public:
   [[nodiscard]] std::uint64_t echo_timeouts() const override;
 
   [[nodiscard]] std::optional<ReliefEvent> last_load_relief() const override;
+  /// #133: the set_fresh_mode frames sent before a power_on, and how many the arm acknowledged.
+  [[nodiscard]] FreshModeCount fresh_mode_count() const override;
+  /// #186: asks SCHED_FIFO at `priority` for the serial thread and returns what the kernel gave.
+  /// It can be asked again; the thread runs on either way.
+  [[nodiscard]] ThreadScheduling request_priority(int priority) override;
 
 private:
   static constexpr JointPositions START_POSE{0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
@@ -387,8 +413,10 @@ private:
 
   void poll_loop();
 
-  /// The send_angles frame for `target`, or nullopt when an angle is NaN or out of range.
-  static std::optional<positronic_protocol::Frame> encode_command(const JointPositions & target);
+  /// The send_angles frame for `target` at send_speed_, or nullopt when an angle is NaN or out
+  /// of range.
+  [[nodiscard]] std::optional<positronic_protocol::Frame> encode_command(
+    const JointPositions & target) const;
 
   bool request_and_wait(Pending request);
 
@@ -426,6 +454,8 @@ private:
   std::unique_ptr<SerialTransport> transport_;
   const Timing timing_;
   const TemperatureGuard guard_;
+  // The speed byte of every send_angles (#133), fixed for the life of the backend.
+  const std::uint8_t send_speed_;
   // Time since the last valid reply (#35). The poll thread feeds it; the plugin asks it.
   LinkWatchdog watchdog_;
   // readFromRT() is non-const but read_angles() is logically const (it observes state), so the
@@ -473,6 +503,11 @@ private:
   LoadReliefCheck relief_;
   // Its last relief, for the plugin's log. Same rule as latest_.
   mutable realtime_tools::RealtimeBuffer<std::optional<ReliefEvent>> last_relief_{std::nullopt};
+  // #133: set_fresh_mode frames sent and acknowledged. Written by the poll thread.
+  std::atomic<std::uint64_t> fresh_mode_sent_{0};
+  std::atomic<std::uint64_t> fresh_mode_acked_{0};
+  // #133: fresh mode already sent for the power_on request in flight. Poll thread only.
+  bool fresh_mode_done_{false};
   // The guard's bookkeeping, used by the poll thread only.
   OverheatDetector detector_;
   // When the guard last took a reading, from the poll or by asking: what period and max_age
@@ -486,6 +521,9 @@ private:
   realtime_tools::RealtimeBuffer<std::optional<std::uint8_t>> gripper_command_{std::nullopt};
   mutable realtime_tools::RealtimeBuffer<std::optional<std::uint8_t>> gripper_latest_{std::nullopt};
   std::optional<std::uint8_t> gripper_last_sent_;
+  // The last get_gripper_value reply above GRIPPER_OPEN_VALUE, -1 after a reading. Written by
+  // the serial thread, read by the plugin.
+  std::atomic<int> gripper_out_of_range_{-1};
   Clock::time_point last_gripper_read_;
   // #170, serial thread only: the last good position of each joint from a poll and when it came
   // (POLL_BRIDGE_AGE), and the last pose the thread published from any source, the reference of

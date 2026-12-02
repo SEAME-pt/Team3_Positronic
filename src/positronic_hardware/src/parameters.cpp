@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "positronic_hardware/link_watchdog.hpp"
+#include "positronic_protocol/types.hpp"
 
 namespace positronic_hardware
 {
@@ -75,7 +76,7 @@ struct NumericParameter
 // sync-write after a send. The echo timeout may be longer than the period: it only counts when
 // the Atom is late. The settle is a constant since #150, when the moving turn stopped using it
 // (SerialTiming::send_settle), and only the gripper's set waits it. servo_temp_limit_c only goes
-// down from 60: a lower limit cuts a warm arm on purpose, which is how the hardware test
+// down from 65: a lower limit cuts a warm arm on purpose, which is how the hardware test
 // exercises the cut without heating anything (#115). The tracking ranges are wide for the bench
 // to try values. The one rule no range can check is that tracking_error_deg stays wider than the
 // controller's trajectory tolerance (#103). supervisor_timeout_ms starts at 0, which turns the
@@ -110,6 +111,20 @@ constexpr std::array NUMERIC_PARAMETERS{
     "supervisor_timeout_ms", 0, MAX_SUPERVISOR_TIMEOUT_MS, true,
     [](HardwareConfig & config, double value) {
       config.supervisor_timeout_ms = static_cast<int>(value);
+    }},
+  // #133: the speed byte of every send_angles, the protocol's whole range. Fixed while the
+  // driver runs: another speed is another launch.
+  NumericParameter{
+    "send_speed", positronic_protocol::MIN_SPEED, positronic_protocol::MAX_SPEED, true,
+    [](HardwareConfig & config, double value) {
+      config.send_speed = static_cast<int>(value);
+    }},
+  // #186: the SCHED_FIFO priority asked for the serial thread, under the control loop's 50.
+  // 0 asks nothing.
+  NumericParameter{
+    "serial_priority", 0, MAX_SERIAL_THREAD_PRIORITY, true,
+    [](HardwareConfig & config, double value) {
+      config.serial_priority = static_cast<int>(value);
     }},
 };
 
@@ -323,7 +338,8 @@ std::string describe(const HardwareConfig & config)
        << ", servo temperature limit " << config.servo_temp_limit_c << " degC, tracking error "
        << std::setprecision(1) << config.tracking_error_deg << " deg for "
        << config.tracking_error_ms << " ms, supervisor timeout " << config.supervisor_timeout_ms
-       << " ms, load relief " << relief << ".";
+       << " ms, load relief " << relief << ", send speed " << config.send_speed
+       << ", serial thread priority " << config.serial_priority << ".";
   return line.str();
 }
 

@@ -60,6 +60,8 @@
 #   (test_controllers_config.py checks that).
 # Follow-up prompt (#183):
 #   load_relief reaches the plugin like the others.
+# Follow-up prompt (#186):
+#   serial_priority reaches the plugin like the others.
 
 """Check the robot description that the bringup launch gives to ros2_control."""
 
@@ -196,6 +198,8 @@ def test_arguments_reach_the_plugin():
             tracking_error_ms='200',
             supervisor_timeout_ms='300',
             load_relief='false',
+            send_speed='50',
+            serial_priority='0',
         )
     )
     assert params == {
@@ -211,6 +215,8 @@ def test_arguments_reach_the_plugin():
         'tracking_error_ms': '200',
         'supervisor_timeout_ms': '300',
         'load_relief': 'false',
+        'send_speed': '50',
+        'serial_priority': '0',
     }
 
 

@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <iterator>
 #include <limits>
@@ -34,6 +35,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -146,6 +148,11 @@ void log_fault(
     info.joints.at(check.joint).name.c_str(), check.value, check.value * RAD_TO_DEG,
     to_string(check.fault), limit.lower, limit.upper);
 }
+
+/// How far, in gripper units (0..100), a command after an activate may be from the value measured
+/// then and still not go out: the controller reads its hold after the plugin, and a settling
+/// servo can move one unit in between.
+constexpr int GRIPPER_HOLD_BAND{1};
 
 std::uint8_t to_gripper_value(double radians, double closed, double open)
 {
@@ -365,7 +372,7 @@ CallbackReturn RobotSystem::on_configure(const rclcpp_lifecycle::State & /*previ
       // The relief sends a joint its own position: the same URDF limits as every command (#34).
       arm_ = std::make_unique<SerialArm>(
         config_.port, config_.baud, config_.timing, guard, has_gripper_,
-        LoadReliefCheck{config_.relief, limits_});
+        LoadReliefCheck{config_.relief, limits_}, static_cast<std::uint8_t>(config_.send_speed));
     } else {
       // The fake arm's time is the sum of the periods read() got: on the control loop that is
       // the time that passed, and a test that passes the periods in moves the arm without
@@ -471,14 +478,8 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
 
-  while (has_gripper_ && !arm_->read_gripper().has_value()) {
-    if (std::chrono::steady_clock::now() >= deadline) {
-      RCLCPP_ERROR(
-        get_logger(), "The gripper did not answer within %d ms; not activating.",
-        static_cast<int>(FIRST_SAMPLE_TIMEOUT.count()));
-      return CallbackReturn::ERROR;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  if (!gripper_answered_by(deadline)) {
+    return CallbackReturn::ERROR;
   }
 
   // #35: never activate on a silent link; one that comes back before the deadline is waited for.
@@ -513,9 +514,15 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
       static_cast<int>(ArmBackend::REQUEST_TIMEOUT.count()));
     return CallbackReturn::ERROR;
   }
+  report_power_on();
+  request_scheduling();
 
   // dt = 0: no time has passed, so the velocity estimate is held, not recomputed.
   update_states(0.0);
+  // The controller's first commands hold the gripper where it is measured: on an object, that
+  // value as a target would end the squeeze. Nothing goes out until a command leaves the band.
+  const std::optional<std::uint8_t> gripper{has_gripper_ ? arm_->read_gripper() : std::nullopt};
+  gripper_hold_.store(gripper.has_value() ? static_cast<int>(gripper.value()) : -1);
   for (const auto & [name, description] : joint_command_interfaces_) {
     set_command(name, get_state(name));
   }
@@ -568,6 +575,12 @@ return_type RobotSystem::read(const rclcpp::Time & /*time*/, const rclcpp::Durat
     control_time_ns_.fetch_add(period.nanoseconds());
   }
   update_states(period.seconds());
+  // For /diagnostics (thermal_park.py). Every cycle, so the copy is never older than the backend's.
+  if (const std::optional<ServoTemperatures> latest{arm_->read_temperatures()}) {
+    for (std::size_t joint{0}; joint < NUM_JOINTS; ++joint) {
+      temperatures_c_.at(joint).store(latest->at(joint));
+    }
+  }
   // First, before the link check: the power off of an overheat cut silences the arm, so a link
   // timeout can follow the cut, and only the first fault is kept. The cause must win. Also
   // before the fault is written, so OVERHEAT is on the interface in the cycle that returns ERROR.
@@ -657,6 +670,42 @@ void RobotSystem::report_echo_timeouts()
     "turns waited the whole echo timeout. A target outside the arm's own joint limits does this, "
     "and so does a send that reached the arm while it was still answering a request.",
     fresh.value());
+}
+
+void RobotSystem::report_power_on() const
+{
+  // #133 step zero: the serial thread sent set_fresh_mode 1 before the power_on. A missing ack
+  // does not stop the activation, so it is reported, not checked. The counts are the backend's,
+  // built in on_configure; the fake arm has no fresh mode and sends none, so nothing to say.
+  const FreshModeCount fresh{arm_->fresh_mode_count()};
+  if (fresh.sent == 0) {
+    return;
+  }
+  RCLCPP_INFO(
+    get_logger(),
+    "Fresh mode 1 before power_on: %" PRIu64 " sent, %" PRIu64 " acknowledged since configure.",
+    fresh.sent, fresh.acked);
+}
+
+void RobotSystem::request_scheduling()
+{
+  // #186: asked at every activation, so the log always says what the thread runs at now. The
+  // fake arm has no thread and serial_priority 0 asks nothing, so nothing to say.
+  const ThreadScheduling scheduling{arm_->request_priority(config_.serial_priority)};
+  if (scheduling.requested == 0) {
+    return;
+  }
+  if (scheduling.error == 0) {
+    RCLCPP_INFO(get_logger(), "Serial thread at SCHED_FIFO priority %d.", scheduling.requested);
+    return;
+  }
+  RCLCPP_WARN(
+    get_logger(),
+    "Serial thread could not get SCHED_FIFO priority %d: %s (%d). It runs at normal priority. "
+    "Check the container's --ulimit rtprio=99 (ulimit -r) and, on a kernel with real-time group "
+    "scheduling, its cpu.rt_runtime_us; or set serial_priority to 0 to stop asking.",
+    scheduling.requested, std::system_category().message(scheduling.error).c_str(),
+    scheduling.error);
 }
 
 void RobotSystem::report_load_reliefs()
@@ -806,7 +855,13 @@ return_type RobotSystem::write(const rclcpp::Time & /*time*/, const rclcpp::Dura
 
   arm_->write_angles(commands);
   if (gripper_read) {
-    arm_->write_gripper(to_gripper_value(gripper_target, gripper_closed_, gripper_open_));
+    const std::uint8_t value{to_gripper_value(gripper_target, gripper_closed_, gripper_open_)};
+    const int hold{gripper_hold_.load()};
+    if (hold >= 0 && std::abs(static_cast<int>(value) - hold) <= GRIPPER_HOLD_BAND) {
+      return return_type::OK;
+    }
+    gripper_hold_.store(-1);
+    arm_->write_gripper(value);
   }
   return return_type::OK;
 }
@@ -900,6 +955,28 @@ bool RobotSystem::link_alive_by(std::chrono::steady_clock::time_point deadline)
   return true;
 }
 
+bool RobotSystem::gripper_answered_by(std::chrono::steady_clock::time_point deadline)
+{
+  while (has_gripper_ && !arm_->read_gripper().has_value()) {
+    if (const std::optional<std::uint8_t> reply{arm_->gripper_reply_out_of_range()}) {
+      RCLCPP_ERROR(
+        get_logger(),
+        "The arm answered %u to get_gripper_value (0x65): no gripper on the arm, but the URDF "
+        "has '%s'. Not activating.",
+        static_cast<unsigned>(reply.value()), info_.joints.at(NUM_JOINTS).name.c_str());
+      return false;
+    }
+    if (std::chrono::steady_clock::now() >= deadline) {
+      RCLCPP_ERROR(
+        get_logger(), "The gripper did not answer within %d ms; not activating.",
+        static_cast<int>(FIRST_SAMPLE_TIMEOUT.count()));
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  }
+  return true;
+}
+
 void RobotSystem::diagnose(diagnostic_updater::DiagnosticStatusWrapper & status)
 {
   diagnosed_ = fault_.load();
@@ -908,6 +985,12 @@ void RobotSystem::diagnose(diagnostic_updater::DiagnosticStatusWrapper & status)
     level = diagnostic_msgs::msg::DiagnosticStatus::OK;
   }
   status.summary(level, std::string{describe_fault(diagnosed_)});
+  for (std::size_t joint{0}; joint < NUM_JOINTS; ++joint) {
+    const int celsius{temperatures_c_.at(joint).load()};
+    if (celsius > 0) {
+      status.add(std::string{TEMPERATURE_KEY_PREFIX} + info_.joints.at(joint).name, celsius);
+    }
+  }
 }
 
 void RobotSystem::refuse(const CommandCheck & check)

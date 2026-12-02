@@ -160,7 +160,8 @@ The Jetson starts a container called `positronic-driver` at boot, with nobody lo
 a systemd unit: [`docker/jetson/positronic-driver.service`](../docker/jetson/positronic-driver.service).
 For now it only keeps a ROS 2 container alive with the arm's serial port mapped; the driver
 replaces that placeholder once it exists (#21-#23). It doesn't open the serial port and has its
-own name, so `make nano-shell` works as before.
+own name, so `make nano-shell` works as before. Both containers start with `--ulimit rtprio=99`,
+so the control loop and the driver's serial thread can get the real-time priority they ask for (#186).
 
 **Install or update it** (needs the Jetson's sudo password, once per change of the unit file):
 

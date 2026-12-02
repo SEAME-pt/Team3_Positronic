@@ -59,6 +59,9 @@ namespace positronic_hardware
 inline constexpr std::string_view FAULT_GPIO{"driver"};
 inline constexpr std::string_view FAULT_STATE{"fault_code"};
 
+/// Prefix of the key of each servo temperature on /diagnostics, followed by the joint name
+/// ("temperature_c/joint2_to_joint1"), value in whole degC. thermal_park.py reads them.
+inline constexpr std::string_view TEMPERATURE_KEY_PREFIX{"temperature_c/"};
 /// #120: the age of the pose read() publishes, in seconds (SI), on the same gpio: the time from the
 /// arrival of the reply that carried the pose to the read() that publishes it. NaN until the
 /// first pose. Optional: exported only when the <gpio name="driver"> declares it, as
@@ -126,10 +129,21 @@ private:
   /// on_activate's wait for a link that died after the first reply (#35, #121): true once the
   /// arm answers again before `deadline`, false with one log line if it stays silent.
   bool link_alive_by(std::chrono::steady_clock::time_point deadline);
+  /// on_activate's wait for the first gripper reading, when the URDF has a gripper: true once
+  /// one comes before `deadline`. False, with one log line, if it does not, or at once if the
+  /// arm answers above GRIPPER_OPEN_VALUE (no gripper on the arm, #184).
+  bool gripper_answered_by(std::chrono::steady_clock::time_point deadline);
 
   /// Refuses a bad command (#34): asks the backend to stop the arm and logs the joint name and
   /// value. write() then returns ERROR, which takes the component out of ACTIVE.
   void refuse(const CommandCheck & check);
+
+  /// on_activate's report after power_on (#133): the fresh mode frames sent and acknowledged.
+  void report_power_on() const;
+  /// on_activate asks SCHED_FIFO at serial_priority for the serial thread (#186) and logs INFO
+  /// with the priority it got, or WARN with the error when the kernel refused. A refusal changes
+  /// nothing else.
+  void request_scheduling();
 
   /// on_activate's temperature check, before the servos get torque: waits for the first reading
   /// and refuses an arm that was cut or is within ACTIVATE_COOLDOWN_C of the limit. False, with
@@ -212,6 +226,11 @@ private:
   JointHandles gripper_handles_{};
   double gripper_previous_{0.0};
   bool gripper_previous_valid_{false};
+  /// The gripper value measured at the last activate, -1 once a command more than
+  /// GRIPPER_HOLD_BAND off it went out (or without a gripper). Until then write() sends the
+  /// gripper nothing: sending the measured value would end the grip (see the README, Gripper).
+  /// Atomic: on_activate and write() may run on different threads.
+  std::atomic<int> gripper_hold_{-1};
 
   /// The time of the supervisor's last heartbeat (#136), the same lock-free watchdog as the
   /// link's: the subscription callback writes it on an executor thread, read() reads it on the
@@ -226,6 +245,9 @@ private:
   // node's default callback group, never at the same time, so diagnosed_ needs no atomic.
   /// The fault diagnose() last published.
   FaultCode diagnosed_{FaultCode::NONE};
+  /// The last servo temperatures, degC, copied by read() for diagnose(): the backend's buffer
+  /// is read from the control loop only. 0 is no reading yet, and is not published.
+  std::array<std::atomic<int>, NUM_JOINTS> temperatures_c_{};
   /// Null without a node: a resource manager loaded without an executor (most tests).
   std::unique_ptr<diagnostic_updater::Updater> diagnostics_;
   /// Publishes a new fault at once instead of at the next once-a-second status.
