@@ -45,7 +45,7 @@ FRAME = 'g_base'
 MOTION_THRESHOLD = 0.01  # rad: a joint moved this much, the arm is moving
 STILL_TOLERANCE = 1e-3   # rad: below this over 1 s, the arm is still
 
-# tcp targets: the flange poses run by hand on the fake backend, moved to tcp (same arm configurations)
+# tcp targets: the flange poses run by hand on the fake backend, moved to tcp
 NEAR_POSE = ((0.264, -0.022, 0.22), (0.0, 0.70711, 0.0, 0.70711))
 FAR_POSE = ((0.2477, 0.0120, 0.3367), (-0.43534, 0.69380, -0.01436, 0.57352))
 
