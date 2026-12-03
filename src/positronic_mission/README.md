@@ -31,10 +31,12 @@ The `GoToPose` action has a `mode` field:
 0 MODE_POSE       Move to a single pose (target_pose). Default if mode is not set.
 1 MODE_CARTESIAN  Follow a straight-line path through the waypoints (cartesian_path).
 ```
+- Goals (both modes) place the `tcp` frame, the point between the fingertips: position and orientation. Its z axis is the approach direction. Details in the positronic_description README.
 - `target_pose` needs `header.frame_id: g_base`.
 - `cartesian_path` waypoints have no header: they are always in `g_base`.
 - A Cartesian path starts from where the arm is **now**. The examples below assume the arm is at pose A (run Case 1 first).
 - If less than 99.9% of the path can be planned, nothing is executed and planning fails (code 1).
+- The example poses below were first written for `joint6_flange`. They were moved to `tcp` with the same orientation, so the arm ends in the same configurations as before.
 
 ## RViz Visualization
 - The grey color is the current state of the arm, read from /joint_states. Always matches gazebo.
@@ -72,7 +74,7 @@ The `GoToPose` action has a `mode` field:
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 0, target_pose: {header: {frame_id: g_base}, pose: {
-position: {x: 0.1683, y: -0.0428, z: 0.3764},
+position: {x: 0.2477, y: 0.0120, z: 0.3367},
 orientation: {x: -0.43534, y: 0.69380, z: -0.01436, w: 0.57352}}}}"
 ```
 #### Case 2. Goal to pose B. Midway, run the cancel command from terminal 5.
@@ -80,7 +82,7 @@ orientation: {x: -0.43534, y: 0.69380, z: -0.01436, w: 0.57352}}}}"
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 0, target_pose: {header: {frame_id: g_base}, pose: {
-position: {x: 0.1479, y: 0.0909, z: 0.3764},
+position: {x: 0.1639, y: 0.1860, z: 0.3367},
 orientation: {x: -0.67115, y: 0.46950, z: 0.21012, w: 0.53383}}}}"
 ```
 
@@ -94,7 +96,7 @@ ros2 service call /mission/reset positronic_interfaces/srv/StateTrigger "{}"
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 0, target_pose: {header: {frame_id: g_base}, pose: {
-position: {x: 0.0865, y: -0.1505, z: 0.3764},
+position: {x: 0.1811, y: -0.1692, z: 0.3367},
 orientation: {x: -0.13080, y: 0.80856, z: -0.23656, w: 0.52265}}}}"
 ```
 
@@ -123,7 +125,7 @@ Case 1 command. Terminal 5
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 0, target_pose: {header: {frame_id: g_base}, pose: {
-position: {x: 0.1683, y: -0.0428, z: 1.0},
+position: {x: 0.2477, y: 0.0120, z: 1.0},
 orientation: {x: -0.43534, y: 0.69380, z: -0.01436, w: 0.57352}}}}"
 ```
 
@@ -134,7 +136,7 @@ ros2 lifecycle set /mission_node deactivate
 
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 0, target_pose: {header: {frame_id: g_base}, pose: {
-position: {x: 0.1683, y: -0.0428, z: 0.3764},
+position: {x: 0.2477, y: 0.0120, z: 0.3367},
 orientation: {x: -0.43534, y: 0.69380, z: -0.01436, w: 0.57352}}}}"
 
 ros2 lifecycle set /mission_node activate
@@ -146,14 +148,14 @@ ros2 lifecycle set /mission_node activate
 Run Case 1 first, so the arm starts at pose A. If a valid path returns code 1, the steps are
 too big for the current position: make them smaller.
 
-#### Case 7. Short straight line from pose A, 2 cm along x. Same orientation.
+#### Case 7. Short straight line from pose A, 2 cm back along x. Same orientation.
 ##### Expected code 0 and success true. Arm ends in IDLE State.
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 1, cartesian_path: [
-{position: {x: 0.1583, y: -0.0428, z: 0.3764},
+{position: {x: 0.2377, y: 0.0120, z: 0.3367},
  orientation: {x: -0.43534, y: 0.69380, z: -0.01436, w: 0.57352}},
-{position: {x: 0.1483, y: -0.0428, z: 0.3764},
+{position: {x: 0.2277, y: 0.0120, z: 0.3367},
  orientation: {x: -0.43534, y: 0.69380, z: -0.01436, w: 0.57352}}]}"
 ```
 
@@ -162,9 +164,9 @@ ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/actio
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 1, cartesian_path: [
-{position: {x: 0.1483, y: -0.0428, z: 0.3764},
+{position: {x: 0.2277, y: 0.0120, z: 0.3367},
  orientation: {x: -0.43534, y: 0.69380, z: -0.01436, w: 0.57352}},
-{position: {x: 0.1483, y: -0.0428, z: 1.0},
+{position: {x: 0.2277, y: 0.0120, z: 1.0},
  orientation: {x: -0.43534, y: 0.69380, z: -0.01436, w: 0.57352}}]}"
 ```
 
@@ -187,9 +189,9 @@ ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/actio
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 1, cartesian_path: [
-{position: {x: 0.1483, y: -0.0428, z: 0.3264},
+{position: {x: 0.2277, y: 0.0120, z: 0.2867},
  orientation: {x: -0.43534, y: 0.69380, z: -0.01436, w: 0.57352}},
-{position: {x: 0.1483, y: -0.0428, z: 0.2764},
+{position: {x: 0.2277, y: 0.0120, z: 0.2367},
  orientation: {x: -0.43534, y: 0.69380, z: -0.01436, w: 0.57352}}]}"
 ```
 - Cancel works the same way: run the cancel command instead of stop. Expected result CANCELED, code 3.
@@ -218,10 +220,9 @@ ros2 service call /mission/reset positronic_interfaces/srv/StateTrigger "{}"
 - Two small examples to make it clear the difference between a goal and a path.
 - In both examples, Step 1 moves the arm to the start of the path.
 - Then you execute a path, which is composed of multiple poses.
-- The arm draws a square or circle, while keeping the cartasian constains.
+- The arm draws a square or circle, while keeping the Cartesian constraints.
 - Both cases are tested in sim, expected code 0 and leave the arm in IDLE state.
-- Goals (both modes) place the `tcp` frame, the point between the fingertips: position and orientation. Its z axis is the approach direction. Details in the positronic_description README.
-- The gripper keeps it's orientation and moves in straight lines between points.
+- The gripper keeps its orientation and moves in straight lines between points.
 
 ### Square
 - The square is drawn with the gripper pointing forwards.
@@ -229,18 +230,18 @@ ros2 service call /mission/reset positronic_interfaces/srv/StateTrigger "{}"
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 0, target_pose: {header: {frame_id: g_base}, pose: {
-position: {x: 0.16, y: -0.03, z: 0.22},
+position: {x: 0.264, y: -0.022, z: 0.22},
 orientation: {x: 0.0, y: 0.70711, z: 0.0, w: 0.70711}}}}"
 ```
 
-- Step 2. Cartasian Square
+- Step 2. Cartesian Square
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 1, cartesian_path: [
-{position: {x: 0.16, y: 0.03, z: 0.22}, orientation: {x: 0.0, y: 0.70711, z: 0.0, w: 0.70711}},
-{position: {x: 0.16, y: 0.03, z: 0.28}, orientation: {x: 0.0, y: 0.70711, z: 0.0, w: 0.70711}},
-{position: {x: 0.16, y: -0.03, z: 0.28}, orientation: {x: 0.0, y: 0.70711, z: 0.0, w: 0.70711}},
-{position: {x: 0.16, y: -0.03, z: 0.22}, orientation: {x: 0.0, y: 0.70711, z: 0.0, w: 0.70711}}]}"
+{position: {x: 0.264, y: 0.038, z: 0.22}, orientation: {x: 0.0, y: 0.70711, z: 0.0, w: 0.70711}},
+{position: {x: 0.264, y: 0.038, z: 0.28}, orientation: {x: 0.0, y: 0.70711, z: 0.0, w: 0.70711}},
+{position: {x: 0.264, y: -0.022, z: 0.28}, orientation: {x: 0.0, y: 0.70711, z: 0.0, w: 0.70711}},
+{position: {x: 0.264, y: -0.022, z: 0.22}, orientation: {x: 0.0, y: 0.70711, z: 0.0, w: 0.70711}}]}"
 ```
 
 ### Circle
@@ -249,24 +250,24 @@ ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/actio
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 0, target_pose: {header: {frame_id: g_base}, pose: {
-position: {x: 0.23, y: 0.0, z: 0.15},
+position: {x: 0.23, y: -0.008, z: 0.046},
 orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}}}}"
 ```
 
-- Step 2. Cartasian Circle
+- Step 2. Cartesian Circle
 ```
 ros2 action send_goal --feedback /mission/go_to_pose positronic_interfaces/action/GoToPose \
 "{mode: 1, cartesian_path: [
-{position: {x: 0.2246, y: 0.02, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.21, y: 0.0346, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.19, y: 0.04, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.17, y: 0.0346, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.1554, y: 0.02, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.15, y: 0.0, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.1554, y: -0.02, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.17, y: -0.0346, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.19, y: -0.04, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.21, y: -0.0346, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.2246, y: -0.02, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
-{position: {x: 0.23, y: 0.0, z: 0.15}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}}]}"
+{position: {x: 0.2246, y: 0.012, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.21, y: 0.0266, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.19, y: 0.032, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.17, y: 0.0266, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.1554, y: 0.012, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.15, y: -0.008, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.1554, y: -0.028, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.17, y: -0.0426, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.19, y: -0.048, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.21, y: -0.0426, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.2246, y: -0.028, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}},
+{position: {x: 0.23, y: -0.008, z: 0.046}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}}]}"
 ```
