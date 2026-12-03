@@ -1,7 +1,7 @@
 # Emergency stop under fault injection (#52)
 
 Evidence that the arm halts when something fails while it moves. Eight faults were injected on
-the real arm on 3 December 2026, each by a script of `scripts/fault`, 38 trials in all. Each
+the real arm on 3 December 2026, each by a script of `scripts/fault`, 41 trials in all. Each
 trial has a timestamped log in `data/`.
 
 In every trial J1 moves 20 deg out from where it stands (about 1 deg) and back, at about
@@ -19,7 +19,7 @@ as the row says.
 | `move_group` killed, then a stop command | `kill_node.py move_group` | 3 | nothing at the kill: the arm goes on. The stop the script sends 1 s later | 4 to 5 after the stop | 278 to 294 after the stop | 0.52 to 0.70 from the stop | 0.52 to 0.70 | STOPPED, STOP_SERVICE |
 | Mission node killed | `kill_node.py mission_node` | 10 | the supervisor, 300 ms without the mission heartbeat | 280 to 313 | 518 to 702 | 1.93 to 2.46 | 0.26 to 1.05 | STOPPED, HEARTBEAT_LOST |
 | Link between laptop and Jetson down for 5 s | `drop_link.py` | 3 | the supervisor, 300 ms without the mission heartbeat | 311 to 327 after the last heartbeat | 237 to 358 after the halt | 2.11 to 2.64 | 0.26 to 0.88 | STOPPED, HEARTBEAT_LOST |
-| Bad data: J1 commanded to 173 deg, past its limit | `bad_data.py limit` | 3 | the driver: it refuses the command and asks the arm to stop (#34) | 36 to 38 | not seen | not seen | not seen | STOPPED, FAULT_DATA_LOST |
+| Bad data: J1 commanded to 173 deg, past its limit | `bad_data.py limit` | 3 + 3 with the tap | the driver: it refuses the command and stops the arm (#34) | 35 to 38 | 31 to 55 after the stop frame | not seen | 0.35 to 0.53 after the stop frame | STOPPED, FAULT_DATA_LOST |
 | Bad data: NaN | `bad_data.py nan` | 3 | nothing, as designed: the controller drops the message | dropped in 4 to 6 | the arm goes on to its last good command | 0.43 to 0.79 | no halt | MONITORING |
 | Supervisor killed | `kill_supervisor.py` | 10 | the driver's dead-man check, 500 ms without the supervisor heartbeat (#136) | 488 to 527 | 31 to 36 after the stop frame | 2.55 to 2.90 up to the fault 4 line | 0.00 to 0.26 after the stop frame | killed by the script |
 | Driver killed (not in the issue) | `kill_driver.py` | 3 | nothing: no software is left to stop it | the supervisor sees it in 191 to 212 | the arm goes on towards the last target sent | not seen | no stop | STOPPED, FAULT_DATA_LOST, hardware not stopped |
@@ -75,9 +75,12 @@ Where each column comes from:
   asks the arm to stop without waiting for its ack, and the hardware component goes down with an
   error. The refusal sets no fault code, so the supervisor only sees the driver's data stop: it
   halts on FAULT_DATA_LOST 263 to 269 ms after the command. `/joint_states` stops with the
-  component (J1 went 0.18 to 0.44 deg up to the last message), the case ran without the serial
-  tap and the angles were not read after it: that the arm stopped is not in the data. This is the
-  halt on a joint limit of the M1 demo, to be repeated with the tap. The lines `Not acceptable
+  component (J1 went 0.18 to 0.44 deg up to the last message). Three more trials ran the same
+  evening with the serial tap: the refused target never reaches the wire (the last send asks for
+  J1 at 7.72 deg), the stop frame leaves 34 to 45 ms after the last send, its ack ends 36.8 to
+  38.1 ms after it, servo 1 stands still 31 to 55 ms after it, 0.35 to 0.53 deg further, and no
+  send follows. pymycobot read J1 at 6.76 deg after each trial, standing. This is the halt on a
+  joint limit of the M1 demo. The lines `Not acceptable
   command interfaces combination` after the refusal are ros2_control noise, as in
   `../overtemp_on_the_arm/README.md`.
 - **Bad data, NaN.** `forward_position_controller` drops the message ("Non-finite value
@@ -114,7 +117,8 @@ Where each column comes from:
 - Arm folded at its rest pose, gripper mounted, factory servo registers, the hottest servo at 43
   to 46 degC at the end of each trial (two single readings of 48 degC on J1).
 - Two people, one with a hand on the power plug, bench clear.
-- The mission node, supervisor and driver cases ran with the serial tap. After each of those
+- The mission node, supervisor and driver cases, and three more limit trials, ran with the serial
+  tap. After each of those
   trials the driver was stopped and the arm's angles were read with pymycobot.
 
 ## How a trial runs
@@ -153,7 +157,8 @@ python3 scripts/fault/stop.py
 |---|---|
 | `2026-12-03_<case>.txt` | The lines the script printed, every trial of the case, each line with its time of day. A line `== trial N` starts each trial. |
 | `2026-12-03_<case>_halts.csv` | One line per halt, written by `halt_latency.py` on the Jetson. Columns as in `../safety_supervisor/README.md`. None for the NaN case (nothing halts) and the supervisor case (the supervisor is dead). |
-| `2026-12-03_stop_on_wire.csv` | The stop frame on the serial tap for the mission node and supervisor trials: the last send before it, the end of its ack, when servo 1 stood still within one step and how far it went. |
+| `2026-12-03_limit_tap.txt`, `2026-12-03_limit_tap_halts.csv` | The three limit trials with the serial tap. |
+| `2026-12-03_stop_on_wire.csv` | The stop frame on the serial tap for the mission node, supervisor and limit trials: the last send before it, the end of its ack, when servo 1 stood still within one step and how far it went. |
 
 The bags, the driver logs and the taps are evidence for the pull request, not for the
 repository.
@@ -167,7 +172,8 @@ needs two machines. The mission node and supervisor cases ran with `backend:=fak
 
 ## Not measured
 
-- The limit case with the serial tap: the time from the refused command to the arm at rest.
+- The limit case: the time from the refused command to the stop frame. The tap's clock is not
+  aligned with ROS time.
 - Why the stop frame did not hold servo 1 in 8 of the 10 mission node trials.
 - Every case with CycloneDDS. The mission node and supervisor cases are the heartbeat and
   dead-man rows of the timing budget of #127, which are to be repeated with it.
