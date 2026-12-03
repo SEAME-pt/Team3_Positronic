@@ -44,7 +44,9 @@ stopped, on the Jetson host: `python3 -c "from pymycobot import MyCobot280; prin
 
 The gripper value is 0 (closed) to 100 (open), the scale pymycobot uses. `encode_set_gripper_value`
 returns `nullopt` for a value above 100 or a speed outside 1 to 100. The `get_gripper_value` reply
-has the shape of an ack, so `decode_ack(..., CommandId::GET_GRIPPER_VALUE)` reads it.
+has the shape of an ack, so `decode_ack(..., CommandId::GET_GRIPPER_VALUE)` reads it. Before every
+0x65 reply the Atom prints a text line, servo 7's steps, its steps per unit and the value (`get
+1738.000000 -- 6.180000 -- 49`, 2 Dec 2026), which the decoder skips like any byte outside a frame.
 
 The servo bus (Feetech style, `FF FF id len ...`) shares the UART. Up to ~150 bytes of it
 arrive before a get_angles reply, and it keeps flowing while the arm moves. It contains
