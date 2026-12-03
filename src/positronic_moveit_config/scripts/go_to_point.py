@@ -28,6 +28,10 @@
 #   planning (mode 0) for the points that follow. The two moves the script makes on its own, to
 #   the jog zero and to the joint-zero pose, stay free planning: a straight line from a folded
 #   start is rarely feasible.
+#
+# Follow-up prompt (review):
+#   Ctrl-C at the prompt should exit without moving the arm (it is an abort, not a request for
+#   a new move). q/quit/exit and Ctrl-D stay the deliberate return to joint zero.
 """
 Jog the arm from the terminal through the mission node (#207).
 
@@ -353,21 +357,26 @@ def _path_name(line):
 
 def jog(node, bounds, line=True):
     """
-    Prompt for offsets and move to each, until quit, Ctrl-C at the prompt or EOF.
+    Prompt for offsets and move to each, until the user leaves.
 
-    `line` picks the first path mode: True is a straight line (mode 1), False free planning
-    (mode 0). 'line on'/'line off' switch it for the points that follow.
+    Return True to park at joint zero on the way out (q/quit/exit or Ctrl-D), False to leave the
+    arm where it is (Ctrl-C: an abort, not a request for a new move). `line` picks the first path
+    mode: True is a straight line (mode 1), False free planning (mode 0); 'line on'/'line off'
+    switch it for the points that follow.
     """
     while True:
         try:
             text = input(f'x y z cm from zero [{_path_name(line)}] (q quits): ').strip()
-        except (EOFError, KeyboardInterrupt):
+        except EOFError:
             print()
-            return
+            return True
+        except KeyboardInterrupt:
+            print()
+            return False
         if not text:
             continue
         if text.lower() in QUIT_WORDS:
-            return
+            return True
         if text.lower().split() and text.lower().split()[0] == 'line':
             line = _toggle_line(text, line)
             continue
@@ -452,7 +461,9 @@ def main(argv=None):
             print('Not at the jog zero: leaving without moving the arm again.')
             return 1
 
-        jog(node, bounds, line=True)
+        if not jog(node, bounds, line=True):
+            print('Ctrl-C: leaving without moving the arm.')
+            return 0
         outcome = go_to_joint_zero(node)
         print(outcome.message)
         return 0 if outcome.ok else 1

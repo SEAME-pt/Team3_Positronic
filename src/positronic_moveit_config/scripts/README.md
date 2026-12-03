@@ -50,8 +50,9 @@ ros2 run positronic_moveit_config go_to_point.py
    script ends without moving the arm again.
 2. **Jog:** type `x y z` in **centimetres from the jog zero**, whole numbers or decimals, spaces or
    commas between them. `0 0 0` goes back to the jog zero. An empty line asks again.
-3. **Quit:** `q` (or `quit`, `exit`, Ctrl-D, or Ctrl-C at the prompt). The arm goes to **all joints
-   at 0**, so it is not left leaning, then the script ends.
+3. **Quit:** `q` (or `quit`, `exit`, or Ctrl-D) sends the arm to **all joints at 0**, so it is not
+   left leaning, then the script ends. **Ctrl-C at the prompt** is an abort: it leaves the arm
+   where it is and exits without moving.
 
 Example session:
 

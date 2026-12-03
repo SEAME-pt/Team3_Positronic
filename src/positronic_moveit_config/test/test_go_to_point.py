@@ -383,14 +383,19 @@ def test_line_word_alone_reports_and_sends_nothing(script, mission, monkeypatch,
     assert 'Path mode' in capsys.readouterr().out
 
 
-@pytest.mark.parametrize('ending', [EOFError, KeyboardInterrupt])
-def test_ctrl_d_or_ctrl_c_at_the_prompt_ends_at_joint_zero(script, mission, monkeypatch, ending):
-    if ending is KeyboardInterrupt:
-        typed(monkeypatch, KeyboardInterrupt)
-    else:
-        typed(monkeypatch)
+def test_ctrl_d_at_the_prompt_parks_at_joint_zero(script, mission, monkeypatch):
+    """Ctrl-D (EOF) is a deliberate quit: the arm parks at the joint-zero pose."""
+    typed(monkeypatch)  # no lines: input() raises EOFError at the first prompt
     assert script.main(['go_to_point.py']) == 0
     assert [position(g) for g in mission.goals] == pytest.approx([script.ZERO, JOINT_ZERO[0]])
+
+
+def test_ctrl_c_at_the_prompt_exits_without_moving(script, mission, monkeypatch, capsys):
+    """Ctrl-C at the prompt is an abort: only the jog-zero bookend ran, no joint-zero move."""
+    typed(monkeypatch, KeyboardInterrupt)
+    assert script.main(['go_to_point.py']) == 0
+    assert [position(g) for g in mission.goals] == pytest.approx([script.ZERO])
+    assert 'without moving' in capsys.readouterr().out
 
 
 def test_refused_input_sends_no_goal(script, mission, monkeypatch, capsys):
