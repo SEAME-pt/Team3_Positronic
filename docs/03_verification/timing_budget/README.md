@@ -15,11 +15,11 @@ Nothing in this folder needs the arm: the tools read taps written by
 | `tools/plot_turn.py` | Serial turn: send period, send to ack, send to sync-write, sends with no sync-write in time. Draws the period figure with `--png`. |
 | `tools/tap_temps.py` | Temperature reading: time between two readings from a poll while sends go out, and between two `get_servo_temps` when none does. |
 | `tools/tap_tracking.py` | Tracking fault: the ramp, the turn where the lag crossed the limit, the time to the stop frame and to the end of its ack. |
-| `tools/test_*.py`, `tools/data/` | Unit tests of the four tools and the tap excerpts they read (one second each, 17 to 64 KB). |
+| `tools/test_*.py`, `tools/data/` | Unit tests of the four tools and the tap excerpts they read (0.7 to 1.4 s each, 17 to 64 KB). |
 | `figures/turn_period_2026-12-03.png`, `figures/turn_period_2026-11-24.png` | Period and jitter of the serial turn on the two days. |
 | `figures/period_hist_idle_2026-12-03.png`, `_load_`, `_steps_` | Period of the control loop, drawn by `../rt_profile/tools/analyze_rt.py` and renamed with the date. |
 | `data/2026-12-03_rt_profile.txt` | Output of `analyze_rt.py`: control loop idle, under load and with steps; command to motion. |
-| `data/2026-12-03_turn.txt`, `data/2026-11-24_turn.txt` | Output of `plot_turn.py`, `tap_turns.py` and `tap_stalls.py` on the 10 min tap of each day. |
+| `data/2026-12-03_turn.txt`, `data/2026-11-24_turn.txt` | Output of `plot_turn.py`, `tap_turns.py` and `tap_stalls.py` on the 10 min tap of 3 Dec and the 13 min tap of 24 Nov. |
 | `data/2026-12-03_turn_other_taps.txt` | `plot_turn.py` on the other four taps of 3 Dec (one late sync-write is in the second tracking tap). |
 | `data/2026-12-03_temps.txt` | Output of `tap_temps.py`: arm holding, driver inactive, the 10 min swing, and the arm halted on a fault. |
 | `data/2026-12-03_pose_age.txt` | Table of `../pose_age/tools/pose_age_stats.py`, 60 s inside the 10 min swing. |
@@ -255,8 +255,7 @@ scripts of #52 (`ROS_DOMAIN_ID` 61, mission node and `move_group` on the laptop)
   is the pattern of the fourth trial of the afternoon. Why the stop held in trials 6 and 10 and
   not in the others is not known. After the stop frame the driver sent only requests
   (`get_angles` about every 10 ms and one other request every 100 ms) and the Atom sent one
-  sync-write, 37 ms after the stop: no command on the wire asks for that motion, so it is the
-  servo's own.
+  sync-write, 37 ms after the stop. What moved the servo is not known (#236).
 - Dead-man: the stop frame leaves one period after the last send, in the `read()` that latches
   fault 4, and servo 1 stands still in the first status frame after it (the poll is about
   every 10 ms after a stop). From the `kill -9` of the supervisor to the fault 4 line: 488 to
@@ -303,14 +302,17 @@ from the Dockerfile of #231 was not tried on the Jetson.
 | Command to motion, `write()` to the first joint state change (20 steps) | mean 166.8, 166.4 to 167.6 ms | mean 168.4, 166.3 to 199.5 ms |
 | Heartbeat lost: last mission heartbeat received to the halt (10) | 307.9 to 325.7, mean 315.1 ms | 301.8 to 318.9, mean 312.6 ms |
 | Dead-man: last supervisor heartbeat to the fault 4 line, from the bag (10) | 501.5 to 527.3, mean 518.5 ms | 501.4 to 528.9, mean 515.0 ms |
-| Stop frame to the end of its ack (20) | 36.5 to 39.3 ms | 36.5 to 39.2 ms |
+| Stop frame to the end of its ack (20) | 36.5 to 40.0 ms | 36.5 to 39.2 ms |
 
-- Every row is within a few ms of Fast DDS, the spread of the trials. CycloneDDS changes none of
-  the budget.
+- Every row is within a few ms of Fast DDS, the spread of the trials, but for one step of
+  command to motion (next point).
 - Command to motion: 19 of the 20 steps showed in the fifth cycle, as with Fast DDS, and one in
   the sixth (199.5 ms).
 - Servo 1 after the stop frame went on more than 0.3 deg in 3 of the 10 heartbeat trials (8 of 10
-  with Fast DDS). The stop frame on the wire is the same with both, so this is not the RMW.
+  with Fast DDS), and in one dead-man trial: in trial 8 it went 0.44 deg in all and stood still
+  only 1853.5 ms after the stop frame, with only requests on the wire. With Fast DDS every
+  dead-man trial stood still within 36 ms. The stop frame on the wire looks the same with both;
+  with ten trials each, whether the RMW plays a part is not known (#236).
 
 ## Not measured, or to measure again
 

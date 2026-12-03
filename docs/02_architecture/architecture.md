@@ -16,7 +16,7 @@ Use these terms exactly, in docs, code comments and reviews.
 | **Jitter** | Variation of actual start time against the schedule. Reported as lateness (actual start minus intended start), p99. |
 | **Staleness (age)** | Time since a value (command or state) was produced. |
 
-**This system is low-latency with soft deadlines. It is not real-time.** The host runs a general-purpose Linux kernel, and the serial calls were measured blocking for up to 1.5 s in sprints 1 and 2 (see `docs/03_verification/serial_measurement/docs/serial_link.md`). Nothing in this stack may be described as "real-time" or "hard real-time". Say "30 Hz command stream", "p99 write call <= 11 ms" or "soft deadline" instead. If the project later adopts an RT-patched kernel, revisit this section. That would not bound firmware or serial stalls.
+**This system is low-latency with soft deadlines. It is not real-time.** The host runs a general-purpose Linux kernel, and the serial calls were measured blocking for up to 1.5 s in sprints 1 and 2 (see `docs/03_verification/serial_measurement/docs/serial_link.md`). Nothing in this stack may be described as "real-time" or "hard real-time". Say "30 Hz command stream", "p99 send to sync-write 26.9 ms" or "soft deadline" instead. If the project later adopts an RT-patched kernel, revisit this section. That would not bound firmware or serial stalls.
 
 ## 2. Layers
 
@@ -60,7 +60,7 @@ QoS will filled for the topics once we have working nodes. Can be checked using 
 
 ## 6. Timing budget
 
-All numbers are **low-latency, soft-deadline** figures: a mean, a p99 and the largest value seen, not a guaranteed bound. They were measured on the arm on 3 December 2026, on the Jetson, with `dev` at 988efdb (after #186 and #188): SCHED_FIFO 50 for the control loop and 45 for the serial thread, the gripper mounted, factory servo registers. The runs, the tools and the data are in [`docs/03_verification/timing_budget`](../03_verification/timing_budget/README.md). The rows marked DDS cross the middleware and were measured with Fast DDS, then again with CycloneDDS (#142, #231): every one within a few ms of the Fast DDS figure.
+All numbers are **low-latency, soft-deadline** figures: a mean, a p99 and the largest value seen, not a guaranteed bound. They were measured on the arm on 3 December 2026, on the Jetson, with `dev` at 988efdb (after #186 and #188): SCHED_FIFO 50 for the control loop and 45 for the serial thread, the gripper mounted, factory servo registers. The runs, the tools and the data are in [`docs/03_verification/timing_budget`](../03_verification/timing_budget/README.md). The rows marked DDS cross the middleware and were measured with Fast DDS, then again with CycloneDDS (#142, #231): every one within a few ms of the Fast DDS figure, but for one of the 20 steps of the end to end, a cycle later (199.5 ms).
 
 All times are in ms.
 
@@ -73,7 +73,7 @@ All times are in ms.
 | Serial turn, one `send_angles` to the next, 10 min | 33.3 | one period | 33.3 | 37.8 | 50.2 | `timing_budget` |
 | Serial turn, `send_angles` to the end of the Atom's sync-write | each turn | `echo_timeout`, 60 | 18.1 | 26.9 | 44.0 | `timing_budget` |
 | Age of the pose sample at `read()` (#120) | each cycle | under one period, 33.3 | 12.5 | 21.7 | 51.4 | `timing_budget`, from `pose_age` |
-| Temperature from the poll frames, while sends go out | one per send, 33.3 | the overheat cut needs 1 s of readings | 33.3 | 41.1 | 50.0 | `timing_budget` |
+| Temperature from the poll frames, while sends go out, 10 min | one per send, 33.3 | the overheat cut needs 1 s of readings | 33.3 | 41.4 | 70.1 | `timing_budget` |
 | Temperature from `get_servo_temps`, when no send goes out | 1000 | the same | 1006.1 | 1016.4 | 1017.3 | `timing_budget` |
 
 - **Jitter of the control loop (#39):** the standard deviation of the period is 0.37 ms idle. No period was over 50 ms, idle, with the CPUs busy or during 20 steps of 5 deg.
@@ -105,11 +105,11 @@ On 24 November one interval in three had the gripper's own request between two s
 | Reaction | Configured limit | Measured | n | Report |
 |---|---|---|---|---|
 | Link watchdog: last bytes from the arm to the timeout flag | 200 | 193.7 to 201.0, mean 198.5 | 6 | `timing_budget`, from `link_timeout` |
-| Stop: stop frame to the end of its ack (#103) | none | 36.4 to 37.3 | 8 | `timing_budget` |
-| Overheat cut (#182): stop frame to the end of its ack | 65 degC for 1 s | 37.3 | 1 | `timing_budget`, tap of 24 Nov |
+| Stop: stop frame to the end of its ack (#103) | none | 36.4 to 40.0 | 38 | `timing_budget` |
+| Overheat cut (#182): stop frame to the end of its ack | 65 degC for 1 s (47 in the run of 24 Nov) | 37.3 | 1 | `timing_budget`, tap of 24 Nov |
 | Overheat cut: stop frame to the power off frame | after the stop's ack | 38.6 | 1 | the same |
 | Overheat cut: stop frame to torque off on the servo bus | none | 99.5 | 1 | the same |
-| Tracking fault: the `read()` that saw the lag to the stop frame | 8 deg for 300 | 299.7 to 304.4 in nine trials, 331.8 to 338.2 in four | 13 | `timing_budget` |
+| Tracking fault: the `read()` that saw the lag to the stop frame | 8 deg for 300 (1 deg in these runs) | 299.7 to 304.4 in nine trials, 331.8 to 338.2 in four | 13 | `timing_budget` |
 | Tracking fault: the send that put the target over the limit to the stop frame | none | 334.2 to 339.3 in nine trials, 368.1 to 372.6 in four | 13 | the same |
 | Supervisor heartbeat (25 Hz, #45): last mission heartbeat to the halt. DDS | 300 | 300.6 to 325.7 | 15 | `timing_budget`, from `safety_supervisor` |
 | Supervisor heartbeat: halt to J1 at rest. DDS | none | 213.8 to 335.2, and 415.4 and 488.8 once each | 15 | the same |
@@ -120,7 +120,7 @@ On 24 November one interval in three had the gripper's own request between two s
 - **Link watchdog:** the plugin reads the flag once per `read()`, so fault 1 comes up to one period (33 ms) later. That step was not timed.
 - **Overheat cut:** not run again on 3 December, because it powers the servos off and the arm falls. The row is the cut of 24 November.
 - **Tracking fault:** measured with `tracking_error_deg:=1`, so that the lag of a normal move trips it and nobody has to hold the arm. The check runs once per `read()`: the stop came nine periods (300 ms) after the `read()` that saw the lag in nine of the thirteen trials, and ten periods (333 ms) after it in four.
-- **Supervisor heartbeat:** in two of the fifteen trials J1 stood still, then went 0.35 and 0.53 deg further before it came to rest. The tap of one of them shows no command on the wire after the stop frame: the motion is the servo's own.
+- **Supervisor heartbeat:** on the serial tap servo 1 did not stand still after the stop frame in 8 of the 10 trials: it went 3 to 5 steps more (0.26 to 0.44 deg), the last one 84 to 302 ms after the stop frame. Why is not known (#236). On `/joint_states` two of the fifteen trials stood still, then went 0.35 and 0.53 deg further.
 - With 1 to 15 samples these rows give a range, not a p99.
 
 ### End to end
@@ -134,7 +134,7 @@ From a trajectory point to the `/joint_states` message that shows the arm moving
 | A point that arrives just after a cycle: 166.8 + 33.3 + 4.0 | 204 |
 | The same with a pause of #124 (333 ms) at that moment | 537 |
 
-The last row is a sum: no step of 3 December fell in a pause. The serial turn and the control loop take one of the five cycles. The other four are the arm: the first servo status with a new position came 177 to 210 ms after the first new target went out.
+The last row is a sum: no step of 3 December fell in a pause. The serial turn and the control loop take one of the five cycles. The other four are the arm; the steps had no tap, so they were not timed there. On the tracking ramp, whose first target was only 0.33 deg ahead, servo 1's first new position came 177 to 210 ms after the first new target.
 
 The measurements of sprints 1 and 2 (pymycobot calls, stalls, the port budget) describe the driver before #150, #170 and #182. They are in [`docs/03_verification/serial_measurement`](../03_verification/serial_measurement/docs/serial_link.md).
 
