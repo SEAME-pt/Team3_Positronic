@@ -660,8 +660,8 @@ TEST_F(SafetySupervisorTest, ResumeIsRefusedAfterAHaltOnADeadLinkUntilTheDriverR
   spin_for(milliseconds{100});
   EXPECT_TRUE(fake_->calls.empty());
   EXPECT_TRUE(stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
+  // The activate's own log: the STOPPED line also says "Restart the driver".
   EXPECT_TRUE(spin_until([&logged]() {
-      // The activate's own log: the STOPPED line also says "Restart the driver".
       return logged("The serial link died during the last halt");
   }));
 
