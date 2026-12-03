@@ -51,7 +51,11 @@ Restart the driver, then activate again.", until the controller manager's
 `controllers_to_stop` ACTIVE. A driver restart does that: fix the cable, restart the driver,
 then one activate resumes, without restarting the supervisor. A supervisor started or
 configured while the activity shows the component UNCONFIGURED with a command controller
-active refuses the same way.
+active refuses the same way. On the arm the driver and the supervisor come from one
+`supervised.launch.py`, so restarting the driver means: stop that launch (Ctrl+C), fix the
+cable, `ros2 launch positronic_bringup supervised.launch.py` again, then activate. The new
+supervisor reads the fresh controller manager's latched activity. The clear without a
+supervisor restart is for a driver launched on its own.
 
 ## Interfaces and parameters
 
