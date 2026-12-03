@@ -1,0 +1,4 @@
+run,bag,set,result,seconds,arrival_error_j1_deg,arrival_error_j2_deg,arrival_error_j3_deg,arrival_error_j4_deg,arrival_error_j5_deg,arrival_error_j6_deg,peak_lag_j1_deg,peak_lag_j2_deg,peak_lag_j3_deg,peak_lag_j4_deg,peak_lag_j5_deg,peak_lag_j6_deg
+1,2026-12-03_130501_issue-160,chosen,SUCCESS,25.2,-0.43,-0.42,-0.59,-0.21,0.84,-0.44,1.11,0.52,0.42,0.77,2.42,0.99
+2,2026-12-03_131025_issue-160,chosen,SUCCESS,25.1,0.52,-0.15,0.38,0.76,0.41,0.08,1.26,0.50,0.41,0.33,2.12,1.25
+3,2026-12-03_131333_issue-160,chosen,SUCCESS,25.0,0.61,-0.42,-0.59,-0.03,0.05,0.08,1.46,0.58,0.37,0.28,1.95,1.13
