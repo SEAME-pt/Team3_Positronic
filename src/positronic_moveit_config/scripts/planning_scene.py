@@ -17,6 +17,13 @@ from rclpy.node import Node
 from shape_msgs.msg import SolidPrimitive
 import yaml
 
+# Seconds move_group has to answer the planning scene update (#205). A request sent right after
+# wait_for_service() can be lost while the service's endpoints still match (seen in CI: no
+# answer for the whole wait), so after a timeout it goes out once more. Applying the same diff
+# twice is harmless.
+ANSWER_TIMEOUT_S = 10.0
+SENDS = 2
+
 
 def _pose_from_dict(d):
     """Build a geometry_msgs/Pose from a dict of floats (missing keys default to identity)."""
@@ -103,11 +110,20 @@ class PlanningSceneLoader(Node):
 
         request = ApplyPlanningScene.Request()
         request.scene = scene
-        future = self._client.call_async(request)
-        rclpy.spin_until_future_complete(self, future, timeout_sec=5.0)
+        result = None
+        for _ in range(SENDS):
+            future = self._client.call_async(request)
+            rclpy.spin_until_future_complete(self, future, timeout_sec=ANSWER_TIMEOUT_S)
+            result = future.result()
+            if result is not None:
+                break
 
-        result = future.result()
-        if result is None or not result.success:
+        if result is None:
+            self.get_logger().error(
+                f'move_group did not answer the planning scene update: no reply in '
+                f'{ANSWER_TIMEOUT_S:.0f} s, {SENDS} times')
+            return False
+        if not result.success:
             self.get_logger().error('move_group refused the planning scene update')
             return False
 

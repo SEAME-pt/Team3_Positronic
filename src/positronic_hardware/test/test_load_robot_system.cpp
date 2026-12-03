@@ -146,6 +146,8 @@
 //   no set_gripper_value; a command two units off sends one.
 // Follow-up prompt (#133):
 //   send_speed loads at 50 and is refused at 0, 101, a fraction and NaN.
+// Follow-up prompt (#186):
+//   serial_priority loads at 40 and is refused at 50, -1 and NaN.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -438,7 +440,8 @@ public:
     return count_frames(18, 0x22);
   }
 
-  /// How many 5-byte request frames with command `id` arrived (stop 0x29, power_on 0x10).
+  /// How many 5-byte request frames with command `id` arrived (stop 0x29, power_on 0x10). One
+  /// lock, so one snapshot: received() twice in an assert can see two different lengths.
   std::size_t received_requests(std::uint8_t id)
   {
     return count_frames(5, id);
@@ -995,7 +998,7 @@ TEST_F(LoadRobotSystem, InitAcceptsEveryParameter)
                          param("baud", "115200") + param("velocity_filter_alpha", "0.5") +
                          param("moving_period_ms", "40") + param("echo_timeout_ms", "45") +
                          param("pose_from_poll", "false") + param("servo_temp_limit_c", "50") +
-                         param("send_speed", "50")));
+                         param("send_speed", "50") + param("serial_priority", "40")));
 
   EXPECT_TRUE(loaded_);
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
@@ -1030,6 +1033,9 @@ TEST_F(LoadRobotSystem, InitRejectsBadParameters)
     {"send_speed", "101"},              // above the firmware maximum
     {"send_speed", "30.5"},             // a whole byte only
     {"send_speed", "nan"},              // from_chars reads it, the range check must not
+    {"serial_priority", "50"},          // #186: never at or above the control loop's 50
+    {"serial_priority", "-1"},          // 0 is the lowest: it asks nothing
+    {"serial_priority", "nan"},
   };
   for (const auto & [name, value] : bad) {
     SCOPED_TRACE(::testing::Message{} << name << "=" << value);
@@ -1494,7 +1500,7 @@ TEST_F(LoadRobotSystem, ActivateRefusesAHotArm)
   arm->set_temperature(62);
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
-  EXPECT_EQ(find_request(arm->received(), 0x10), arm->received().size());  // no power_on
+  EXPECT_EQ(arm->received_requests(0x10), 0U);  // no power_on
 
   resource_manager_.reset();
   arm.reset();
@@ -2096,8 +2102,8 @@ TEST_F(LoadRobotSystem, ActivateFailsWhenTheGripperNeverAnswers)
   ASSERT_TRUE(loaded_);
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
-  EXPECT_LT(find_request(arm->received(), 0x65), arm->received().size());
-  EXPECT_EQ(find_request(arm->received(), 0x10), arm->received().size());
+  EXPECT_GT(arm->received_requests(0x65), 0U);
+  EXPECT_EQ(arm->received_requests(0x10), 0U);
 
   resource_manager_.reset();
   arm.reset();
@@ -2134,7 +2140,7 @@ TEST_F(LoadRobotSystem, ActivateRefusesAnArmThatAnswers255ForTheGripper)
   const auto start{std::chrono::steady_clock::now()};
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
-  EXPECT_EQ(find_request(arm->received(), 0x10), arm->received().size());  // no power_on
+  EXPECT_EQ(arm->received_requests(0x10), 0U);  // no power_on
   // Refused on the 255, not after the wait for an answer runs out (FIRST_SAMPLE_TIMEOUT, 2 s).
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds{1500});
 

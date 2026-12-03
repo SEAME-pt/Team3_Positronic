@@ -21,10 +21,13 @@
 #include "positronic_hardware/serial_arm.hpp"
 
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -65,6 +68,22 @@ std::optional<speed_t> baud_constant(int baud_rate)
     default:
       return std::nullopt;
   }
+}
+
+/// #186: asks the kernel for SCHED_FIFO at `priority` for `thread`; 0 asks nothing. A refusal
+/// leaves the thread as it was.
+ThreadScheduling request_fifo(std::thread & thread, int priority)
+{
+  ThreadScheduling result{};
+  result.requested = priority;
+  if (priority <= 0) {
+    return result;
+  }
+  sched_param param{};
+  param.sched_priority = priority;
+  // pthread_setschedparam returns the error itself; it does not set errno.
+  result.error = pthread_setschedparam(thread.native_handle(), SCHED_FIFO, &param);
+  return result;
 }
 }  // namespace
 
@@ -370,6 +389,11 @@ FreshModeCount SerialArm::fresh_mode_count() const
   return {fresh_mode_sent_.load(), fresh_mode_acked_.load()};
 }
 
+ThreadScheduling SerialArm::request_priority(int priority)
+{
+  return request_fifo(thread_, priority);
+}
+
 std::uint64_t SerialArm::echo_timeouts() const
 {
   return echo_timeouts_.load();
@@ -555,6 +579,13 @@ bool SerialArm::publish_poll_frames()
     const pp::Decoded<pp::ServoStatus> status{pp::decode_servo_status(rest)};
     if (status.status != pp::DecodeStatus::FOUND) {
       break;
+    }
+    // #188: servo 7's frame is the gripper's reading, checked as a joint's. It also holds off
+    // get_gripper_value for GRIPPER_READ_PERIOD, so the request comes back only when it stops.
+    if (has_gripper_ && status.value.id == pp::GRIPPER_SERVO_ID && frame_plausible(status.value)) {
+      gripper_out_of_range_.store(-1);
+      gripper_latest_.writeFromNonRT(gripper_value_from_steps(status.value.position));
+      last_gripper_read_ = now;
     }
     // The gripper (id 7) answers the poll too when plugged (19 Nov 2026): not a joint. A frame
     // that passed the checksum but cannot be true is left out like a corrupt one.
@@ -862,6 +893,13 @@ void SerialArm::gripper_turn()
   }
   gripper_out_of_range_.store(-1);
   gripper_latest_.writeFromNonRT(value);
+}
+
+std::uint8_t SerialArm::gripper_value_from_steps(std::uint16_t steps) noexcept
+{
+  const double value{(static_cast<double>(steps) - GRIPPER_ZERO_STEPS) / GRIPPER_STEPS_PER_VALUE};
+  // The cast cuts toward zero, as the Atom does; the clamp first keeps it in range.
+  return static_cast<std::uint8_t>(std::clamp(value, 0.0, static_cast<double>(GRIPPER_OPEN_VALUE)));
 }
 
 std::optional<std::uint8_t> SerialArm::ask_gripper()

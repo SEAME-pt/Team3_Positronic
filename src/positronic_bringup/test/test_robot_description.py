@@ -64,6 +64,8 @@
 #   The four gripper URDFs have a fixed link tcp under gripper_base, the point between the
 #   fingertips that a goal places. Check its offset in each of them, and that the description
 #   the driver publishes has it, for both backends.
+# Follow-up prompt (#186):
+#   serial_priority reaches the plugin like the others.
 
 """Check the robot description that the bringup launch gives to ros2_control."""
 
@@ -225,6 +227,7 @@ def test_arguments_reach_the_plugin():
             supervisor_timeout_ms='300',
             load_relief='false',
             send_speed='50',
+            serial_priority='0',
         )
     )
     assert params == {
@@ -241,6 +244,7 @@ def test_arguments_reach_the_plugin():
         'supervisor_timeout_ms': '300',
         'load_relief': 'false',
         'send_speed': '50',
+        'serial_priority': '0',
     }
 
 

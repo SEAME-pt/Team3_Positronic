@@ -132,6 +132,18 @@
 // Follow-up prompt (gripper: keep the grip through a resume, recognise an arm without it):
 //   An arm without its gripper answers get_gripper_value with 255. Check: a reply above 100
 //   (101, 255) is no reading and drops the last one, 100 still is, and a reading again clears it.
+// Follow-up prompt (#188):
+//   With the pose from the poll, servo 7's frame is the gripper reading: (steps - 1430) / 6.18,
+//   cut to a whole number and kept in 0..100, as the Atom answers 0x65. Check the conversion at
+//   the pairs measured on the arm (2 Dec and 23 Nov 2026) and at its edges; in a stream with
+//   servo 7's frame the reading comes from it and no get_gripper_value goes out; with the frame
+//   missing, or implausible, the request comes back; without a gripper the frame is ignored.
+// Follow-up prompt (#186):
+//   The constructor asks for SCHED_FIFO at thread_priority and keeps the answer in scheduling().
+//   Check: nothing asked by default; 45 is granted or refused with EPERM; 100 is refused with
+//   EINVAL on every machine; the thread sends a target either way.
+//   Then: request_priority(n) asks instead of the constructor (a seventh constructor parameter
+//   broke clang-tidy's limit of six) and returns the answer. Same checks, with 0 for nothing.
 // Follow-up prompt (#133):
 //   The speed byte is the constructor's send_speed: check it on the wire at 50 and 70. The
 //   thread sends set_fresh_mode 1 right before every power_on and counts it; an arm that does
@@ -148,6 +160,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -226,6 +239,11 @@ constexpr std::string_view RECORDED_POLL_FRAMES{
 constexpr std::array<std::uint16_t, 6> RECORDED_POLL_STEPS{2024, 2050, 2123, 2112, 2068, 2271};
 /// The temperatures in those frames (byte 7 of each frame's data), degC.
 constexpr std::array<std::uint8_t, 6> RECORDED_POLL_TEMPS{35, 32, 31, 32, 30, 34};
+/// Servo 7's status frame (the gripper) in a poll recorded on the arm on 2 Dec 2026 (#188): 1738
+/// steps, 7.3 V, 32 degC. The Atom answered 49 to the get_gripper_value that followed it.
+constexpr std::string_view RECORDED_GRIPPER_FRAME{
+  "ff ff 07 11 00 ca 06 00 00 12 04 49 20 00 00 00 cb 06 03 80 44"};
+constexpr std::uint8_t RECORDED_GRIPPER_VALUE{49};
 
 std::vector<std::uint8_t> parse_hex(std::string_view hex);
 
@@ -2250,6 +2268,146 @@ TEST(SerialArmPollPose, AWriteDuringAGetAnglesCountsForItsTurn)
   EXPECT_GE(sends_after, 10);
 }
 
+TEST(SerialArmGripper, ServoStepsGiveTheValueOfTheAtom)
+{
+  // #188: pairs of a 0x65 reply and servo 7's frame before it, on the arm on 2 Dec and 23 Nov
+  // 2026. The Atom cuts to a whole number: 1738 steps is 49.8 and it answered 49.
+  const std::array<std::pair<std::uint16_t, std::uint8_t>, 18> measured{
+    {{1432, 0},
+      {1444, 2},
+      {1479, 7},
+      {1512, 13},
+      {1557, 20},
+      {1610, 29},
+      {1670, 38},
+      {1738, 49},
+      {1776, 55},
+      {1843, 66},
+      {1947, 83},
+      {2041, 98},
+      {2045, 99},
+      {1430, 0},
+      {1587, 25},
+      {1741, 50},
+      {1895, 75},
+      {2044, 99}}};
+  for (const auto & [steps, value] : measured) {
+    EXPECT_EQ(SerialArm::gripper_value_from_steps(steps), value) << steps;
+  }
+  // Cut, not rounded: just under a whole value stays below it, exactly on it is it.
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(1436), 0U);   // 0.97
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(1437), 1U);   // 1.13
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(1739), 50U);  // 50.0
+  // Kept in 0..100: below the zero, at 100 exactly, just past it and the top of the range.
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(0), 0U);
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(1429), 0U);
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(2047), 99U);
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(2048), 100U);
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(2049), 100U);
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(65535), 100U);
+}
+
+namespace
+{
+
+/// The recorded poll with servo 7's frame after the six joints', as on the arm with a gripper.
+std::vector<std::uint8_t> poll_with_gripper()
+{
+  std::vector<std::uint8_t> frames{parse_hex(RECORDED_POLL_FRAMES)};
+  const std::vector<std::uint8_t> gripper{parse_hex(RECORDED_GRIPPER_FRAME)};
+  frames.insert(frames.end(), gripper.begin(), gripper.end());
+  return frames;
+}
+
+/// The controller at rest: the same pose written every 33 ms for `duration`.
+void write_rest(SerialArm & arm, std::chrono::milliseconds duration)
+{
+  const JointPositions rest{0.1, 0.0, 0.0, 0.0, 0.0, 0.0};
+  const auto end{std::chrono::steady_clock::now() + duration};
+  while (std::chrono::steady_clock::now() < end) {
+    arm.write_angles(rest);
+    std::this_thread::sleep_for(std::chrono::milliseconds{33});
+  }
+}
+
+/// How many frames with request id `id` were written after `from`.
+std::size_t written_after(
+  ReplayTransport & port, std::uint8_t id, std::chrono::steady_clock::time_point from)
+{
+  const auto frames{port.written()};
+  const auto times{port.written_at()};
+  std::size_t count{0};
+  for (std::size_t i{0}; i < frames.size() && i < times.size(); ++i) {
+    if (request_id(frames.at(i)) == id && times.at(i) > from) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+}  // namespace
+
+TEST(SerialArmPollPose, ServoSevensFrameIsTheGripperReadingAndNoRequestGoesOut)
+{
+  // #188: the replay does not answer get_gripper_value, so a reading can only come from the
+  // frame. While the sends come, none of them pauses for a gripper request.
+  auto transport{polling_port(poll_with_gripper())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport), POLL_TIMING, TemperatureGuard{}, true};
+  static_cast<void>(wait_for_reply(arm));
+  write_rest(arm, std::chrono::milliseconds{600});
+
+  const auto during{between_sends(port.written())};
+  EXPECT_GE(send_angles_frames(during).size(), 5U);
+  EXPECT_TRUE(frames_with_id(during, GET_GRIPPER_ID).empty());
+  EXPECT_EQ(arm.read_gripper(), std::optional<std::uint8_t>{RECORDED_GRIPPER_VALUE});
+  EXPECT_FALSE(arm.gripper_reply_out_of_range().has_value());
+}
+
+TEST(SerialArmPollPose, AMissingGripperFrameBringsTheRequestBack)
+{
+  // Servo 7's frame stops coming: after GRIPPER_READ_PERIOD the request goes out again in the
+  // turns that send nothing. Each unanswered request waits its 50 ms: 600 ms leave room for at
+  // least 2, as in AtRestTheGripperTakesTheTurnOfTheRepeatedSend.
+  auto transport{polling_port(poll_with_gripper())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport), POLL_TIMING, TemperatureGuard{}, true};
+  static_cast<void>(wait_for_reply(arm));
+  write_rest(arm, std::chrono::milliseconds{300});
+  const auto with_frame{std::chrono::steady_clock::now()};
+  EXPECT_TRUE(frames_with_id(between_sends(port.written()), GET_GRIPPER_ID).empty());
+
+  port.set_poll_frames(parse_hex(RECORDED_POLL_FRAMES));
+  write_rest(arm, std::chrono::milliseconds{600});
+  EXPECT_GE(written_after(port, GET_GRIPPER_ID, with_frame), 2U);
+}
+
+TEST(SerialArmPollPose, AnImplausibleGripperFrameIsNoReading)
+{
+  // Servo 7's frame with a good checksum and 0 V cannot be a servo's: no reading from it, and
+  // the request goes on as without the frame.
+  auto transport{polling_port(with_byte(poll_with_gripper(), 6, 6, 0))};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport), POLL_TIMING, TemperatureGuard{}, true};
+  static_cast<void>(wait_for_reply(arm));
+  write_rest(arm, std::chrono::milliseconds{600});
+
+  EXPECT_GE(frames_with_id(between_sends(port.written()), GET_GRIPPER_ID).size(), 2U);
+  EXPECT_FALSE(arm.read_gripper().has_value());
+}
+
+TEST(SerialArmPollPose, WithoutAGripperServoSevensFrameIsIgnored)
+{
+  auto transport{polling_port(poll_with_gripper())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport), POLL_TIMING};
+  static_cast<void>(wait_for_reply(arm));
+  write_rest(arm, std::chrono::milliseconds{300});
+
+  EXPECT_GE(send_angles_frames(port.written()).size(), 5U);
+  EXPECT_FALSE(arm.read_gripper().has_value());
+}
+
 TEST(SerialArmPollPose, AfterTheTemperaturesTheNextTurnSendsWithoutAGetAngles)
 {
   // A poll with the J3 frame missing: no pose and no temperatures from it, so the thread asks
@@ -2839,4 +2997,48 @@ TEST(SerialArmLoadRelief, AStillLoadedJointGoesOutWhereItStandsUntilMovedOrHalte
   }));
   // Polls without a relief leave the last one for the plugin to read.
   EXPECT_EQ(arm->last_load_relief().value_or(ReliefEvent{}).number, 2u);
+}
+
+// #186: the priority of the serial thread.
+namespace
+{
+using positronic_hardware::ThreadScheduling;
+
+}  // namespace
+
+TEST(SerialArmScheduling, ZeroAsksNothing)
+{
+  SerialArm arm{std::make_unique<ReplayTransport>(recorded_bursts())};
+  const ThreadScheduling scheduling{arm.request_priority(0)};
+  EXPECT_EQ(scheduling.requested, 0);
+  EXPECT_EQ(scheduling.error, 0);
+}
+
+TEST(SerialArmScheduling, APriorityIsGrantedOrRefusedAndTheThreadSendsEitherWay)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport)};
+  const ThreadScheduling scheduling{arm.request_priority(45)};
+  EXPECT_EQ(scheduling.requested, 45);
+  // Granted where the process may use real-time priorities (an rtprio ulimit), refused with
+  // EPERM where it may not: the CI and dev containers. That the kernel is really asked is the
+  // next test's: it answers 100 with EINVAL everywhere.
+  EXPECT_TRUE(scheduling.error == 0 || scheduling.error == EPERM) << scheduling.error;
+  arm.write_angles(JointPositions{0.1, 0.0, 0.0, 0.0, 0.0, 0.0});
+  EXPECT_EQ(wait_for_sends(port, 1).size(), 1u);
+}
+
+TEST(SerialArmScheduling, ARefusalIsRecordedAndChangesNothingElse)
+{
+  // SCHED_FIFO goes from 1 to 99: the kernel refuses 100 with EINVAL on every machine, with or
+  // without the ulimit. The plugin never asks for it (serial_priority stops at 49).
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport)};
+  const ThreadScheduling scheduling{arm.request_priority(100)};
+  EXPECT_EQ(scheduling.requested, 100);
+  EXPECT_EQ(scheduling.error, EINVAL);
+  arm.write_angles(JointPositions{0.1, 0.0, 0.0, 0.0, 0.0, 0.0});
+  EXPECT_EQ(wait_for_sends(port, 1).size(), 1u);
 }

@@ -35,6 +35,7 @@ from moveit_msgs.srv import ApplyPlanningScene
 import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
+from rclpy.task import Future
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(PKG, 'scripts', 'planning_scene.py')
@@ -96,10 +97,27 @@ def fake_refuses():
     fake.close()
 
 
-def make_loader(args):
+def make_loader(args, answer_timeout_s=None):
     """Initialise the default context with `args` and build the loader in it."""
     rclpy.init(args=['planning_scene.py', '--ros-args', *args])
-    return load_script().PlanningSceneLoader()
+    module = load_script()
+    if answer_timeout_s is not None:
+        # The script waits 10 s for each reply: the tests of a lost reply wait 1 s instead.
+        module.ANSWER_TIMEOUT_S = answer_timeout_s
+    return module.PlanningSceneLoader()
+
+
+def lose_requests(node, lost):
+    """Make the first `lost` requests of `node` go nowhere, as a request lost on the way."""
+    send = node._client.call_async
+    sent = []
+
+    def call_async(request):
+        sent.append(request)
+        return Future() if len(sent) <= lost else send(request)
+
+    node._client.call_async = call_async
+    return sent
 
 
 def close_loader(node):
@@ -136,6 +154,32 @@ def test_apply_with_remove_sends_remove(fake_ok):
     objects = fake_ok.requests[0].scene.world.collision_objects
     assert objects
     assert all(o.operation == CollisionObject.REMOVE for o in objects)
+
+
+def test_apply_sends_again_when_the_first_request_is_lost(fake_ok):
+    """The first request never gets a reply (lost, as in CI): apply() sends it once more."""
+    node = make_loader([*REMAP, *TIMEOUT], answer_timeout_s=1.0)
+    sent = lose_requests(node, lost=1)
+    try:
+        assert node.apply() is True
+    finally:
+        close_loader(node)
+    assert len(sent) == 2
+    assert len(fake_ok.requests) == 1
+
+
+def test_apply_fails_with_the_timeout_when_no_reply_comes(fake_ok, capfd):
+    """No reply to either send: apply() is False and says it timed out, not that it was refused."""
+    node = make_loader([*REMAP, *TIMEOUT], answer_timeout_s=1.0)
+    sent = lose_requests(node, lost=2)
+    try:
+        assert node.apply() is False
+    finally:
+        close_loader(node)
+    assert len(sent) == 2
+    log = capfd.readouterr().err
+    assert 'did not answer' in log
+    assert 'refused' not in log
 
 
 def test_apply_is_false_when_move_group_refuses(fake_refuses):

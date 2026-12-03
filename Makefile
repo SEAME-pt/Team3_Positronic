@@ -140,7 +140,8 @@ NANO_PACKAGES := positronic_hardware positronic_bringup positronic_hil positroni
 ROS_DOMAIN_ID ?= 17
 export ROS_DOMAIN_ID
 
-NANO_RUN = docker run --rm --network host --ipc host -e ROS_DOMAIN_ID=$(ROS_DOMAIN_ID) -v \$$HOME/$(NANO_DIR):/ws
+# --ulimit rtprio=99 as in docker/jetson/positronic-driver.service (#186): change both together.
+NANO_RUN = docker run --rm --network host --ipc host -e ROS_DOMAIN_ID=$(ROS_DOMAIN_ID) --ulimit rtprio=99 -v \$$HOME/$(NANO_DIR):/ws
 
 .PHONY: nano-image nano-sync nano-build nano-shell nano-camera nano-service nano-packages
 
