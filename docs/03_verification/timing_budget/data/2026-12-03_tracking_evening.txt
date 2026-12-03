@@ -1,0 +1,80 @@
+tracking_4/tap.csv
+  ramp: first new J1 target at 16.629 s (1.14 -> 1.47 deg), 13 sends, the last at 17.029 s (5.48 deg)
+  J1 lag, the target of a send minus the pose of its poll: 2.25 deg at most, 2.25 in the ramp
+  stop frame at 17.064 s: 435.6 ms after the first new target, 35.4 ms after the last send
+  lag over 1 deg from the turn of the send at 16.695 s on: +1.00 deg (at the limit within the 0.01 deg of the wire: the clock may have started one turn later)
+  that send to the stop frame: 369.1 ms
+  the read() that saw it comes with the next send, at 16.730 s: 334.0 ms to the stop frame
+  stop frame to the end of its ack: 37.0 ms
+tracking_5/tap.csv
+  ramp: first new J1 target at 20.274 s (4.57 -> 4.90 deg), 12 sends, the last at 20.641 s (8.57 deg)
+  J1 lag, the target of a send minus the pose of its poll: 2.17 deg at most, 2.17 in the ramp
+  stop frame at 20.681 s: 407.3 ms after the first new target, 39.5 ms after the last send
+  lag over 1 deg from the turn of the send at 20.342 s on: +1.01 deg
+  that send to the stop frame: 339.3 ms
+  the read() that saw it comes with the next send, at 20.377 s: 304.4 ms to the stop frame
+  stop frame to the end of its ack: 36.7 ms
+tracking_6/tap.csv
+  ramp: first new J1 target at 17.040 s (7.64 -> 7.97 deg), 12 sends, the last at 17.409 s (11.65 deg)
+  J1 lag, the target of a send minus the pose of its poll: 2.02 deg at most, 2.02 in the ramp
+  stop frame at 17.443 s: 402.4 ms after the first new target, 34.0 ms after the last send
+  lag over 1 deg from the turn of the send at 17.108 s on: +1.01 deg
+  that send to the stop frame: 334.6 ms
+  the read() that saw it comes with the next send, at 17.141 s: 302.2 ms to the stop frame
+  stop frame to the end of its ack: 36.8 ms
+tracking_7/tap.csv
+  ramp: first new J1 target at 15.119 s (10.81 -> 11.14 deg), 12 sends, the last at 15.486 s (14.81 deg)
+  J1 lag, the target of a send minus the pose of its poll: 2.00 deg at most, 2.00 in the ramp
+  stop frame at 15.522 s: 402.7 ms after the first new target, 35.7 ms after the last send
+  lag over 1 deg from the turn of the send at 15.186 s on: +1.00 deg (at the limit within the 0.01 deg of the wire: the clock may have started one turn later)
+  that send to the stop frame: 335.9 ms
+  the read() that saw it comes with the next send, at 15.220 s: 302.0 ms to the stop frame
+  stop frame to the end of its ack: 37.2 ms
+tracking_8/tap.csv
+  ramp: first new J1 target at 17.519 s (13.97 -> 14.30 deg), 13 sends, the last at 17.920 s (18.31 deg)
+  J1 lag, the target of a send minus the pose of its poll: 2.06 deg at most, 2.06 in the ramp
+  stop frame at 17.954 s: 435.6 ms after the first new target, 34.4 ms after the last send
+  lag over 1 deg from the turn of the send at 17.585 s on: +1.00 deg (at the limit within the 0.01 deg of the wire: the clock may have started one turn later)
+  that send to the stop frame: 369.1 ms
+  the read() that saw it comes with the next send, at 17.618 s: 335.7 ms to the stop frame
+  stop frame to the end of its ack: 36.7 ms
+tracking_9/tap.csv
+  ramp: first new J1 target at 18.258 s (17.22 -> 17.55 deg), 13 sends, the last at 18.659 s (21.56 deg)
+  J1 lag, the target of a send minus the pose of its poll: 2.07 deg at most, 2.07 in the ramp
+  stop frame at 18.698 s: 439.6 ms after the first new target, 38.5 ms after the last send
+  lag over 1 deg from the turn of the send at 18.325 s on: +1.00 deg (at the limit within the 0.01 deg of the wire: the clock may have started one turn later)
+  that send to the stop frame: 372.6 ms
+  the read() that saw it comes with the next send, at 18.359 s: 338.2 ms to the stop frame
+  stop frame to the end of its ack: 37.1 ms
+tracking_10/tap.csv
+  ramp: first new J1 target at 15.109 s (20.47 -> 20.72 deg), 12 sends, the last at 15.477 s (24.39 deg)
+  J1 lag, the target of a send minus the pose of its poll: 2.08 deg at most, 2.08 in the ramp
+  stop frame at 15.512 s: 402.6 ms after the first new target, 34.7 ms after the last send
+  lag over 1 deg from the turn of the send at 15.177 s on: +1.00 deg (at the limit within the 0.01 deg of the wire: the clock may have started one turn later)
+  that send to the stop frame: 334.6 ms
+  the read() that saw it comes with the next send, at 15.211 s: 300.5 ms to the stop frame
+  stop frame to the end of its ack: 37.1 ms
+tracking_11/tap.csv
+  ramp: first new J1 target at 14.755 s (23.55 -> 23.88 deg), 13 sends, the last at 15.157 s (27.88 deg)
+  J1 lag, the target of a send minus the pose of its poll: 2.32 deg at most, 2.32 in the ramp
+  stop frame at 15.191 s: 435.6 ms after the first new target, 33.6 ms after the last send
+  lag over 1 deg from the turn of the send at 14.823 s on: +1.00 deg (at the limit within the 0.01 deg of the wire: the clock may have started one turn later)
+  that send to the stop frame: 368.1 ms
+  the read() that saw it comes with the next send, at 14.859 s: 331.8 ms to the stop frame
+  stop frame to the end of its ack: 37.4 ms
+tracking_12/tap.csv
+  ramp: first new J1 target at 15.825 s (27.07 -> 27.40 deg), 12 sends, the last at 16.192 s (31.07 deg)
+  J1 lag, the target of a send minus the pose of its poll: 2.16 deg at most, 2.16 in the ramp
+  stop frame at 16.226 s: 400.9 ms after the first new target, 34.4 ms after the last send
+  lag over 1 deg from the turn of the send at 15.892 s on: +1.00 deg (at the limit within the 0.01 deg of the wire: the clock may have started one turn later)
+  that send to the stop frame: 334.3 ms
+  the read() that saw it comes with the next send, at 15.925 s: 301.2 ms to the stop frame
+  stop frame to the end of its ack: 36.7 ms
+tracking_13/tap.csv
+  ramp: first new J1 target at 17.593 s (30.23 -> 30.56 deg), 12 sends, the last at 17.960 s (34.23 deg)
+  J1 lag, the target of a send minus the pose of its poll: 2.12 deg at most, 2.12 in the ramp
+  stop frame at 17.997 s: 403.3 ms after the first new target, 36.9 ms after the last send
+  lag over 1 deg from the turn of the send at 17.660 s on: +1.00 deg (at the limit within the 0.01 deg of the wire: the clock may have started one turn later)
+  that send to the stop frame: 337.0 ms
+  the read() that saw it comes with the next send, at 17.693 s: 303.6 ms to the stop frame
+  stop frame to the end of its ack: 37.3 ms

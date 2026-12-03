@@ -30,6 +30,10 @@ Nothing in this folder needs the arm: the tools read taps written by
 | `data/2026-12-03_heartbeat_lost_bag.csv` | The same five trials from the bag: last heartbeat received to the HALTING status, the supervisor's own figure, the halt line to "hardware component is inactive", and when J1 stood still. |
 | `data/2026-12-03_deadman.csv` | Dead-man check, five trials: the kill and the last supervisor heartbeat to the fault 4 line, and the last `/joint_states` before it. |
 | `data/2026-12-03_fault_scripts.csv` | What the fault scripts printed for the ten trials above (the two dry runs on the fake backend left out). |
+| `data/2026-12-03_tracking_evening.txt` | Output of `tap_tracking.py` on ten more trials of the tracking fault, run in the evening. |
+| `data/2026-12-03_halts_evening.csv`, `data/2026-12-03_heartbeat_lost_bag_evening.csv` | Heartbeat lost, ten more trials with the tap in the path: `halt_latency.py` and the times from the bag. |
+| `data/2026-12-03_deadman_evening.csv` | Dead-man check, ten more trials with the tap in the path, from the bag. |
+| `data/2026-12-03_stop_on_wire_evening.csv` | The stop frame of those twenty trials on the wire: the last send before it, the end of its ack, when servo 1 stood still and how far it went. |
 | `data/2026-11-24_overheat_cut.txt` | The overheat cut of 24 Nov read from its tap: stop, ack, power off, torque off. |
 
 The taps (1 to 25 MB), the bags and the per-cycle CSVs are evidence for the pull request, not
@@ -214,6 +218,47 @@ after the first new target of the ramp went out.
 
 The last two rows are sums. No step of 3 Dec fell in a pause.
 
+### The halts again in the evening, with the tap
+
+The three rows the first runs left open were run again on the same day, same build and same
+conditions: the tracking fault ten more times, and the heartbeat and the dead-man check ten
+times each with `proxy_tap.py` between the driver and the port, so the stop is seen on the wire.
+The heartbeat and dead-man trials are the mission node and supervisor cases of the fault
+scripts of #52 (`ROS_DOMAIN_ID` 61, mission node and `move_group` on the laptop).
+
+| Reaction | Limit | n | Measured |
+|---|---|---|---|
+| Tracking fault: the `read()` that first saw the lag to the stop frame | 300 | 13 | 299.7 to 304.4 in nine trials, 331.8 to 338.2 in four |
+| Tracking fault: the send that put the target over the limit to the stop frame | | 13 | 334.2 to 339.3 in nine trials, 368.1 to 372.6 in four |
+| Tracking fault: stop frame to the end of its ack | | 13 | 36.7 to 37.4 |
+| Heartbeat lost: last mission heartbeat received to the halt (Fast DDS) | 300 | 10 | 307.9 to 325.7, mean 315.1 |
+| Heartbeat lost: halt to the three halt requests answered | | 10 | 117.6 to 140.0 |
+| Heartbeat lost: halt to J1 at rest (`halt_latency.py`) | | 10 | 213.8 to 335.2, and 415.4 once |
+| Heartbeat lost: stop frame to the end of its ack | | 10 | 36.7 to 40.0 |
+| Heartbeat lost: stop frame to servo 1 standing still | | 10 | 31.7 to 122.8, and 240.8 once |
+| Heartbeat lost: travel of servo 1 after the stop frame | | 10 | 0.09 to 0.62 deg |
+| Dead-man: last supervisor heartbeat to the fault 4 line (Fast DDS) | 500 | 10 | 501.5 to 527.3, mean 518.5 |
+| Dead-man: stop frame to the end of its ack | | 10 | 36.5 to 39.3 |
+| Dead-man: stop frame to servo 1 standing still | | 10 | 31.3 to 35.7 |
+| Dead-man: travel of servo 1 after the stop frame | | 10 | 0.00 to 0.26 deg |
+
+- Tracking fault: the thirteen trials (three of the afternoon, ten of the evening) show both
+  cases the check allows. In nine the fault latched at the ninth `read()` after the one that
+  saw the lag, in four at the tenth, one period later.
+- Heartbeat: in the fifth trial servo 1 stood at one position from 32 to about 200 ms after the
+  stop frame, then went 4 steps (0.35 deg) further and stood still at 241 ms. It is the pattern
+  of the fourth trial of the afternoon. After the stop frame the driver sent only requests
+  (`get_angles` about every 10 ms and one other request every 100 ms) and the Atom sent one
+  sync-write, 37 ms after the stop: no command on the wire asks for that motion, so it is the
+  servo's own.
+- Dead-man: the stop frame leaves one period after the last send, in the `read()` that latches
+  fault 4, and servo 1 stands still in the first status frame after it (the poll is about
+  every 10 ms after a stop). From the `kill -9` of the supervisor to the fault 4 line: 488 to
+  527 ms.
+- In both cases the pose read with pymycobot after the trial, with the driver stopped, showed
+  the arm standing: J1 at 8.87 to 9.31 deg after the heartbeat trials and 9.84 to 9.93 deg
+  after the dead-man trials.
+
 ## What differs from the older runs
 
 - Control loop: with SCHED_FIFO the max under load went from 40.5 to 33.5 ms. The four busy
@@ -240,14 +285,11 @@ The last two rows are sums. No step of 3 Dec fell in a pause.
 ## Not measured, or to measure again
 
 - The four DDS rows, with CycloneDDS.
-- The dead-man check with the tap in the path: stop frame, ack and travel.
-- The heartbeat with the tap and more trials: the fourth trial is not explained.
-- The tracking fault with more trials, to see both the 300 and the 333 ms case.
 - The 10 min swing without the temperature logger and the `docker ps` loop, with the driver log
   kept: the 30 late sends.
 - The overheat cut. It powers the servos off, so the arm falls and must be held.
 - The pose age on the trajectory of `../pose_age/README.md`, with a time column.
-- With 3 to 8 samples the safety rows give a range, not a p99 or a max.
+- With 1 to 13 samples the safety rows give a range, not a p99 or a max.
 - J1 reads falsely hot in single status frames with a good checksum: 24 frames 10 degC or more
   over its 43 degC in the 10 min tap, 68 degC the highest. The cut (65 degC for 1 s) does not
   trip on one frame.
