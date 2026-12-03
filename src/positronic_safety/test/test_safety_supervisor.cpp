@@ -65,6 +65,12 @@
 // Follow-up prompt (#202 review):
 //   Check one refusal before any activity is published, so the halt's answer alone is tested,
 //   and match the activate's own log, not the STOPPED line that also says to restart.
+// Follow-up prompt (#202, PR review):
+//   Move the /rosout log helper into the fixture. In the test of a supervisor configured after
+//   the halt, wait for on_activity's own line before the refused activate and check the
+//   refusal's line after it, so any other refusal fails the test. Add: the hardware component
+//   FINALIZED with a command controller active refuses too; a dead-link halt is kept across
+//   cleanup and configure when no activity says anything.
 
 #include <gtest/gtest.h>
 
@@ -508,9 +514,35 @@ protected:
     return supervisor_->get_current_state().id();
   }
 
+  /// Starts keeping the lines on /rosout. Transient local, like /rosout: the lines logged
+  /// before this subscription matched still come.
+  void watch_log()
+  {
+    rosout_ = fake_->create_subscription<rcl_interfaces::msg::Log>(
+      "/rosout", rclcpp::QoS(100).transient_local(), [this](const rcl_interfaces::msg::Log & line) {
+        log_.push_back(line.msg);
+      });
+  }
+
+  /// True once a line kept by watch_log() contains `text`.
+  bool logged(const std::string & text) const
+  {
+    return std::any_of(log_.begin(), log_.end(), [&text](const std::string & line) {
+               return line.find(text) != std::string::npos;
+    });
+  }
+
+  /// Only on_activate's refusal says "during the last halt"; the STOPPED line says "during
+  /// the halt".
+  static constexpr const char * REFUSED_FOR_RESTART = "The serial link died during the last halt";
+  /// Only on_activity's line, when it first sees the dead-link state.
+  static constexpr const char * ACTIVITY_SAYS_RESTART = "restart the driver before you activate";
+
   std::shared_ptr<FakeArmSide> fake_;
   std::shared_ptr<SafetySupervisor> supervisor_;
   rclcpp::executors::SingleThreadedExecutor executor_;
+  std::vector<std::string> log_;
+  rclcpp::Subscription<rcl_interfaces::msg::Log>::SharedPtr rosout_;
 };
 
 TEST_F(SafetySupervisorTest, ActivationIsRefusedWithoutAHeartbeat)
@@ -628,16 +660,7 @@ TEST_F(SafetySupervisorTest, UnconfiguredAfterAFailedDeactivateCountsAsStopped)
 TEST_F(SafetySupervisorTest, ResumeIsRefusedAfterAHaltOnADeadLinkUntilTheDriverRestarts)
 {
   ASSERT_NO_FATAL_FAILURE(start_monitoring());
-  std::vector<std::string> log;
-  const auto rosout = fake_->create_subscription<rcl_interfaces::msg::Log>(
-    "/rosout", rclcpp::QoS(100).transient_local(), [&log](const rcl_interfaces::msg::Log & line) {
-      log.push_back(line.msg);
-    });
-  const auto logged = [&log](const std::string & text) {
-      return std::any_of(log.begin(), log.end(), [&text](const std::string & line) {
-                 return line.find(text) != std::string::npos;
-    });
-    };
+  watch_log();
 
   // #121 on the arm: the stop cannot leave the port, the hardware component ends UNCONFIGURED
   // and the controller manager keeps the command controllers active.
@@ -661,8 +684,8 @@ TEST_F(SafetySupervisorTest, ResumeIsRefusedAfterAHaltOnADeadLinkUntilTheDriverR
   EXPECT_TRUE(fake_->calls.empty());
   EXPECT_TRUE(stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
   // The activate's own log: the STOPPED line also says "Restart the driver".
-  EXPECT_TRUE(spin_until([&logged]() {
-      return logged("The serial link died during the last halt");
+  EXPECT_TRUE(spin_until([this]() {
+      return logged(REFUSED_FOR_RESTART);
   }));
 
   // Configured again by hand, a command controller still active: still refused.
@@ -686,19 +709,72 @@ TEST_F(SafetySupervisorTest, ResumeIsRefusedAfterAHaltOnADeadLinkUntilTheDriverR
 
 TEST_F(SafetySupervisorTest, SupervisorConfiguredAfterADeadLinkHaltRefusesToResume)
 {
+  watch_log();
   // The supervisor was restarted after the halt: the latched activity still shows the state.
   fake_->publish_activity(State::PRIMARY_STATE_UNCONFIGURED, {"arm_controller"});
   ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
+  ASSERT_TRUE(spin_until([this]() {
+      return logged(ACTIVITY_SAYS_RESTART);
+  }));
   spin_for(milliseconds{500});  // long enough to find the services and the heartbeat
 
+  // Refused for the dead link, not for a heartbeat or a service not found yet.
   EXPECT_FALSE(try_activate());
-  spin_for(milliseconds{100});
+  EXPECT_TRUE(spin_until([this]() {
+      return logged(REFUSED_FOR_RESTART);
+  }));
   EXPECT_TRUE(fake_->calls.empty());
 
   fake_->publish_activity(State::PRIMARY_STATE_INACTIVE, {});
   EXPECT_TRUE(spin_until([this]() {
       return try_activate();
   }));
+}
+
+TEST_F(SafetySupervisorTest, FinalizedHardwareWithACommandControllerActiveRefusesToResume)
+{
+  watch_log();
+  fake_->publish_activity(State::PRIMARY_STATE_FINALIZED, {"arm_controller"});
+  ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
+  ASSERT_TRUE(spin_until([this]() {
+      return logged(ACTIVITY_SAYS_RESTART);
+  }));
+  spin_for(milliseconds{500});  // long enough to find the services and the heartbeat
+
+  EXPECT_FALSE(try_activate());
+  EXPECT_TRUE(spin_until([this]() {
+      return logged(REFUSED_FOR_RESTART);
+  }));
+  EXPECT_TRUE(fake_->calls.empty());
+}
+
+TEST_F(SafetySupervisorTest, DeadLinkHaltIsKeptAcrossCleanupAndConfigure)
+{
+  ASSERT_NO_FATAL_FAILURE(start_monitoring());
+  watch_log();
+
+  // The halt's answer alone sets it: no activity is ever published, so only the node's own
+  // memory can refuse after the configure.
+  fake_->deactivation_succeeds = false;
+  fake_->fault_code = 1.0;
+  ASSERT_TRUE(spin_until([this]() {
+      return stopped_because(SafetyStatus::REASON_DRIVER_FAULT);
+  }));
+  fake_->fault_code = 0.0;
+  ASSERT_TRUE(spin_until([this]() {
+      return supervisor_state() == State::PRIMARY_STATE_INACTIVE;
+  }));
+
+  ASSERT_EQ(supervisor_->cleanup().id(), State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
+  fake_->calls.clear();
+  spin_for(milliseconds{500});  // long enough to find the services and the heartbeat
+
+  EXPECT_FALSE(try_activate());
+  EXPECT_TRUE(spin_until([this]() {
+      return logged(REFUSED_FOR_RESTART);
+  }));
+  EXPECT_TRUE(fake_->calls.empty());
 }
 
 TEST_F(SafetySupervisorTest, HardwareStillActiveIsNotReportedAsStopped)

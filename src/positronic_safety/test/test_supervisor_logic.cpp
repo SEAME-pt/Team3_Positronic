@@ -39,11 +39,6 @@
 //   controllers stay active. Test that resume() is refused once the node reports it, until it
 //   reports the driver restarted; that a stop meanwhile does not clear it; that a normal halt
 //   resumes as before; that a dead link in the halt after a failed resume counts too.
-// Follow-up prompt (#202):
-//   After a halt on a dead link the hardware component is UNCONFIGURED and the command
-//   controllers stay active. Test that resume() is refused once the node reports it, until it
-//   reports the driver restarted; that a stop meanwhile does not clear it; that a normal halt
-//   resumes as before; that a dead link in the halt after a failed resume counts too.
 
 #include <gtest/gtest.h>
 
