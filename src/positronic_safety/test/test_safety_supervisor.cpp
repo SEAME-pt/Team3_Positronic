@@ -62,6 +62,9 @@
 //   the activity shows a command controller active; once it shows the hardware INACTIVE and
 //   no command controller active (driver restarted), the next activate resumes. A supervisor
 //   configured after such a halt (latched activity) refuses too.
+// Follow-up prompt (#202 review):
+//   Check one refusal before any activity is published, so the halt's answer alone is tested,
+//   and match the activate's own log, not the STOPPED line that also says to restart.
 
 #include <gtest/gtest.h>
 
@@ -643,9 +646,12 @@ TEST_F(SafetySupervisorTest, ResumeIsRefusedAfterAHaltOnADeadLinkUntilTheDriverR
   ASSERT_TRUE(spin_until([this]() {
       return stopped_because(SafetyStatus::REASON_DRIVER_FAULT);
   }));
-  fake_->publish_activity(State::PRIMARY_STATE_UNCONFIGURED, {"arm_controller"});
   fake_->fault_code = 0.0;
   fake_->calls.clear();
+
+  // The halt's answer alone, before the controller manager says anything: refused.
+  EXPECT_FALSE(try_activate());
+  fake_->publish_activity(State::PRIMARY_STATE_UNCONFIGURED, {"arm_controller"});
 
   // Refused, with nothing sent, however often it is asked.
   for (int attempt = 0; attempt < 3; ++attempt) {
@@ -655,7 +661,8 @@ TEST_F(SafetySupervisorTest, ResumeIsRefusedAfterAHaltOnADeadLinkUntilTheDriverR
   EXPECT_TRUE(fake_->calls.empty());
   EXPECT_TRUE(stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
   EXPECT_TRUE(spin_until([&logged]() {
-      return logged("Restart the driver");
+      // The activate's own log: the STOPPED line also says "Restart the driver".
+      return logged("The serial link died during the last halt");
   }));
 
   // Configured again by hand, a command controller still active: still refused.
