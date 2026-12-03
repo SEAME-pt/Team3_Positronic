@@ -175,5 +175,5 @@ needs two machines. The mission node and supervisor cases ran with `backend:=fak
 - The limit case: the time from the refused command to the stop frame. The tap's clock is not
   aligned with ROS time.
 - Why the stop frame did not hold servo 1 in 8 of the 10 mission node trials: #236.
-- Every case with CycloneDDS. The mission node and supervisor cases are the heartbeat and
-  dead-man rows of the timing budget of #127, which are to be repeated with it.
+- The other cases with CycloneDDS. The mission node and supervisor cases ran again with it on
+  3 December, ten trials each, in the timing budget of #127: within a few ms of Fast DDS.
