@@ -71,6 +71,9 @@
 //   refusal's line after it, so any other refusal fails the test. Add: the hardware component
 //   FINALIZED with a command controller active refuses too; a dead-link halt is kept across
 //   cleanup and configure when no activity says anything.
+// Follow-up prompt (#202, second PR review):
+//   Add: the hardware UNCONFIGURED with no command controller active (a driver still starting)
+//   still lets the supervisor resume; an activity about another hardware component is ignored.
 
 #include <gtest/gtest.h>
 
@@ -174,9 +177,11 @@ public:
     diagnostics_publisher_->publish(array);
   }
 
-  /// The controller manager's latched ~/activity: the state of `positronic_arm` and of three
+  /// The controller manager's latched ~/activity: the state of `component` and of three
   /// controllers, the ones in `active` ACTIVE and the others INACTIVE.
-  void publish_activity(std::uint8_t hardware_state, const Calls & active)
+  void publish_activity(
+    std::uint8_t hardware_state, const Calls & active,
+    const std::string & component = "positronic_arm")
   {
     const auto named = [](const std::string & name, std::uint8_t id) {
         NamedLifecycleState state;
@@ -186,7 +191,7 @@ public:
       };
     ControllerManagerActivity activity;
     activity.header.stamp = now();
-    activity.hardware_components.push_back(named("positronic_arm", hardware_state));
+    activity.hardware_components.push_back(named(component, hardware_state));
     for (const std::string name :
       {"joint_state_broadcaster", "arm_controller", "forward_position_controller"})
     {
@@ -746,6 +751,33 @@ TEST_F(SafetySupervisorTest, FinalizedHardwareWithACommandControllerActiveRefuse
       return logged(REFUSED_FOR_RESTART);
   }));
   EXPECT_TRUE(fake_->calls.empty());
+}
+
+TEST_F(SafetySupervisorTest, UnconfiguredHardwareWithNoCommandControllerActiveAllowsResume)
+{
+  watch_log();
+  // A driver still starting: the component unconfigured, only the broadcaster active.
+  fake_->publish_activity(State::PRIMARY_STATE_UNCONFIGURED, {"joint_state_broadcaster"});
+  ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
+  spin_for(milliseconds{500});  // the latched activity has come by now
+
+  EXPECT_TRUE(spin_until([this]() {
+      return try_activate();
+  }));
+  EXPECT_FALSE(logged(ACTIVITY_SAYS_RESTART));
+}
+
+TEST_F(SafetySupervisorTest, ActivityOfAnotherHardwareComponentIsIgnored)
+{
+  watch_log();
+  fake_->publish_activity(State::PRIMARY_STATE_UNCONFIGURED, {"arm_controller"}, "other_arm");
+  ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
+  spin_for(milliseconds{500});  // the latched activity has come by now
+
+  EXPECT_TRUE(spin_until([this]() {
+      return try_activate();
+  }));
+  EXPECT_FALSE(logged(ACTIVITY_SAYS_RESTART));
 }
 
 TEST_F(SafetySupervisorTest, DeadLinkHaltIsKeptAcrossCleanupAndConfigure)
