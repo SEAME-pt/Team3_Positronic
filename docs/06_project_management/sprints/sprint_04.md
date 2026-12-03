@@ -79,6 +79,7 @@ One file per day in `../standups/sprint_04/`.
 - [2026-11-30](../standups/sprint_04/2026-11-30.md)
 - [2026-12-01](../standups/sprint_04/2026-12-01.md) (public holiday)
 - [2026-12-02](../standups/sprint_04/2026-12-02.md)
+- [2026-12-03](../standups/sprint_04/2026-12-03.md)
 
 ## Notes for the review
 
