@@ -77,8 +77,8 @@ and as they should be. Point at the file and line in the PR's head. Plain Englis
 
 - Commands: `make build`, `make test`, `make format`, `make format-check`, `make tidy` (all in the
   dev container, see `README.md`). Before a PR: `make format && make format-check && make build
-  && make test`. `make format-check` green means CI's lint is green (it also fails when `make
-  format` would change a file).
+  && make test`. `make format-check` also fails when `make format` would change a file, so it
+  matches CI's format check (CI's `lint` also runs `python3 -m pytest -q scripts`).
 - `make tidy` only warns, on all of `src/`, with CI's `bugprone-*`-only rule for `test/` files.
 - Branch from the issue (base `dev`), PR to `dev`, squash merge after two approvals. Never
   rebase or force-push a pushed branch.

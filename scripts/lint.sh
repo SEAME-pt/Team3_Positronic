@@ -7,7 +7,8 @@
 # Check mode prints one line per tool. A tool that fails also prints its problems, without the
 # lines every tool prints for each file it checked. The last line says if everything passed.
 # Exit code 0 when every tool passed, 1 when one failed. Check mode also fails when --fix would
-# change a file: it formats a copy and shows the diff (#234), so a pass here is a pass in CI's lint.
+# change a file: it formats a copy and shows the diff (#234), so a pass here is a pass in CI's
+# format check.
 set -u
 cd "$(dirname "$0")/.."
 
