@@ -47,7 +47,7 @@ STILL_TOLERANCE = 1e-3   # rad: below this over 1 s, the arm is still
 
 # The two poses run by hand on the fake backend
 NEAR_POSE = ((0.264, -0.022, 0.22), (0.0, 0.70711, 0.0, 0.70711))
-FAR_POSE = ((0.1683, -0.0428, 0.3764), (-0.43534, 0.69380, -0.01436, 0.57352))
+FAR_POSE = ((0.2477, 0.0120, 0.3367), (-0.43534, 0.69380, -0.01436, 0.57352))
 
 
 def make_goal(position, orientation):
@@ -83,6 +83,14 @@ class TestMissionChain(unittest.TestCase):
         assert move_group.wait_for_server(timeout_sec=60.0), 'move_group never came up'
         cls._wait_for_controller('arm_controller', timeout=30.0)
         assert cls.change_state.wait_for_service(timeout_sec=30.0), 'mission_node not up'
+
+        # Without this, move_group may plan from an empty state (no /joint_states yet)
+        cls._wait_for_controller('joint_state_broadcaster', timeout=30.0)
+        end = time.monotonic() + 10.0
+        while not cls.joints:
+            assert time.monotonic() < end, 'no /joint_states'
+            rclpy.spin_once(cls.node, timeout_sec=0.05)
+        cls._spin_for(2.0)  # move_group's state monitor needs the joint states too
 
         cls._transition(Transition.TRANSITION_CONFIGURE)
         # The action server and /mission/stop only exist after on_configure

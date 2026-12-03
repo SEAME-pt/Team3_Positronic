@@ -60,6 +60,10 @@
 #   (test_controllers_config.py checks that).
 # Follow-up prompt (#183):
 #   load_relief reaches the plugin like the others.
+# Follow-up prompt (tcp, #200):
+#   The four gripper URDFs have a fixed link tcp under gripper_base, the point between the
+#   fingertips that a goal places. Check its offset in each of them, and that the description
+#   the driver publishes has it, for both backends.
 
 """Check the robot description that the bringup launch gives to ros2_control."""
 
@@ -99,6 +103,30 @@ ARM_JOINTS = [
     'joint6_to_joint5',
     'joint6output_to_joint6',
 ]
+
+
+# tcp, the point between the fingertips that a goal places: its offset from gripper_base.
+# Estimated in RViz on the mesh, calliper measurement pending (see the description README).
+TCP_XYZ = (0.0, 0.07, -0.008)  # m
+TCP_RPY = (-1.5708, 0.0, 0.0)  # rad: tcp z is the approach direction
+
+GRIPPER_URDFS = [
+    'mycobot_280_jn_gripper.urdf',
+    'mycobot_280_jn_gripper_camera.urdf',
+    'mycobot_280_jn_gripper_no_base.urdf',
+    'mycobot_280_jn_gripper_camera_no_base.urdf',
+]
+
+
+def sim_urdf(name):
+    """Return the root element of a URDF in positronic_description/urdf/mycobot_280_jn_sim."""
+    path = os.path.join(
+        get_package_share_directory('positronic_description'),
+        'urdf',
+        'mycobot_280_jn_sim',
+        name,
+    )
+    return ElementTree.parse(path).getroot()
 
 
 def arm_block(robot):
@@ -323,3 +351,27 @@ def test_camera_link_hangs_under_joint_6(backend):
     chain = chain_to(robot, 'camera_link', flange)
     assert chain  # at least one joint between the flange and the camera
     assert all(kind == 'fixed' for _, kind in chain), chain
+
+
+@pytest.mark.parametrize('name', GRIPPER_URDFS)
+def test_gripper_urdfs_have_the_tcp(name):
+    """Check that each gripper URDF has tcp, fixed under gripper_base, at the measured offset."""
+    robot = sim_urdf(name)
+    assert robot.find("link[@name='tcp']") is not None
+    joints = [j for j in robot.findall('joint') if j.find('child').get('link') == 'tcp']
+    assert len(joints) == 1
+    joint = joints[0]
+    assert joint.get('type') == 'fixed'
+    assert joint.find('parent').get('link') == 'gripper_base'
+    origin = joint.find('origin')
+    xyz = [float(v) for v in origin.get('xyz').split()]
+    rpy = [float(v) for v in origin.get('rpy').split()]
+    assert xyz == pytest.approx(TCP_XYZ, abs=1e-6)
+    assert rpy == pytest.approx(TCP_RPY, abs=1e-4)
+
+
+@pytest.mark.parametrize('backend', ['serial', 'fake'])
+def test_tcp_hangs_under_the_gripper(backend):
+    """Check that the description the driver publishes has tcp, fixed under gripper_base."""
+    chain = chain_to(expand(backend=backend), 'tcp', 'gripper_base')
+    assert [kind for _, kind in chain] == ['fixed']
