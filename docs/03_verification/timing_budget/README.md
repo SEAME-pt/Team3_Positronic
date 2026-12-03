@@ -34,6 +34,9 @@ Nothing in this folder needs the arm: the tools read taps written by
 | `data/2026-12-03_halts_evening.csv`, `data/2026-12-03_heartbeat_lost_bag_evening.csv` | Heartbeat lost, ten more trials with the tap in the path: `halt_latency.py` and the times from the bag. |
 | `data/2026-12-03_deadman_evening.csv` | Dead-man check, ten more trials with the tap in the path, from the bag. |
 | `data/2026-12-03_stop_on_wire_evening.csv` | The stop frame of those twenty trials on the wire: the last send before it, the end of its ack, when servo 1 stood still and how far it went. |
+| `data/2026-12-03_cyclone_rt_profile.txt` | The control loop and command to motion again with CycloneDDS: `analyze_rt.py` on idle, load and steps. |
+| `data/2026-12-03_cyclone_halts.csv`, `data/2026-12-03_cyclone_deadman.csv` | Heartbeat lost and dead-man check, ten trials each with CycloneDDS: `halt_latency.py` and the times from the bag. |
+| `data/2026-12-03_cyclone_stop_on_wire.csv` | The stop frame of those twenty trials on the wire. |
 | `data/2026-11-24_overheat_cut.txt` | The overheat cut of 24 Nov read from its tap: stop, ack, power off, torque off. |
 
 The taps (1 to 25 MB), the bags and the per-cycle CSVs are evidence for the pull request, not
@@ -45,7 +48,8 @@ for the repository.
   `--ulimit rtprio=99`. The driver logs say SCHED_FIFO 50 for the control loop and 45 for the
   serial thread in every run but the one with the component inactive, which starts no stream.
 - RMW: Fast DDS. Four rows cross DDS and are marked "Fast DDS, 3 Dec": the control loop, command
-  to motion, the heartbeat and the dead-man check. They are to be repeated with CycloneDDS.
+  to motion, the heartbeat and the dead-man check. They were measured again the same evening
+  with CycloneDDS: see "With CycloneDDS" below.
 - Arm folded at the rest pose, gripper mounted, factory servo registers, `send_speed` 30, only
   J1 moved, servos between 33 and 44 degC.
 - `thermal_park:=false` in every run; the overheat cut at 65 degC stayed on.
@@ -245,9 +249,11 @@ scripts of #52 (`ROS_DOMAIN_ID` 61, mission node and `move_group` on the laptop)
 - Tracking fault: the thirteen trials (three of the afternoon, ten of the evening) show both
   cases the check allows. In nine the fault latched at the ninth `read()` after the one that
   saw the lag, in four at the tenth, one period later.
-- Heartbeat: in the fifth trial servo 1 stood at one position from 32 to about 200 ms after the
-  stop frame, then went 4 steps (0.35 deg) further and stood still at 241 ms. It is the pattern
-  of the fourth trial of the afternoon. After the stop frame the driver sent only requests
+- Heartbeat: in 8 of the 10 trials servo 1 did not stand still after the stop frame: after its
+  first status frame it went 3 to 5 steps more (0.26 to 0.44 deg), the last one 84 to 302 ms
+  after the stop frame. In the fifth trial it stood from 32 to about 200 ms before it went on. It
+  is the pattern of the fourth trial of the afternoon. Why the stop held in trials 6 and 10 and
+  not in the others is not known. After the stop frame the driver sent only requests
   (`get_angles` about every 10 ms and one other request every 100 ms) and the Atom sent one
   sync-write, 37 ms after the stop: no command on the wire asks for that motion, so it is the
   servo's own.
@@ -282,9 +288,32 @@ scripts of #52 (`ROS_DOMAIN_ID` 61, mission node and `move_group` on the laptop)
 - Tracking fault: the run of 17 Nov used 3 deg and a hand on the arm, and timed the stop from
   the fault line. The run of 3 Dec times it from the lag on the wire.
 
+## With CycloneDDS
+
+The four DDS rows again on 3 December, 18:03 to 18:40, with the package and the
+`docker/cyclonedds.xml` of #231 (the CycloneDDS switch of #142). The images were the ones above
+plus `ros-jazzy-rmw-cyclonedds-cpp` (eight packages installed, none upgraded), on the Jetson and on the
+laptop. Same build, scripts and conditions as with Fast DDS: only the RMW changed. The image built
+from the Dockerfile of #231 was not tried on the Jetson.
+
+| Row | Fast DDS | CycloneDDS |
+|---|---|---|
+| Control loop, period between two `/joint_states` stamps, idle (18903) | p99 34.3, max 36.7 ms | p99 34.3, max 34.8 ms |
+| Control loop, under load | max 33.5 ms | p99 33.4, max 33.5 ms |
+| Command to motion, `write()` to the first joint state change (20 steps) | mean 166.8, 166.4 to 167.6 ms | mean 168.4, 166.3 to 199.5 ms |
+| Heartbeat lost: last mission heartbeat received to the halt (10) | 307.9 to 325.7, mean 315.1 ms | 301.8 to 318.9, mean 312.6 ms |
+| Dead-man: last supervisor heartbeat to the fault 4 line, from the bag (10) | 501.5 to 527.3, mean 518.5 ms | 501.4 to 528.9, mean 515.0 ms |
+| Stop frame to the end of its ack (20) | 36.5 to 39.3 ms | 36.5 to 39.2 ms |
+
+- Every row is within a few ms of Fast DDS, the spread of the trials. CycloneDDS changes none of
+  the budget.
+- Command to motion: 19 of the 20 steps showed in the fifth cycle, as with Fast DDS, and one in
+  the sixth (199.5 ms).
+- Servo 1 after the stop frame went on more than 0.3 deg in 3 of the 10 heartbeat trials (8 of 10
+  with Fast DDS). The stop frame on the wire is the same with both, so this is not the RMW.
+
 ## Not measured, or to measure again
 
-- The four DDS rows, with CycloneDDS.
 - The 10 min swing without the temperature logger and the `docker ps` loop, with the driver log
   kept: the 30 late sends.
 - The overheat cut. It powers the servos off, so the arm falls and must be held.
