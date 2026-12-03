@@ -1,0 +1,60 @@
+== trial 1
+16:07:31.567  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:07:31.567  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:07:34.398  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:07:34.518  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:07:34.551  Case: move_group killed mid-motion.
+16:07:34.551  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:07:34.551  lines that came during the question, if any:
+16:07:35.052  move_group is pid 319
+16:07:35.058  move sent
+16:07:36.567  FAULT: kill -9 move_group
+16:07:37.573  1 s after the kill the arm moves at 4.9 deg/s: nothing stopped it
+16:07:37.573  FAULT: /safety_supervisor/stop called
+16:07:37.577  safety_supervisor: HALT (STOP_SERVICE).
+16:07:37.578  supervisor: HALTING, reason STOP_SERVICE, fault code 0, hardware stopped no
+16:07:37.755  supervisor: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+16:07:38.917  fault -> zero velocity: 294 ms
+16:07:38.917  fault -> error line: 4 ms: HALT (STOP_SERVICE).
+16:07:38.917  speed at the fault 4.9 deg/s, travel after it 0.70 deg
+16:07:38.917  supervisor at the end: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+== trial 2
+16:08:40.369  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:08:40.369  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:08:42.097  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:08:42.270  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:08:42.283  Case: move_group killed mid-motion.
+16:08:42.283  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:08:42.283  lines that came during the question, if any:
+16:08:42.786  move_group is pid 529
+16:08:42.836  move sent
+16:08:44.337  FAULT: kill -9 move_group
+16:08:45.339  1 s after the kill the arm moves at 4.8 deg/s: nothing stopped it
+16:08:45.339  FAULT: /safety_supervisor/stop called
+16:08:45.344  safety_supervisor: HALT (STOP_SERVICE).
+16:08:45.345  supervisor: HALTING, reason STOP_SERVICE, fault code 0, hardware stopped no
+16:08:45.454  supervisor: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+16:08:46.684  fault -> zero velocity: 278 ms
+16:08:46.684  fault -> error line: 5 ms: HALT (STOP_SERVICE).
+16:08:46.684  speed at the fault 4.8 deg/s, travel after it 0.61 deg
+16:08:46.684  supervisor at the end: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+== trial 3
+16:09:49.599  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:09:49.600  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:09:51.667  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:09:51.804  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:09:51.836  Case: move_group killed mid-motion.
+16:09:51.836  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:09:51.836  lines that came during the question, if any:
+16:09:52.339  move_group is pid 655
+16:09:52.350  move sent
+16:09:53.853  FAULT: kill -9 move_group
+16:09:54.856  1 s after the kill the arm moves at 5.7 deg/s: nothing stopped it
+16:09:54.856  FAULT: /safety_supervisor/stop called
+16:09:54.860  safety_supervisor: HALT (STOP_SERVICE).
+16:09:54.861  supervisor: HALTING, reason STOP_SERVICE, fault code 0, hardware stopped no
+16:09:54.970  supervisor: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+16:09:56.204  fault -> zero velocity: 280 ms
+16:09:56.205  fault -> error line: 4 ms: HALT (STOP_SERVICE).
+16:09:56.205  speed at the fault 5.7 deg/s, travel after it 0.52 deg
+16:09:56.205  supervisor at the end: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
