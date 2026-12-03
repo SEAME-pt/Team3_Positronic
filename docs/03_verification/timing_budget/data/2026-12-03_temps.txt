@@ -1,0 +1,24 @@
+m127_2026-12-03_1420/tap_D.csv: 117 s, 3515 sends
+  readings from a poll (six good status frames, at the sync-write end): 3515, sends without one: 0
+  interval between two readings from a poll ms: n=3514 mean 33.3 p50 30.2 p99 41.1 min 16.9 max 50.0
+  get_servo_temps requests: 1, 1 at rest, 0 while sending, 0 with no reply in 100 ms
+  interval between two requests at rest     ms: none
+  request to the end of its reply           ms: n=1 mean 6.6 p50 6.6 p99 6.6 min 6.6 max 6.6
+m127_2026-12-03_1528/tap_D0.csv: 117 s, 0 sends
+  readings from a poll (six good status frames, at the sync-write end): 0, sends without one: 0
+  interval between two readings from a poll ms: none
+  get_servo_temps requests: 117, 117 at rest, 0 while sending, 0 with no reply in 100 ms
+  interval between two requests at rest     ms: n=116 mean 1006.1 p50 1005.5 p99 1016.4 min 1000.0 max 1017.3
+  request to the end of its reply           ms: n=117 mean 6.8 p50 6.7 p99 8.1 min 6.2 max 14.1
+m127_2026-12-03_1420/tap_B1.csv: 620 s, 18484 sends
+  readings from a poll (six good status frames, at the sync-write end): 18481, sends without one: 3
+  interval between two readings from a poll ms: n=18480 mean 33.3 p50 30.3 p99 41.4 min 13.7 max 70.1
+  get_servo_temps requests: 1, 1 at rest, 0 while sending, 0 with no reply in 100 ms
+  interval between two requests at rest     ms: none
+  request to the end of its reply           ms: n=1 mean 6.6 p50 6.6 p99 6.6 min 6.6 max 6.6
+m127_faults/tracking_1/tap.csv: 296 s, 467 sends
+  readings from a poll (six good status frames, at the sync-write end): 467, sends without one: 0
+  interval between two readings from a poll ms: n=466 mean 33.3 p50 30.2 p99 41.0 min 19.4 max 48.6
+  get_servo_temps requests: 279, 279 at rest, 0 while sending, 0 with no reply in 100 ms
+  interval between two requests at rest     ms: n=278 mean 1062.2 p50 1005.6 p99 1016.3 min 999.6 max 16676.4
+  request to the end of its reply           ms: n=279 mean 6.7 p50 6.7 p99 8.5 min 6.0 max 9.2

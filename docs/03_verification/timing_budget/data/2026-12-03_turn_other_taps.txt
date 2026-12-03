@@ -1,0 +1,40 @@
+m127_2026-12-03_1420/tap_D.csv
+  sends: 3515, from 3.0 to 120.1 s of the tap
+  period, every interval in the stream  ms: n=3514 mean 33.3 p50 33.3 p99 35.0 min 18.8 max 50.4 sd 0.78
+  period, nothing between the two sends ms: n=3514 mean 33.3 p50 33.3 p99 35.0 min 18.8 max 50.4 sd 0.78
+  period, another request between them  ms: none
+  intervals over 40 ms: 2 with nothing between, 0 with another request between
+  intervals of 200 ms or more, left out: 0
+  send to the end of its ack        ms: n=3515 mean 2.3 p50 2.2 p99 3.6 min 1.2 max 15.9
+  send to the end of the sync-write ms: n=3515 mean 18.2 p50 18.1 p99 26.9 min 9.4 max 29.8
+  sends with no sync-write before the next send: 0; with one later than the echo timeout (60 ms): 0; together 0 of 3515 (0.000 %)
+m127_faults/tracking_1/tap.csv
+  sends: 467, from 3.2 to 18.8 s of the tap
+  period, every interval in the stream  ms: n=466 mean 33.3 p50 33.3 p99 35.2 min 21.6 max 45.7 sd 1.11
+  period, nothing between the two sends ms: n=466 mean 33.3 p50 33.3 p99 35.2 min 21.6 max 45.7 sd 1.11
+  period, another request between them  ms: none
+  intervals over 40 ms: 1 with nothing between, 0 with another request between
+  intervals of 200 ms or more, left out: 0
+  send to the end of its ack        ms: n=467 mean 2.0 p50 2.0 p99 4.0 min 1.2 max 10.7
+  send to the end of the sync-write ms: n=467 mean 17.9 p50 17.6 p99 25.7 min 9.5 max 27.0
+  sends with no sync-write before the next send: 0; with one later than the echo timeout (60 ms): 0; together 0 of 467 (0.000 %)
+m127_faults/tracking_2/tap.csv
+  sends: 358, from 3.1 to 16.0 s of the tap
+  period, every interval in the stream  ms: n=356 mean 33.3 p50 33.3 p99 36.1 min 15.7 max 50.9 sd 1.49
+  period, nothing between the two sends ms: n=356 mean 33.3 p50 33.3 p99 36.1 min 15.7 max 50.9 sd 1.49
+  period, another request between them  ms: none
+  intervals over 40 ms: 1 with nothing between, 0 with another request between
+  intervals of 200 ms or more, left out: 1 (1035 ms at 4.9 s)
+  send to the end of its ack        ms: n=358 mean 2.0 p50 1.9 p99 4.0 min 1.2 max 7.1
+  send to the end of the sync-write ms: n=358 mean 18.1 p50 17.8 p99 26.3 min 8.7 max 115.9
+  sends with no sync-write before the next send: 0; with one later than the echo timeout (60 ms): 1 (115.9 ms at 4.9 s); together 1 of 358 (0.279 %)
+m127_faults/tracking_3/tap.csv
+  sends: 465, from 3.2 to 18.6 s of the tap
+  period, every interval in the stream  ms: n=464 mean 33.3 p50 33.3 p99 35.7 min 19.6 max 49.5 sd 1.39
+  period, nothing between the two sends ms: n=464 mean 33.3 p50 33.3 p99 35.7 min 19.6 max 49.5 sd 1.39
+  period, another request between them  ms: none
+  intervals over 40 ms: 1 with nothing between, 0 with another request between
+  intervals of 200 ms or more, left out: 0
+  send to the end of its ack        ms: n=465 mean 2.0 p50 1.9 p99 4.1 min 1.2 max 10.3
+  send to the end of the sync-write ms: n=465 mean 18.0 p50 17.7 p99 27.0 min 9.5 max 30.3
+  sends with no sync-write before the next send: 0; with one later than the echo timeout (60 ms): 0; together 0 of 465 (0.000 %)
