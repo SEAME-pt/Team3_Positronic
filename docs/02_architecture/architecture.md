@@ -16,7 +16,7 @@ Use these terms exactly, in docs, code comments and reviews.
 | **Jitter** | Variation of actual start time against the schedule. Reported as lateness (actual start minus intended start), p99. |
 | **Staleness (age)** | Time since a value (command or state) was produced. |
 
-**This system is low-latency with soft deadlines. It is not real-time.** The host runs a general-purpose Linux kernel, and the serial calls were measured blocking for up to 1.5 s (see section 6). Nothing in this stack may be described as "real-time" or "hard real-time". Say "30 Hz command stream", "p99 write call <= 11 ms" or "soft deadline" instead. If the project later adopts an RT-patched kernel, revisit this section. That would not bound firmware or serial stalls.
+**This system is low-latency with soft deadlines. It is not real-time.** The host runs a general-purpose Linux kernel, and the serial calls were measured blocking for up to 1.5 s in sprints 1 and 2 (see `docs/03_verification/serial_measurement/docs/serial_link.md`). Nothing in this stack may be described as "real-time" or "hard real-time". Say "30 Hz command stream", "p99 write call <= 11 ms" or "soft deadline" instead. If the project later adopts an RT-patched kernel, revisit this section. That would not bound firmware or serial stalls.
 
 ## 2. Layers
 
@@ -58,57 +58,85 @@ QoS will filled for the topics once we have working nodes. Can be checked using 
 | Topic | From to | Reliability | Durability | History | Deadline |
 |---|---|---|---|---|---|
 
-## 6. Draft timing budget
+## 6. Timing budget
 
-All numbers are **low-latency, soft-deadline** targets. Evidence is in `docs/03_verification/serial_measurement/docs/serial_link.md`.
+All numbers are **low-latency, soft-deadline** figures: a mean, a p99 and the largest value seen, not a guaranteed bound. They were measured on the arm on 3 December 2026, on the Jetson, with `dev` at 988efdb (after #186 and #188): SCHED_FIFO 50 for the control loop and 45 for the serial thread, the gripper mounted, factory servo registers. The runs, the tools and the data are in [`docs/03_verification/timing_budget`](../03_verification/timing_budget/README.md). The rows marked DDS cross the middleware and were measured with Fast DDS.
+
+All times are in ms.
 
 ### Per loop
 
-| Loop | Owner | Rate / period | Budget | Evidence |
-|---|---|---|---|---|
-| Trajectory sampling (JointTrajectoryController in controller_manager) | A | update_rate of the controller_manager | undefined | MoveIt (B) sends the whole trajectory once. The controller samples it; the serial write in write() is the 30 Hz stream below |
-| Driver write tick | A | 30 Hz / 33 ms | write call <= 11 ms at p99; lateness p99 < 0.6 ms | measured, write-only (fresh mode 1, 5 runs): write p50 about 9 ms, p99 10.6 to 10.8 ms, max 19 to 24 ms, lateness p99 < 0.6 ms, 0 stalls in 18,005 writes. With reads in the stream the write rate was lower (see port budget) |
-| Driver read tick, read-only phase (#22, #23) | A | up to 100 Hz / 10 ms | p50 9.3 ms, p99 16 ms | measured, read alone: no stalls |
-| Driver read tick, with 30 Hz writes (#32) | A | 2 Hz / 500 ms, not confirmed | 20 to 70 ms when not stalled | measured, interleaved with 30 Hz writes:  48 of 137 reads stalled (35%), the rest took about 20 to 70 ms. Read alone: p50 9.3 ms, p99 16 ms, no stalls |
-| Link health | A | every serial call | A call over 450 ms is a stall. It is seen only when the call returns, 0.5 to 1.5 s after it started | measured: no call took 100 to 450 ms (4 interleaved runs, and the write runs in serial_link.md). Stalls took 0.52 to 1.08 s in the interleaved runs, up to 1.5 s in write-only runs |
-| Stop request | A | on demand | needs to have priority or a thread | not measured. Worst case is the remaining time of a stalled call (up to 1.5 s) plus the `stop()` call itself |
+| Loop | Period | Deadline | Mean | p99 | Max | Report |
+|---|---|---|---|---|---|---|
+| controller_manager update loop (`update_rate` 30 Hz), 10 min idle. DDS | 33.3 | no period over 50 (#39) | 33.3 | 34.3 | 36.7 | `timing_budget`, from `rt_profile` |
+| The same with the CPUs busy, 2 min. DDS | 33.3 | the same | 33.3 | 33.4 | 33.5 | the same |
+| Serial turn, one `send_angles` to the next, 10 min | 33.3 | one period | 33.3 | 37.8 | 50.2 | `timing_budget` |
+| Serial turn, `send_angles` to the end of the Atom's sync-write | each turn | `echo_timeout`, 60 | 18.1 | 26.9 | 44.0 | `timing_budget` |
+| Age of the pose sample at `read()` (#120) | each cycle | under one period, 33.3 | 12.5 | 21.7 | 51.4 | `timing_budget`, from `pose_age` |
+| Temperature from the poll frames, while sends go out | one per send, 33.3 | the overheat cut needs 1 s of readings | 33.3 | 41.1 | 50.0 | `timing_budget` |
+| Temperature from `get_servo_temps`, when no send goes out | 1000 | the same | 1006.1 | 1016.4 | 1017.3 | `timing_budget` |
 
-### Serial port budget (the constraint that matters)
+- **Jitter of the control loop (#39):** the standard deviation of the period is 0.37 ms idle. No period was over 50 ms, idle, with the CPUs busy or during 20 steps of 5 deg.
+- **Pauses of `/joint_states` (#124):** about ten cycles without a message, 333 to 337 ms, seen on Fast DDS and not on CycloneDDS ([`rt_profile/pauses.md`](../03_verification/rt_profile/pauses.md)). On 3 December there were two, of 333.3 and 366.7 ms, both while a trial was starting.
+- **Serial turn:** 30 of the 18483 intervals were over 40 ms and none over 50.2 ms. The cause of those 30 was not isolated.
+- **Pose age:** six of the 1730 samples were between 48 and 52 ms, a pose one turn old.
 
-**(Proposal)**
-Reads and writes share one port, owned by one I/O thread that issues every call in order (two threads on the port are not allowed: calls could take each other's reply), a scheduler to handle that could also be possible. A fixed-schedule scheduler sends a write every 33 ms and places a read after the write on chosen ticks.
+### The serial turn on the tap of 24 November 2026
 
-Measured with that scheduler (30 Hz writes, fresh mode 1, 120 s, one run each, read issued right after the write, of different Hz intervals each run):
+The tap of #182 (13 min, 18097 sends, before #186 and #188) read with the tools of 3 December. This replaces the numbers of #32, measured before #170.
 
-| Read every N writes | Read rate | Reads stalled | Achieved write rate |
-|---|---|---|---|
-| 1 | 30 Hz | 51% (144 of 281) | 2.3 Hz |
-| 2 | 15 Hz | 37% (105 of 287) | 4.8 Hz |
-| 3 | 10 Hz | 50% (120 of 240) | 6.0 Hz |
-| 6 | 5 Hz | 69% (135 of 195) | 9.7 Hz |
-| 15 | 2 Hz | 35% (48 of 137) | 16.9 Hz |
-
-None of the runs was clean (target: 0 stalls and 30 Hz writes). Every read either finished in about 20 to 70 ms or took about 0.55 s (a stall), and the share that stalled did not follow the read rate. Each stalled read blocks the port for about 0.55 s, which skips about 16 write ticks, so the achieved write rate falls even at 2 Hz. A stalled read was never followed by a stalled write. The scheduler itself kept time (lateness p99 below 0.6 ms, write p50 6 to 9 ms). The write-only result (30 Hz, no stalls) still holds.
-
-**(Proposal)**
-
-**Draft decision: 2 Hz reads, not confirmed.** It is the lowest rate tested and the placeholder only. It does not meet the bar, and with this scheduler it would cost about 13 Hz of write rate. Confirming a read rate needs a different schedule, because the stalls appear when a read follows a write closely. Candidates, none tested yet: (a) give the read its own tick instead of the write, so it comes a full period after the previous write; (b) insert a fixed delay between the write and the read; (c) pause writes for a window around the read. Acceptance for any candidate: 0 stalls and 30 Hz writes over at least 5 runs of 120 s. If none passes, the fallback is to read the state only between moves and to treat the commanded setpoint as the state while streaming.
-
-### End-to-end (excluding stalls)
-
-| Path | Worst case, no stall | Comment |
+| | 24 Nov 2026 | 3 Dec 2026 |
 |---|---|---|
-| Setpoint published to bytes written | about 45 ms (derived) | up to 33 ms waiting for the next tick, up to 11 ms write. Reads can delay the write by about 0.55 s when one stalls, see below |
+| Period of the turn, every interval | mean 43.7, p99 75.7, max 104.5 | mean 33.3, p99 37.8, max 50.2 |
+| Period, with no other request between two sends | mean 30.7, p99 36.2, max 52.8 | the same as above |
+| Jitter (standard deviation of the period) | 19.5 | 1.4 |
+| `send_angles` to the end of the sync-write | mean 19.0, p99 27.1, max 65.3 | mean 18.1, p99 26.9, max 44.0 |
+| Sync-write later than `echo_timeout` (60 ms) | 1 of 18097, at 65.3 | 0 of 18484 |
+| No sync-write at all before the next send | 0 | 0 |
 
-### Stalls (not covered by the budgets above)
+![Period of the serial turn, 24 Nov 2026](../03_verification/timing_budget/figures/turn_period_2026-11-24.png)
 
-Calls were measured blocking for 0.5, 1.0 and 1.5 s (probably a 0.5 s reply timeout hit once, twice or three times). What was measured, in fresh mode 1:
+![Period of the serial turn, 3 Dec 2026](../03_verification/timing_budget/figures/turn_period_2026-12-03.png)
 
-- 30 Hz writes: no stalls in 5 runs of 120 s (18,005 writes).
-- 50 Hz writes: 4 to 27 stalls per 120 s run, in bursts that recur every 5 to 7 writes. Usable, but not the default.
-- About 40 Hz writes: 2.8 to 8.5% of writes stalled in 5 of 5 runs.
-- A read right after a write: stalled in 54% of tight write-then-read pairs, and in 35 to 69% of the reads when paced into a 30 Hz stream (every rate from 2 to 30 Hz, one run each). Each stalled read is a single 0.5 s unit and costs about 16 write ticks.
-- The first read after the command stream stops: stalls about 0.5 s in 9 of 10 trials at 30 Hz, so the driver cannot see the arm for about 0.5 s after the last write.
+On 24 November one interval in three had the gripper's own request between two sends, which made it 72 ms long. #188 removed that request. When a send gets no sync-write within `echo_timeout`, the driver waits `REPEAT_RETRY` (1 s) before the next send: over the eleven taps of 24 November, 30 November and 3 December this happened in 4 of 129891 sends.
+
+### Safety reactions
+
+| Reaction | Configured limit | Measured | n | Report |
+|---|---|---|---|---|
+| Link watchdog: last bytes from the arm to the timeout flag | 200 | 193.7 to 201.0, mean 198.5 | 6 | `timing_budget`, from `link_timeout` |
+| Stop: stop frame to the end of its ack (#103) | none | 36.4 to 37.3 | 8 | `timing_budget` |
+| Overheat cut (#182): stop frame to the end of its ack | 65 degC for 1 s | 37.3 | 1 | `timing_budget`, tap of 24 Nov |
+| Overheat cut: stop frame to the power off frame | after the stop's ack | 38.6 | 1 | the same |
+| Overheat cut: stop frame to torque off on the servo bus | none | 99.5 | 1 | the same |
+| Tracking fault: the `read()` that saw the lag to the stop frame | 8 deg for 300 | 299.7 to 304.4 in nine trials, 331.8 to 338.2 in four | 13 | `timing_budget` |
+| Tracking fault: the send that put the target over the limit to the stop frame | none | 334.2 to 339.3 in nine trials, 368.1 to 372.6 in four | 13 | the same |
+| Supervisor heartbeat (25 Hz, #45): last mission heartbeat to the halt. DDS | 300 | 300.6 to 325.7 | 15 | `timing_budget`, from `safety_supervisor` |
+| Supervisor heartbeat: halt to J1 at rest. DDS | none | 213.8 to 335.2, and 415.4 and 488.8 once each | 15 | the same |
+| Supervisor heartbeat: stop frame to servo 1 standing still | none | 31.7 to 122.8, and 240.8 once | 10 | `timing_budget` |
+| Dead-man check (#136): last supervisor heartbeat to fault 4. DDS | `supervisor_timeout_ms`, 500 | 501.5 to 530.6 | 15 | `timing_budget` |
+| Dead-man check: stop frame to servo 1 standing still | none | 31.3 to 35.7 | 10 | the same |
+
+- **Link watchdog:** the plugin reads the flag once per `read()`, so fault 1 comes up to one period (33 ms) later. That step was not timed.
+- **Overheat cut:** not run again on 3 December, because it powers the servos off and the arm falls. The row is the cut of 24 November.
+- **Tracking fault:** measured with `tracking_error_deg:=1`, so that the lag of a normal move trips it and nobody has to hold the arm. The check runs once per `read()`: the stop came nine periods (300 ms) after the `read()` that saw the lag in nine of the thirteen trials, and ten periods (333 ms) after it in four.
+- **Supervisor heartbeat:** in two of the fifteen trials J1 stood still, then went 0.35 and 0.53 deg further before it came to rest. The tap of one of them shows no command on the wire after the stop frame: the motion is the servo's own.
+- With 1 to 15 samples these rows give a range, not a p99.
+
+### End to end
+
+From a trajectory point to the `/joint_states` message that shows the arm moving, measured in one piece with 20 steps of 5 deg on J1 (DDS):
+
+| Path | ms |
+|---|---|
+| The cycle whose `write()` took the point to the first `/joint_states` that shows motion | 166.8 mean, 167.6 max: five cycles in all 20 steps |
+| A point that arrives just before a cycle, to a subscriber on the Jetson: 166.8 + 4.0 | 171 |
+| A point that arrives just after a cycle: 166.8 + 33.3 + 4.0 | 204 |
+| The same with a pause of #124 (333 ms) at that moment | 537 |
+
+The last row is a sum: no step of 3 December fell in a pause. The serial turn and the control loop take one of the five cycles. The other four are the arm: the first servo status with a new position came 177 to 210 ms after the first new target went out.
+
+The measurements of sprints 1 and 2 (pymycobot calls, stalls, the port budget) describe the driver before #150, #170 and #182. They are in [`docs/03_verification/serial_measurement`](../03_verification/serial_measurement/docs/serial_link.md).
 
 ## Review
 
