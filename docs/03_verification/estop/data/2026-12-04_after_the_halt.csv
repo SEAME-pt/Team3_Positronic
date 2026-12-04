@@ -1,0 +1,124 @@
+date,trial,source,speed_deg_s,fix,measured_deg_s,travel_deg,back_deg,last_goal,last_sent,short_steps
+2026-12-03,mission_1,"driver, mission node killed, Fast DDS",5,none,4.8,0.48,0.00,1933,1934,10
+2026-12-03,mission_2,"driver, mission node killed, Fast DDS",5,none,5.2,0.55,0.00,1932,1933,10
+2026-12-03,mission_3,"driver, mission node killed, Fast DDS",5,none,5.6,0.37,0.00,1932,1933,11
+2026-12-03,mission_4,"driver, mission node killed, Fast DDS",5,none,5.0,0.40,0.00,1932,1933,11
+2026-12-03,mission_5,"driver, mission node killed, Fast DDS",5,none,5.2,0.37,0.00,1932,1933,11
+2026-12-03,mission_6,"driver, mission node killed, Fast DDS",5,none,5.8,-0.01,0.00,1932,1933,15
+2026-12-03,mission_7,"driver, mission node killed, Fast DDS",5,none,5.6,0.36,0.00,1932,1933,11
+2026-12-03,mission_8,"driver, mission node killed, Fast DDS",5,none,5.6,0.37,0.00,1932,1933,11
+2026-12-03,mission_9,"driver, mission node killed, Fast DDS",5,none,4.9,0.54,0.00,1932,1933,10
+2026-12-03,mission_10,"driver, mission node killed, Fast DDS",5,none,5.5,0.03,0.00,1932,1933,15
+2026-12-03,mission_1,"driver, mission node killed, CycloneDDS",5,none,5.6,0.17,0.00,1934,1935,13
+2026-12-03,mission_2,"driver, mission node killed, CycloneDDS",5,none,5.9,0.13,0.00,1934,1935,13
+2026-12-03,mission_3,"driver, mission node killed, CycloneDDS",5,none,5.2,0.07,0.00,1933,1934,14
+2026-12-03,mission_4,"driver, mission node killed, CycloneDDS",5,none,5.2,0.09,0.00,1933,1934,14
+2026-12-03,mission_5,"driver, mission node killed, CycloneDDS",5,none,5.2,0.09,0.00,1933,1934,14
+2026-12-03,mission_6,"driver, mission node killed, CycloneDDS",5,none,5.6,0.06,0.00,1933,1934,14
+2026-12-03,mission_7,"driver, mission node killed, CycloneDDS",5,none,4.9,0.40,0.00,1931,1932,11
+2026-12-03,mission_8,"driver, mission node killed, CycloneDDS",5,none,4.9,0.50,0.00,1933,1934,10
+2026-12-03,mission_9,"driver, mission node killed, CycloneDDS",5,none,5.2,0.14,0.00,1933,1934,14
+2026-12-03,mission_10,"driver, mission node killed, CycloneDDS",5,none,4.3,0.67,0.00,1933,1934,10
+2026-12-04,mission_1,"driver, mission node killed, CycloneDDS",15,none,14.7,1.75,0.00,1723,1723,9
+2026-12-04,mission_2,"driver, mission node killed, CycloneDDS",15,none,14.7,1.55,0.00,1723,1723,10
+2026-12-04,mission_3,"driver, mission node killed, CycloneDDS",15,none,15.1,1.47,0.00,1726,1726,10
+2026-12-04,mission_4,"driver, mission node killed, CycloneDDS",15,none,14.8,1.65,0.00,1734,1735,10
+2026-12-04,mission_5,"driver, mission node killed, CycloneDDS",15,none,15.0,1.68,0.00,1729,1730,9
+2026-12-04,mission_6,"driver, mission node killed, CycloneDDS",15,none,15.1,1.38,0.00,1734,1735,10
+2026-12-04,mission_7,"driver, mission node killed, CycloneDDS",15,none,15.1,1.51,0.00,1729,1730,9
+2026-12-04,mission_8,"driver, mission node killed, CycloneDDS",15,none,15.1,1.70,0.00,1729,1730,9
+2026-12-04,mission_9,"driver, mission node killed, CycloneDDS",15,none,15.0,1.64,0.00,1728,1729,10
+2026-12-04,mission_10,"driver, mission node killed, CycloneDDS",15,none,15.1,1.42,0.00,1734,1735,10
+2026-12-04,stream15_h1,pymycobot,15,none,16.4,1.48,0.00,1780,1780,12
+2026-12-04,stream15_h2,pymycobot,15,none,15.4,1.21,0.00,1786,1781,12
+2026-12-04,stream15_h3,pymycobot,15,none,16.4,1.62,0.00,1781,1781,11
+2026-12-04,stream15_h4,pymycobot,15,none,14.3,1.84,0.00,1781,1781,11
+2026-12-04,stream15_h5,pymycobot,15,none,13.8,1.71,0.00,1782,1782,10
+2026-12-04,stream15_h6,pymycobot,15,none,14.4,2.05,0.00,1780,1780,12
+2026-12-04,stream15_h7,pymycobot,15,none,17.0,1.40,0.00,1780,1780,12
+2026-12-04,stream15_h8,pymycobot,15,none,14.1,2.01,0.00,1779,1779,9
+2026-12-04,stream15_hold_h1,pymycobot,15,send_angles after the stop,15.2,1.21,0.00,1781,1781,11
+2026-12-04,stream15_hold_h2,pymycobot,15,send_angles after the stop,16.6,0.73,1.23,1781,1781,25
+2026-12-04,stream15_hold_h3,pymycobot,15,send_angles after the stop,14.9,0.68,1.05,1781,1781,27
+2026-12-04,stream15_hold_h5,pymycobot,15,send_angles after the stop,13.7,0.73,0.35,1792,1781,16
+2026-12-04,stream15_hold_h6,pymycobot,15,send_angles after the stop,17.1,0.20,0.00,1791,1780,13
+2026-12-04,stream15_hold_h7,pymycobot,15,send_angles after the stop,15.5,0.70,1.05,1780,1780,28
+2026-12-04,stream15_hold_h8,pymycobot,15,send_angles after the stop,13.3,0.14,1.58,1780,1780,30
+2026-12-04,stream_h1,pymycobot,5,none,6.7,0.44,0.00,1950,1951,9
+2026-12-04,stream_h2,pymycobot,5,none,5.0,0.47,0.00,1951,1952,10
+2026-12-04,stream_h3,pymycobot,5,none,5.5,0.49,0.00,1951,1952,9
+2026-12-04,stream_h4,pymycobot,5,none,3.8,1.01,0.00,1950,1951,9
+2026-12-04,stream_h5,pymycobot,5,none,5.4,0.03,0.00,1951,1952,14
+2026-12-04,stream_h6,pymycobot,5,none,5.7,0.46,0.00,1954,1951,11
+2026-12-04,stream_h7,pymycobot,5,none,5.1,0.47,0.00,1950,1951,10
+2026-12-04,stream_h8,pymycobot,5,none,4.1,0.91,0.00,1950,1951,10
+2026-12-04,stream_h9,pymycobot,5,none,4.4,0.83,0.00,1950,1951,10
+2026-12-04,stream_hold_h1,pymycobot,5,send_angles after the stop,4.4,0.64,0.00,1950,1951,11
+2026-12-04,stream_hold_h2,pymycobot,5,send_angles after the stop,5.0,0.30,0.00,1952,1951,11
+2026-12-04,stream_hold_h3,pymycobot,5,send_angles after the stop,4.7,0.31,0.00,1953,1952,12
+2026-12-04,stream_hold_h4,pymycobot,5,send_angles after the stop,5.0,0.74,0.00,1951,1952,10
+2026-12-04,stream_hold_h5,pymycobot,5,send_angles after the stop,3.8,0.76,0.00,1951,1952,10
+2026-12-04,stream_hold_h6,pymycobot,5,send_angles after the stop,3.6,0.84,0.00,1951,1952,10
+2026-12-04,stream_hold_h7,pymycobot,5,send_angles after the stop,5.1,0.12,0.00,1954,1951,11
+2026-12-04,stream_hold_h8,pymycobot,5,send_angles after the stop,2.1,0.83,0.18,1950,1951,15
+2026-12-04,stream15_f1,pymycobot,15,none,15.7,0.35,0.00,1791,1780,13
+2026-12-04,stream15_f2,pymycobot,15,none,13.7,1.54,0.00,1780,1780,12
+2026-12-04,stream15_f3,pymycobot,15,none,16.3,1.37,0.00,1780,1780,12
+2026-12-04,stream15_f4,pymycobot,15,none,14.2,2.09,0.00,1780,1780,12
+2026-12-04,stream15_f5,pymycobot,15,none,13.2,0.90,0.00,1791,1780,13
+2026-12-04,stream15_f6,pymycobot,15,none,13.2,1.95,0.00,1780,1780,12
+2026-12-04,stream15_f7,pymycobot,15,none,12.5,1.86,0.00,1780,1780,12
+2026-12-04,stream15_f8,pymycobot,15,none,13.3,1.87,0.00,1780,1780,11
+2026-12-04,stream15_f9,pymycobot,15,none,12.0,2.02,0.00,1780,1780,12
+2026-12-04,stream15_f10,pymycobot,15,none,11.8,1.74,0.00,1785,1780,12
+2026-12-04,stream15_g1,pymycobot,15,none,16.3,1.31,0.00,1836,1831,10
+2026-12-04,stream15_g2,pymycobot,15,none,15.2,2.14,0.00,1831,1831,9
+2026-12-04,stream15_g3,pymycobot,15,none,17.5,1.35,0.00,1831,1831,10
+2026-12-04,stream15_g4,pymycobot,15,none,16.7,1.61,0.00,1831,1831,9
+2026-12-04,stream15_g5,pymycobot,15,none,14.1,1.23,0.00,1836,1831,10
+2026-12-04,stream15_g6,pymycobot,15,none,15.0,2.00,0.00,1831,1831,13
+2026-12-04,stream15_g7,pymycobot,15,none,16.3,1.58,0.00,1831,1831,10
+2026-12-04,stream15_g8,pymycobot,15,none,14.7,0.92,0.00,1836,1831,10
+2026-12-04,stream15_g9,pymycobot,15,none,15.3,1.34,0.00,1831,1831,9
+2026-12-04,stream15_g10,pymycobot,15,none,15.3,0.20,0.00,1848,1831,9
+2026-12-04,stream15_pre_f1,pymycobot,15,send_angles before the stop,15.3,1.07,0.00,1780,1780,15
+2026-12-04,stream15_pre_f2,pymycobot,15,send_angles before the stop,16.8,0.21,0.00,1791,1780,12
+2026-12-04,stream15_pre_f3,pymycobot,15,send_angles before the stop,13.3,0.86,0.00,1791,1780,14
+2026-12-04,stream15_pre_f4,pymycobot,15,send_angles before the stop,13.4,2.17,0.00,1780,1780,12
+2026-12-04,stream15_pre_f5,pymycobot,15,send_angles before the stop,12.7,0.79,0.00,1791,1780,14
+2026-12-04,stream15_pre_f6,pymycobot,15,send_angles before the stop,14.9,1.94,0.00,1780,1780,12
+2026-12-04,stream15_pre_f7,pymycobot,15,send_angles before the stop,16.0,0.68,0.00,1785,1780,13
+2026-12-04,stream15_pre_f8,pymycobot,15,send_angles before the stop,14.0,0.42,0.00,1791,1780,13
+2026-12-04,stream15_pre_f9,pymycobot,15,send_angles before the stop,18.6,1.67,0.00,1780,1780,14
+2026-12-04,stream15_pre_f10,pymycobot,15,send_angles before the stop,14.2,1.98,0.00,1780,1780,12
+2026-12-04,stream15_reg0_g1,pymycobot,15,"registers, acc 0",16.9,0.83,0.00,1831,1831,15
+2026-12-04,stream15_reg0_g2,pymycobot,15,"registers, acc 0",15.1,0.21,0.00,1842,1831,12
+2026-12-04,stream15_reg0_g3,pymycobot,15,"registers, acc 0",15.8,1.78,0.00,1831,1831,13
+2026-12-04,stream15_reg0_g4,pymycobot,15,"registers, acc 0",12.8,1.89,0.00,1831,1831,21
+2026-12-04,stream15_reg0_g5,pymycobot,15,"registers, acc 0",16.0,0.40,0.00,1842,1831,12
+2026-12-04,stream15_reg0_g6,pymycobot,15,"registers, acc 0",14.7,1.38,0.00,1836,1831,10
+2026-12-04,stream15_reg0_g7,pymycobot,15,"registers, acc 0",8.3,3.49,0.00,1831,1831,9
+2026-12-04,stream15_reg0_g8,pymycobot,15,"registers, acc 0",13.7,2.28,0.00,1831,1831,9
+2026-12-04,stream15_reg0_g9,pymycobot,15,"registers, acc 0",14.3,1.67,0.00,1831,1831,10
+2026-12-04,stream15_reg0_g10,pymycobot,15,"registers, acc 0",13.4,2.11,0.00,1831,1831,9
+2026-12-04,stream15_reg150_g1,pymycobot,15,"registers, acc 150",16.2,0.45,0.00,1842,1831,12
+2026-12-04,stream15_reg150_g2,pymycobot,15,"registers, acc 150",10.3,3.41,0.00,1831,1831,9
+2026-12-04,stream15_reg150_g3,pymycobot,15,"registers, acc 150",13.0,0.89,0.00,1842,1831,14
+2026-12-04,stream15_reg150_g4,pymycobot,15,"registers, acc 150",15.2,2.19,0.00,1831,1831,9
+2026-12-04,stream15_reg150_g5,pymycobot,15,"registers, acc 150",16.7,1.10,0.00,1831,1831,15
+2026-12-04,stream15_reg150_g6,pymycobot,15,"registers, acc 150",15.5,0.96,0.00,1831,1831,15
+2026-12-04,stream15_reg150_g7,pymycobot,15,"registers, acc 150",19.4,0.93,0.00,1831,1831,15
+2026-12-04,stream15_reg150_g8,pymycobot,15,"registers, acc 150",15.9,0.94,0.00,1831,1831,15
+2026-12-04,stream15_reg150_g9,pymycobot,15,"registers, acc 150",15.2,0.96,0.00,1831,1831,15
+2026-12-04,stream15_reg150_g10,pymycobot,15,"registers, acc 150",16.2,0.93,0.00,1831,1831,15
+2026-12-04,stream_pre_s1,pymycobot,5,send_angles before the stop,5.4,0.38,0.00,1953,1954,12
+2026-12-04,stream_pre_s2,pymycobot,5,send_angles before the stop,4.7,0.63,0.00,1950,1951,10
+2026-12-04,stream_pre_s3,pymycobot,5,send_angles before the stop,3.8,0.57,0.00,1950,1951,12
+2026-12-04,stream_pre_s4,pymycobot,5,send_angles before the stop,3.9,0.34,0.00,1950,1951,15
+2026-12-04,stream_pre_s5,pymycobot,5,send_angles before the stop,4.7,0.38,0.00,1950,1951,13
+2026-12-04,stream_reg0_s1,pymycobot,5,"registers, acc 0",3.0,0.49,0.00,1949,1950,16
+2026-12-04,stream_reg0_s2,pymycobot,5,"registers, acc 0",4.1,1.01,0.00,1950,1951,9
+2026-12-04,stream_reg0_s3,pymycobot,5,"registers, acc 0",3.5,-0.04,0.00,1958,1951,13
+2026-12-04,stream_reg150_s1,pymycobot,5,"registers, acc 150",3.7,0.39,0.00,1954,1951,12
+2026-12-04,stream_reg150_s2,pymycobot,5,"registers, acc 150",5.6,0.27,0.00,1950,1951,11
+2026-12-04,stream_reg150_s3,pymycobot,5,"registers, acc 150",5.6,0.37,0.00,1950,1951,11
