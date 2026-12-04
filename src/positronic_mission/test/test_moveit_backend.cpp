@@ -288,7 +288,7 @@ TEST_F(MoveitBackendTest, WorldObjectIdsIsEmptyForAnEmptyScene)
 
 // The service is there but never replies: std::nullopt after the timeout, not a hang. The
 // reply can never come, so the result doesn't depend on timing; only the upper bound does
-// (two SCENE_QUERY_TIMEOUT waits at most, 1 s more for a slow CI runner).
+// (SCENE_QUERY_TIMEOUT for the service and the reply together, 1 s more for a slow CI runner).
 TEST_F(MoveitBackendTest, WorldObjectIdsIsNulloptWhenNoReplyComes)
 {
   FakeSceneService fake({"bench"}, false);
