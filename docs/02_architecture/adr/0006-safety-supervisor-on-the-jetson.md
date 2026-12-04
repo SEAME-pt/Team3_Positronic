@@ -46,6 +46,12 @@ data is fed. The stop must not depend on what was just broken.
 - **If the supervisor's process dies, nothing stops the arm.** The serial line is still
   alive, so the driver's link timeout does not fire, and the hardware button (#27) was not
   built. Until then: the power switch.
+- **If the driver's process dies, nothing in software stops the arm.** No stop frame is sent,
+  and the supervisor's halt requests go to a controller manager that is gone. With
+  `arm_controller` at 5 deg/s J1 went on about 0.5 deg and stopped 0.8 to 0.9 deg short of the
+  last target the driver sent, never past it (#236, `docs/03_verification/estop/`). A far
+  target, from `forward_position_controller`, would be run to its end (not measured). Until
+  #27: the power switch.
 - A lost heartbeat cannot be told from a slow network: the timeout decides. It is 300 ms,
   chosen from measurements on the lab Wi-Fi (`docs/03_verification/heartbeat_link`): longest
   gap 157 ms in the campaign, and one of at least 204 ms with the real mission node. It assumes
