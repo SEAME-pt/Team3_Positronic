@@ -63,7 +63,7 @@ ExecStart=/usr/bin/docker run --rm --init --name positronic-driver \
   --ulimit rtprio=99 \
   -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
   -e CYCLONEDDS_URI=file:///etc/positronic/cyclonedds.xml \
-  -v /etc/positronic/cyclonedds.xml:/etc/positronic/cyclonedds.xml:ro \
+  --mount type=bind,src=/etc/positronic/cyclonedds.xml,dst=/etc/positronic/cyclonedds.xml,readonly \
   --device /dev/ttyTHS1 \
   positronic-runtime:nano \
   bash -c 'source /opt/ros/jazzy/setup.bash && exec sleep infinity'
