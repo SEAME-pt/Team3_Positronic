@@ -25,8 +25,10 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/node_options.hpp"
@@ -129,6 +131,10 @@ private:
 
   // Backend interface (mock or moveit)
   std::shared_ptr<MotionBackend> backend_{nullptr};
+
+  // Ids that must be in move_group's planning scene before a goal is accepted (#205).
+  // Read from the parameter of the same name in on_configure.
+  std::vector<std::string> required_scene_objects_;
 };
 }  // namespace positronic_mission
 

@@ -30,10 +30,12 @@
 #include <rclcpp/node.hpp>
 #include <rclcpp/node_options.hpp>
 #include "moveit_msgs/msg/move_it_error_codes.hpp"
+#include "moveit_msgs/msg/planning_scene_components.hpp"
 #include "moveit_msgs/msg/robot_trajectory.hpp"
 
 #include "positronic_mission/motion_backend.hpp"
 #include "positronic_mission/pose_validation.hpp"
+#include "positronic_mission/scene_check.hpp"
 
 namespace positronic_mission
 {
@@ -182,6 +184,11 @@ bool MoveitBackend::ready()
   }
 
   try {
+    // Created here so discovery has time to finish before the first goal asks for the scene.
+    if (!scene_client_) {
+      scene_client_ =
+        node_->create_client<moveit_msgs::srv::GetPlanningScene>("get_planning_scene");
+    }
     // Make sure the move_group responds before returning true.
     if (!check_client_) {
       check_client_ =
@@ -206,6 +213,41 @@ bool MoveitBackend::ready()
     RCLCPP_WARN(
       node_->get_logger(), "Moveit not ready for group '%s': %s", group_name_.c_str(), e.what());
     return false;
+  }
+}
+
+std::optional<std::vector<std::string>> MoveitBackend::world_object_ids()
+{
+  using moveit_msgs::msg::PlanningSceneComponents;
+  using moveit_msgs::srv::GetPlanningScene;
+  try {
+    if (!scene_client_) {
+      scene_client_ = node_->create_client<GetPlanningScene>("get_planning_scene");
+    }
+    const auto deadline = std::chrono::steady_clock::now() + SCENE_QUERY_TIMEOUT;
+    if (!scene_client_->wait_for_service(SCENE_QUERY_TIMEOUT)) {
+      RCLCPP_WARN(node_->get_logger(), "move_group not answering on get_planning_scene");
+      return std::nullopt;
+    }
+    auto request = std::make_shared<GetPlanningScene::Request>();
+    request->components.components = PlanningSceneComponents::WORLD_OBJECT_NAMES;
+    // node_ spins on spin_thread_, so the reply arrives while this thread waits.
+    auto future = scene_client_->async_send_request(request);
+    if (future.wait_until(deadline) != std::future_status::ready) {
+      scene_client_->remove_pending_request(future);
+      RCLCPP_WARN(node_->get_logger(), "get_planning_scene: no reply in time");
+      return std::nullopt;
+    }
+    const auto response = future.get();
+    std::vector<std::string> ids;
+    ids.reserve(response->scene.world.collision_objects.size());
+    for (const auto & object : response->scene.world.collision_objects) {
+      ids.push_back(object.id);
+    }
+    return ids;
+  } catch (const std::exception & e) {
+    RCLCPP_WARN(node_->get_logger(), "get_planning_scene failed: %s", e.what());
+    return std::nullopt;
   }
 }
 }  // namespace positronic_mission
