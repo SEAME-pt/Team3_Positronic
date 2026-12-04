@@ -84,7 +84,7 @@ Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 17:57:29.510
 Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 17:58:45.566  lines that came during the question, if any:
 17:58:46.110  move sent
 17:58:47.611  FAULT: ip link set wlp2s0 down
-(113 lines of CycloneDDS, 17:58:48.545 to 17:58:51.947, while the link was down: "tev: ddsi_udp_conn_write to udp/10.20.118.0:<port> failed with retcode -1", the ports 22660 to 22676 and 239.255.0.1:22650. Left out.)
+(113 lines of CycloneDDS, 17:58:48.545 to 17:58:51.947, while the link was down: "tev: ddsi_udp_conn_write to udp/10.20.118.0:<port> failed with retcode -1", 14 to each of the ports 22660, 22662, 22664, 22666, 22668, 22670, 22672 and 22676, and one to 239.255.0.1:22650. Left out.)
 17:58:52.752  wlp2s0 up again
 17:58:57.962  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
 17:58:57.962  cut -> supervisor STOPPED: 456 ms
