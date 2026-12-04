@@ -18,6 +18,13 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
+
+# AI-generated (Claude, Anthropic).
+# Reviewed, and some parts updated by hand.
+# Prompt:
+#   #127: a tool for a laptop, no ROS, that reads a tap of proxy_tap.py and gives the period of
+#   the serial turn (send to send), send to ack and send to sync-write, the sends with no
+#   sync-write or one past the 60 ms echo timeout, and draws the period.
 """Period and jitter of the serial turn from a tap of the serial link, with the plot (#127)."""
 
 # On a laptop, no ROS:

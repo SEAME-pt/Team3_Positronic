@@ -18,6 +18,12 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
+
+# AI-generated (Claude, Anthropic).
+# Reviewed, and some parts updated by hand.
+# Prompt:
+#   #127: from a tap of proxy_tap.py, how often the driver gets the servo temperatures: from
+#   the poll while sends go out, and from get_servo_temps at rest.
 """How often the driver gets the servo temperatures, from a tap of the serial link (#127)."""
 
 # On a laptop, no ROS:
