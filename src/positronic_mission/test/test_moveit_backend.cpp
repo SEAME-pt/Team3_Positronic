@@ -296,7 +296,7 @@ TEST_F(MoveitBackendTest, WorldObjectIdsIsNulloptWhenNoReplyComes)
   EXPECT_FALSE(backend_->world_object_ids().has_value());
   EXPECT_LT(
     std::chrono::steady_clock::now() - start,
-    2 * positronic_mission::SCENE_QUERY_TIMEOUT + std::chrono::seconds(1));
+    positronic_mission::SCENE_QUERY_TIMEOUT + std::chrono::seconds(1));
 }
 
 // Own suite: ready() needs the robot description parameters to get past its first check, and
