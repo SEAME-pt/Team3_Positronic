@@ -52,6 +52,10 @@
 # Follow-up prompt (supervisor stop after the park):
 #   Test _stop() on a stand-in for the node: it calls the supervisor's stop when the service
 #   is there, only warns when it is not, and does nothing with stop_after_park off.
+#
+# Follow-up prompt (#208, idle park):
+#   _park() now sends through _send_park(), shared with the idle park: give the stand-ins
+#   _send_park and _park_idle_s.
 
 import importlib.util
 import os
@@ -265,7 +269,8 @@ def _parking(joints, now_s, deadline_s):
     logger = _Logger()
     node = SimpleNamespace(
         _joints=joints, _targets=[0.0, 0.0, -2.0, 0.0, 0.0, 0.0], _tolerance_rad=0.07,
-        _deadline_s=deadline_s, _now_s=lambda: now_s, get_logger=lambda: logger, stops=[])
+        _deadline_s=deadline_s, _now_s=lambda: now_s, get_logger=lambda: logger, stops=[],
+        _park_idle_s=None)
     node._stop = lambda: node.stops.append(True)
     return node
 
@@ -298,10 +303,13 @@ class _Publisher:
 
 def _parker(joints):
     logger = _Logger()
-    return SimpleNamespace(
+    node = SimpleNamespace(
         _joints=joints, _speed_rad_s=0.078, _margin_s=5.0, _targets=None, _deadline_s=None,
         _now_s=lambda: 100.0, _publisher=_Publisher(), get_logger=lambda: logger,
-        _watch=MOD.HotWatch(63, 1.0, 60), _supervisor_mode=None, _blocked_logged=False)
+        _watch=MOD.HotWatch(63, 1.0, 60), _supervisor_mode=None, _blocked_logged=False,
+        _park_idle_s=None)
+    node._send_park = lambda: MOD.ThermalPark._send_park(node)
+    return node
 
 
 def test_park_without_joint_states_sends_nothing():
