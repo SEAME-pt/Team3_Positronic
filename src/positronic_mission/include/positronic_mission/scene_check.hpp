@@ -34,9 +34,11 @@
 
 namespace positronic_mission
 {
-// How long a goal waits for move_group to list its world objects. move_group answers in a few
-// milliseconds; the wait blocks only an idle arm's goal (see MissionNode::handle_goal).
-inline constexpr std::chrono::milliseconds SCENE_QUERY_TIMEOUT{1000};
+// How long a goal waits for move_group to list its world objects, service and reply together.
+// move_group answers in a few milliseconds. The wait blocks the thread that publishes the
+// mission heartbeat, so it stays well under the supervisor's heartbeat_timeout_ms (300): with
+// 1 s, a goal sent while move_group is down made the supervisor halt on HEARTBEAT_LOST.
+inline constexpr std::chrono::milliseconds SCENE_QUERY_TIMEOUT{100};
 
 // The ids of positronic_moveit_config/config/planning_scene.yaml: the default of the mission
 // node's required_scene_objects parameter. mission.launch.py passes the ids from the yaml.
