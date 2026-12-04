@@ -30,6 +30,31 @@ Gazebo launch in `positronic_bringup` runs it with `controllers_file:=` set to t
 | `positronic_gazebo.urdf.xacro` | The xacro entry point for Gazebo and ros2_control. |
 | `mycobot_280_jn_sim/` | URDFs, meshes and the generator script. |
 
+## Tool centre point (`tcp`)
+
+Pose goals (MoveIt and the mission's `GoToPose`, both modes) place the `tcp` frame, the point between the fingertip pads, not `joint6_flange`. Only the four gripper URDFs have it.
+
+| | |
+|---|---|
+| Parent | `gripper_base` |
+| Offset (`xyz`) | `0 0.070 -0.008` m (all four) |
+| Rotation (`rpy`) | `-1.5708 0 0` (`_gripper`, `_gripper_no_base`); `1.5708 0 3.1416` (`_gripper_camera`, `_gripper_camera_no_base`, gripper mounted turned 180 deg) |
+| Relative to `joint6_flange` | `0 0.008 0.104` m without camera; `0 -0.008 0.1205` m with camera (real, Gazebo, mirror). Same axes in all four. |
+
+
+### Orientation
+Goal orientations refer to `tcp`'s axes:
+- **z**: approach direction, out of the gripper between the pads
+- **x**: `gripper_base`'s x without camera, its −x with camera (gripper mounted turned 180 deg)
+- **y**: completes the right-handed frame (`gripper_base`'s −z without camera, its z with camera)
+
+The axes are parallel to `joint6_flange`'s. Example: the gripper pointing straight down at the bench is `tcp` z along `g_base` −z, for instance the quaternion `x=1 y=0 z=0 w=0`.
+
+### How the offset was found
+- Estimated in RViz on the gripper mesh. A temporary frame was published from `gripper_base` with `static_transform_publisher` and moved until it sat centred between the pads, seen from two angles.
+- Finger opening: closed, `gripper_controller` = −0.74 rad (the SRDF `closed` state). The pads move along an arc, so `tcp` is exact only at this opening. Fully open (`open`, 0.15 rad), the pad centre is at about y = 0.062, 8 mm closer to `gripper_base`.
+- **Status: estimate from the mesh. Calliper measurement on the gripper pending.** When it's measured, update the value here, in the four URDFs and in `test_robot_description.py`.
+
 ## See also
 
 - [docs/00_specs/software/05_robot_description.md](../../../docs/00_specs/software/05_robot_description.md)
