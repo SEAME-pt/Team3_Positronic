@@ -30,6 +30,8 @@
 # Follow-up prompt (PR #215 review):
 #   Compare the whole joint_limits.yaml with the node's robot_description_planning, read the
 #   installed yaml (the one the launch reads), and say why the private attribute is safe.
+# Follow-up prompt (#205):
+#   The node gets required_scene_objects: the ids of the installed planning_scene.yaml, in order.
 
 """
 Check the parameters mission.launch.py gives the mission node.
@@ -107,3 +109,14 @@ def test_mission_node_gets_all_of_joint_limits_yaml(mission_parameters, joint_li
 def test_mission_node_velocity_scaling_is_0_3(mission_parameters):
     """Check the value the arm was run with on 27 Nov (#214), so a change to it is seen here."""
     assert mission_parameters[f'{PLANNING}.default_velocity_scaling_factor'] == 0.3
+
+
+def test_mission_node_requires_the_objects_of_planning_scene_yaml(mission_parameters):
+    """Check the node refuses goals unless move_group has every object of the yaml (#205)."""
+    path = os.path.join(
+        get_package_share_directory('positronic_moveit_config'), 'config', 'planning_scene.yaml')
+    with open(path, encoding='utf-8') as file:
+        ids = [obj['id'] for obj in yaml.safe_load(file)['objects']]
+    assert ids == ['bench', 'wall_front', 'wall_back', 'wall_left', 'wall_right', 'roof']
+    # launch_ros evaluates a list parameter to a tuple
+    assert list(mission_parameters['required_scene_objects']) == ids
