@@ -150,6 +150,58 @@ same CLI goals on `rmw_cyclonedds_cpp`: **0 pauses, max stamp period 40.9 ms in 
 | `tools/pauses_124.py` | finds the pauses in the run folders, prints what happened around each one, draws the figure (`--figure`) |
 | `tools/bench/run124.sh` | the runs: variant A (goals through the CLI: R1, R2, X1, X2, D1, M1, M2), G (throwaway participants, no goal: C1), H (goals from one node: C2) |
 | `tools/bench/goals_node.py` | the persistent action client of run C2 |
+| `tools/bench/moveit_142.sh` | #142: MoveIt in Gazebo on the RMW of the environment, the cases of `positronic_mission/README.md` whose result does not depend on timing by hand, one summary line per case |
 
 `rt_record.py` is the recorder of #39. The 10 ms reference clock and the `/dynamic_joint_states`
 recorder of run D1 were one-off checks and are not kept here.
+
+## CycloneDDS against Fast DDS (#142)
+
+Point 4 of the recommendation, measured. Each test was run on both RMWs on the same day with the
+same code (branch of #142), so only the RMW differs. CycloneDDS used `docker/cyclonedds.xml`
+(interface pinned: `wlan0` on the Jetson, `wlp0s20f3` on the laptop) and was installed in the
+test container only (`ros-jazzy-rmw-cyclonedds-cpp`). `ROS_DOMAIN_ID=88` for every run, to stay
+out of the team's domain 17.
+
+| Test (pass criterion) | Fast DDS | CycloneDDS |
+|---|---|---|
+| Config file: laptop and Jetson see each other | | pass: Jetson picks `wlan0` without setting it; 14 msgs in 15 s Jetson to laptop, 18 in 20 s back |
+| #23 `/joint_states` 10 min at rest, arm powered, read-only (no period above 66.7 ms) | pass: 630.9 s, 30.00 Hz, max 43.0 ms, p99 34.9 ms | pass: 630.2 s, 30.00 Hz, max 41.4 ms, p99 35.8 ms |
+| #124 run A on the arm: a T2 goal per CLI process for 10 min (pauses above 100 ms) | **6 pauses** (333 to 339 ms) in 25 goals, all SUCCEEDED, max stamp period 338.9 ms | **0 pauses** in 26 goals, all SUCCEEDED, max stamp period 39.9 ms |
+| MoveIt in Gazebo on a laptop: cases 1, 3, 5, 7, 8, 9, 10 of `positronic_mission/README.md` (`tools/bench/moveit_142.sh`) | pass, 1 run of 1 | pass in 1 run of 2 (see below) |
+| #24 mirror delay on a laptop over Wi-Fi, 5 min, arm moved by hand (below 100 ms) | fail: median 3.8 ms, p99 25.9 ms, max 195.9 ms, 31 messages above 100 ms in 3 bursts | fail: median 4.4 ms, p99 58.4 ms, max 212.4 ms, 50 messages above 100 ms in 2 bursts |
+| On the arm, 3 Dec: mission heartbeat lost, last heartbeat received to the halt, 10 trials each | 307.9 to 325.7 ms | 301.8 to 318.9 ms |
+| On the arm, 3 Dec: supervisor killed, last supervisor heartbeat to the driver's fault 4, 10 trials each | 501.5 to 527.3 ms | 501.4 to 528.9 ms |
+| On the arm, 3 Dec: stop frame to the end of its ack on the serial tap, 20 trials each | 36.5 to 40.0 ms | 36.5 to 39.2 ms |
+**Decision:** switch to CycloneDDS on every machine (team decision, #142). It removes the
+333 ms pauses of run A, which Fast DDS has every time a new action client joins, and is not worse
+on the other measurements: #23 passes on both, and #24 over Wi-Fi fails on both for the same
+reason, the network. `rmw-cyclonedds-cpp` is in every image (`core` stage of `docker/Dockerfile`);
+`RMW_IMPLEMENTATION` and `CYCLONEDDS_URI` are set in `compose.yaml`, in the Makefile's `NANO_RUN`
+and in `docker/jetson/positronic-driver.service`. Tests run on loopback
+(`POSITRONIC_DDS_INTERFACE=lo`). Rollback: `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`.
+
+#24 was run over Wi-Fi, not over the direct cable of the original measurement: no cable was at
+hand. Both RMWs fail the 100 ms criterion in the same way as the Wi-Fi run of #24 did in October
+(17 above 100 ms, worst 202 ms): a few bursts of 1 to 3 s where the network holds the messages
+and releases them together, and single-digit milliseconds the rest of the time. One run each
+cannot separate the RMW from the Wi-Fi of that minute; CycloneDDS was not better here, and its
+p99 was higher. The cable measurement is not repeated. Driver read-only
+(`start_inactive:=true`), servos released with `release_all_servos`, `joint_states_delay.py
+--duration 300` on the laptop, both clocks NTP-synchronised. RViz did not show on the laptop
+(no GPU in the container), which does not touch the delay measurement.
+
+Runs of 2026-11-30 on the Jetson and the laptop. #23 and run A: driver read-only
+(`start_inactive:=true`) for #23, active for run A, arm unfolded first to the start pose of
+`T0_to_start` in 60 s. The CycloneDDS run A also had no arrival-only gap (Fast DDS: 2, up to
+330 ms); its largest arrival gap was 97.6 ms, one late message with an on-time stamp.
+
+**The failed MoveIt run.** In the first CycloneDDS run, case 1 planned (0.03 s) and
+`arm_controller` accepted the trajectory, but never reported it finished: MoveIt stopped it after
+32.8 s (`TIMED_OUT`, code 2), and the mission node rejected the next goals until the reset. In
+that run only, Gazebo's `controller_manager` received the robot description a second time in the
+middle of the motion, and three requests to load a controller with an empty name, which nothing
+in the test sends. Likely cause, not proven: another ROS 2 system on the network on domain 88
+joined the simulation. The logs do not say from which host. The second run passed every case.
+Lesson for the tests: run simulations with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` or on a
+domain nobody else uses.

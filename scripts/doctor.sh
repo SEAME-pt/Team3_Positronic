@@ -23,6 +23,13 @@ check "clang-tidy"       bash -c 'clang-tidy --version | grep -i version'
 check "pymycobot"        python3 -c 'import importlib.metadata as m; print(m.version("pymycobot"))'
 check "repo writable"    bash -c 'f=/ws/.doctor_$$ && touch "$f" && rm "$f" && echo "uid $(id -u) can write /ws"'
 
+# CycloneDDS (#142) uses only the interface in POSITRONIC_DDS_INTERFACE (docker/cyclonedds.xml),
+# wlan0 when empty. A missing one makes every node fail at start-up, so say why here.
+if [ "${RMW_IMPLEMENTATION:-}" = "rmw_cyclonedds_cpp" ]; then
+  check "DDS interface" bash -c 'i="${POSITRONIC_DDS_INTERFACE:-wlan0}"
+    [ -e "/sys/class/net/$i" ] && echo "$i (CycloneDDS)" && exit 0
+    echo "no interface $i here: set POSITRONIC_DDS_INTERFACE in .env (ip -br addr)"; exit 1'
+fi
 check "DDS pub/sub" python3 - <<'EOF'
 import time
 import rclpy
