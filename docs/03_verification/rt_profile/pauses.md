@@ -170,7 +170,9 @@ out of the team's domain 17.
 | #124 run A on the arm: a T2 goal per CLI process for 10 min (pauses above 100 ms) | **6 pauses** (333 to 339 ms) in 25 goals, all SUCCEEDED, max stamp period 338.9 ms | **0 pauses** in 26 goals, all SUCCEEDED, max stamp period 39.9 ms |
 | MoveIt in Gazebo on a laptop: cases 1, 3, 5, 7, 8, 9, 10 of `positronic_mission/README.md` (`tools/bench/moveit_142.sh`) | pass, 1 run of 1 | pass in 1 run of 2 (see below) |
 | #24 mirror delay on a laptop over Wi-Fi, 5 min, arm moved by hand (below 100 ms) | fail: median 3.8 ms, p99 25.9 ms, max 195.9 ms, 31 messages above 100 ms in 3 bursts | fail: median 4.4 ms, p99 58.4 ms, max 212.4 ms, 50 messages above 100 ms in 2 bursts |
-
+| On the arm, 3 Dec: mission heartbeat lost, last heartbeat received to the halt, 10 trials each | 307.9 to 325.7 ms | 301.8 to 318.9 ms |
+| On the arm, 3 Dec: supervisor killed, last supervisor heartbeat to the driver's fault 4, 10 trials each | 501.5 to 527.3 ms | 501.4 to 528.9 ms |
+| On the arm, 3 Dec: stop frame to the end of its ack on the serial tap, 20 trials each | 36.5 to 40.0 ms | 36.5 to 39.2 ms |
 **Decision:** switch to CycloneDDS on every machine (team decision, #142). It removes the
 333 ms pauses of run A, which Fast DDS has every time a new action client joins, and is not worse
 on the other measurements: #23 passes on both, and #24 over Wi-Fi fails on both for the same
