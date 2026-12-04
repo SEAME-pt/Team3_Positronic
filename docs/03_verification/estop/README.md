@@ -3,8 +3,8 @@
 Evidence that the arm halts when something fails while it moves. Seven faults were injected on
 the real arm on 3 December 2026, each by a script of `scripts/fault`, 38 trials in all, and
 again on 4 December, one trial of each case and two of the link case, with the scripts as they
-are here but for the route check of `drop_link.py`. Each trial has a timestamped log in
-`data/`.
+are here but for the route check of `drop_link.py`. The stop, `move_group` and link cases then
+ran with CycloneDDS, the RMW of #231: five trials. Each trial has a timestamped log in `data/`.
 
 In every trial J1 moves 20 deg out from where it stands (about 1 deg) and back, at about
 5 deg/s, and the fault comes 1.5 s after the move is sent. In the two bad-data cases the script
@@ -155,6 +155,34 @@ trial).
   when nothing comes back from the Jetson, says which are missing and that what the arm did is
   not known from the laptop. That change was not run on the arm. The second trial passed.
 
+## With CycloneDDS, 4 December (#231)
+
+#231 made CycloneDDS the RMW of the containers, with `docker/cyclonedds.xml`. The stop,
+`move_group` and link cases ran again with it, as in the section before: the same build,
+`ROS_DOMAIN_ID` 61, `thermal_park:=false`, no serial tap, the Enter given by the runner. The
+Jetson ran the `positronic-runtime:nano` image of #231, the laptop a dev container, both with
+that `cyclonedds.xml`. The scripts were those here with the changes of #236 to `common.py`,
+`kill_node.py` and `trial.py` (its driver killed case: these three cases are checked the same
+way), and `drop_link.py` without the route check. The hottest servo was at 35 to 37 degC at the
+end of each trial.
+
+| Case | n | Exit code | Halt decided | Arm at rest | Travel from the fault | Travel after the halt | Supervisor at the end |
+|---|---|---|---|---|---|---|---|
+| Stop command | 1 | 0 | 5 | 318 | 0.97 | 0.97 | STOPPED, STOP_SERVICE |
+| `move_group` killed, then a stop command | 1 | 0 | 5 after the stop | 302 after the stop | 0.96 from the stop | 0.79 | STOPPED, STOP_SERVICE |
+| Link down for 5 s | 3 | 0 | 303 to 325 after the last heartbeat | 278 to 327 after the halt | 2.46 to 2.64 | 0.53 to 0.79 | STOPPED, HEARTBEAT_LOST |
+
+- Halt decided and arm at rest are within the values with Fast DDS of 3 and 4 December, but
+  for one link trial: 303 ms after the last heartbeat, against 306 to 327.
+- J1 went further after the halt in the stop and `move_group` trials: 0.97 and 0.79 deg,
+  against 0.62 to 0.79 and 0.52 to 0.70 with Fast DDS. One trial of each: no cause is drawn
+  from it.
+- `move_group`: 1 s after the kill the arm still moved at 5.4 deg/s.
+- Link down: the laptop's network came back by itself after the three cuts. In trial 2 the
+  script's goal cancel at the end got no answer, as in trial 2 of 3 December with Fast DDS. In
+  trial 3 CycloneDDS printed 113 lines "ddsi_udp_conn_write ... failed with retcode -1" while
+  the link was down. They are left out of the log, where one line says so.
+
 ## How a trial runs
 
 1. The driver is stopped and the arm is sent to the rest pose with pymycobot, at speed 8.
@@ -193,6 +221,7 @@ python3 scripts/fault/stop.py
 | `2026-12-03_<case>_halts.csv` | One line per halt, written by `halt_latency.py` on the Jetson. Columns as in `../safety_supervisor/README.md`. None for the NaN case (nothing halts) and the supervisor case (the supervisor is dead). |
 | `2026-12-03_limit_tap.txt`, `2026-12-03_limit_tap_halts.csv` | The three limit trials with the serial tap. |
 | `2026-12-04_scripts_on_the_arm.txt`, `2026-12-04_halts.csv` | The trials of 4 December: the lines each script printed, and the lines of `halt_latency.py` (a `case` column first; none for the NaN and supervisor cases). |
+| `2026-12-04_cyclonedds.txt`, `2026-12-04_cyclonedds_halts.csv` | The trials with CycloneDDS, as the two files above. |
 | `2026-12-03_stop_on_wire.csv` | The stop frame on the serial tap for the mission node, supervisor and limit trials: the last send before it, the end of its ack, when servo 1 stood still within one step and how far it went. |
 
 The bags, the driver logs and the taps are evidence for the pull request, not for the
@@ -208,15 +237,14 @@ needs two machines. The mission node and supervisor cases ran with `backend:=fak
 The scripts as they are here ran with `backend:=fake` on 4 December, on one laptop: the stop,
 mission node, `move_group`, limit, NaN and supervisor cases, each ending as on the arm, and a run
 without a terminal, which the script refuses. The link case was not run again: it needs two
-machines. The route check of `drop_link.py` came after these runs and the runs on the arm, and
-was run in neither.
+machines. The route check of `drop_link.py` was run neither here nor on the arm.
 
 ## Not measured
 
 - The limit case: the time from the refused command to the stop frame. The tap's clock is not
   aligned with ROS time.
 - Why the stop frame did not hold servo 1 in 8 of the 10 mission node trials: #236.
-- The other cases with CycloneDDS. The mission node and supervisor cases ran again with it on
+- The limit and NaN cases with CycloneDDS. The mission node and supervisor cases ran with it on
   3 December, ten trials each, in the timing budget of #127: the times within a few ms of Fast
   DDS. The stop frame did not hold servo 1 in 3 of the 10 mission node trials (8 of 10 with
   Fast DDS), and in one supervisor trial servo 1 moved 4 steps 1.82 to 1.88 s after the stop.

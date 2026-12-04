@@ -1,0 +1,92 @@
+== stop, trial 1
+
+17:50:50.036  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+17:50:50.036  waiting for: ros2 lifecycle set /safety_supervisor activate
+17:50:56.723  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+17:50:56.865  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+17:50:56.897  Case: stop command mid-motion.
+17:50:56.898  The move: J1 from -0.7 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 17:50:56.898  lines that came during the question, if any:
+17:50:57.443  move sent
+17:50:58.946  FAULT: /safety_supervisor/stop called
+17:50:58.951  safety_supervisor: HALT (STOP_SERVICE).
+17:50:58.955  supervisor: HALTING, reason STOP_SERVICE, fault code 0, hardware stopped no
+17:50:58.956  /safety_supervisor/stop: Halt started.
+17:50:59.067  supervisor: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+17:51:00.331  fault -> zero velocity: 318 ms
+17:51:00.332  fault -> error line: 5 ms: HALT (STOP_SERVICE).
+17:51:00.332  speed at the fault 3.5 deg/s, travel after it: 0.97 deg
+17:51:00.332  supervisor at the end: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+== move_group, trial 1
+
+17:52:43.366  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+17:52:43.366  waiting for: ros2 lifecycle set /safety_supervisor activate
+17:52:48.719  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+17:52:48.872  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+17:52:48.902  Case: move_group killed mid-motion.
+17:52:48.902  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 17:52:48.902  lines that came during the question, if any:
+17:52:49.441  move_group is pid 69
+17:52:49.454  move sent
+17:52:50.965  FAULT: kill -9 move_group
+17:52:51.967  1 s after the kill the arm moves at 5.4 deg/s: nothing stopped it
+17:52:51.967  FAULT: /safety_supervisor/stop called
+17:52:51.972  safety_supervisor: HALT (STOP_SERVICE).
+17:52:51.974  supervisor: HALTING, reason STOP_SERVICE, fault code 0, hardware stopped no
+17:52:51.975  /safety_supervisor/stop: Halt started.
+17:52:52.076  supervisor: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+17:52:53.337  fault -> zero velocity: 302 ms
+17:52:53.337  fault -> error line: 5 ms: HALT (STOP_SERVICE).
+17:52:53.338  speed at the fault 5.4 deg/s, travel after it: 0.96 deg
+17:52:53.338  supervisor at the end: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+17:52:53.338  move_group was killed. To come back: start move_group.launch.py again.
+== drop_link, trial 1
+
+17:56:00.620  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+17:56:00.620  waiting for: ros2 lifecycle set /safety_supervisor activate
+17:56:06.001  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+17:56:06.125  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+17:56:06.155  Case: wlp2s0 down for 5 s mid-motion.
+17:56:06.156  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 17:56:06.156  lines that came during the question, if any:
+17:56:06.668  move sent
+17:56:08.170  FAULT: ip link set wlp2s0 down
+17:56:13.305  wlp2s0 up again
+17:56:18.505  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+17:56:18.506  cut -> supervisor STOPPED: 456 ms
+17:56:18.506  speed at the fault 4.1 deg/s, travel after it: 2.55 deg
+17:56:18.506  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== drop_link, trial 2
+
+17:57:16.167  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+17:57:16.168  waiting for: ros2 lifecycle set /safety_supervisor activate
+17:57:29.332  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+17:57:29.479  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+17:57:29.510  Case: wlp2s0 down for 5 s mid-motion.
+17:57:29.510  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 17:57:29.510  lines that came during the question, if any:
+17:57:30.055  move sent
+17:57:31.557  FAULT: ip link set wlp2s0 down
+17:57:36.693  wlp2s0 up again
+17:57:42.285  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+17:57:42.285  cut -> supervisor STOPPED: 452 ms
+17:57:42.286  speed at the fault 5.1 deg/s, travel after it: 2.46 deg
+17:57:42.286  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+17:57:47.488  the cancel was NOT confirmed (no answer): watch the arm, use the plug if it moves
+== drop_link, trial 3
+
+17:58:41.149  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+17:58:41.149  waiting for: ros2 lifecycle set /safety_supervisor activate
+17:58:45.391  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+17:58:45.537  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+17:58:45.566  Case: wlp2s0 down for 5 s mid-motion.
+17:58:45.566  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 17:58:45.566  lines that came during the question, if any:
+17:58:46.110  move sent
+17:58:47.611  FAULT: ip link set wlp2s0 down
+(113 lines of CycloneDDS, 17:58:48.545 to 17:58:51.947, while the link was down: "tev: ddsi_udp_conn_write to udp/10.20.118.0:<port> failed with retcode -1", the ports 22660 to 22676 and 239.255.0.1:22650. Left out.)
+17:58:52.752  wlp2s0 up again
+17:58:57.962  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+17:58:57.962  cut -> supervisor STOPPED: 456 ms
+17:58:57.963  speed at the fault 2.6 deg/s, travel after it: 2.64 deg
+17:58:57.963  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
