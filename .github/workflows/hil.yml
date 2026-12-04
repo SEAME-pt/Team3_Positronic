@@ -61,6 +61,8 @@ jobs:
           docker run --rm --name "$CONTAINER" --pull never --init \
             --network host --ipc host \
             -e ROS_DOMAIN_ID=18 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e POSITRONIC_HIL=1 \
+            -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp -e CYCLONEDDS_URI=file:///ws/docker/cyclonedds.xml \
+            -e POSITRONIC_DDS_INTERFACE=lo \
             --device "$PORT" -v "$PWD:/ws" -w /ws "$IMAGE" bash -c "
               source /opt/ros/jazzy/setup.bash &&
               colcon build --parallel-workers 2 --packages-up-to positronic_bringup positronic_hil &&
