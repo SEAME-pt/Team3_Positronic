@@ -28,6 +28,7 @@ if(BUILD_TESTING)
   # The park at 63 degC: its helpers, and the real node with its callbacks called directly.
   ament_add_pytest_test(test_thermal_park test/test_thermal_park.py TIMEOUT 60)
   ament_add_pytest_test(test_thermal_park_node test/test_thermal_park_node.py TIMEOUT 60)
+  ament_add_pytest_test(test_idle_park test/test_idle_park.py TIMEOUT 60)
   # The session recorder: topic list, folder name, session.txt, with a fake ros2 bag (#128).
   ament_add_pytest_test(test_record_session test/test_record_session.py)
 endif()

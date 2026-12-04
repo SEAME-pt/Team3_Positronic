@@ -49,6 +49,9 @@
 # Follow-up prompt (park at 63 degC):
 #   driver.launch.py starts thermal_park.py from positronic_bringup, under a condition, with
 #   thermal_park defaulting to true and park_warn_c, park_rearm_below_c to 63 and 60.
+#
+# Follow-up prompt (#208):
+#   idle_park_s defaults to 0, the idle park off.
 
 """Check that the launch files of the real arm build their description."""
 
@@ -203,6 +206,8 @@ def test_driver_starts_thermal_park_unless_asked():
     assert defaults['thermal_park'] == 'true'
     assert defaults['park_warn_c'] == '63'
     assert defaults['park_rearm_below_c'] == '60'
+    # #208: the idle park is off unless a launch asks for it.
+    assert defaults['idle_park_s'] == '0'
 
 
 def test_supervised_launch_starts_the_driver_and_the_supervisor():

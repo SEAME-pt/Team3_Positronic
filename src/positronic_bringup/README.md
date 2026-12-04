@@ -212,6 +212,23 @@ ros2 launch positronic_bringup driver.launch.py servo_temp_limit_c:=55 park_warn
 `thermal_park:=false` leaves it out; only the driver's cut remains. The rest pose is also the
 `rest` group_state of `positronic_moveit_config`, to try the path in RViz.
 
+### Park after idle_park_s without motion (#208)
+
+`idle_park_s:=60` runs the same park, same stop, when nothing has moved the arm for 60 s. 0, the
+default, is off; keep it off in measurement sessions (#44, #52).
+
+- Motion: an `arm_controller` `follow_joint_trajectory` goal accepted or executing (MoveIt,
+  RViz), a trajectory on `/arm_controller/joint_trajectory` until its last point, or
+  `/mission/heartbeat` in MOVING. Jogging with `forward_position_controller` is not seen.
+- The idle time does not run while the supervisor is not monitoring, and starts from 0 when it
+  is again.
+- One park per idle spell. A park that cannot go out (no valid `/joint_states`) is logged once
+  and not tried again until the next motion.
+- A goal sent during the park is not refused: it replaces the park trajectory, and the stop
+  still comes at the rest pose or at the park's deadline.
+- At the rest pose: `parked after N s without goals`. A negative or non-finite value: the node
+  refuses to start.
+
 ## Real wrist camera
 
 `camera.launch.py` publishes the USB camera on the wrist on the topics of the Gazebo camera,

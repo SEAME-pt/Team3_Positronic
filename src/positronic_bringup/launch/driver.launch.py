@@ -77,6 +77,8 @@ over the driver's and hide a change made there.
                               servo_temp_limit_c, or thermal_park refuses to start. Lower both
                               to try the park on a cool arm
   park_rearm_below_c:=60      degC every servo must go under before thermal_park parks again
+  idle_park_s:=0              s without motion after which thermal_park parks the arm too
+                              (#208). 0 is off; measurement sessions (#44, #52) keep it off
 """
 
 import os
@@ -271,6 +273,9 @@ def generate_launch_description():
     park_rearm_below_c = DeclareLaunchArgument(
         'park_rearm_below_c', default_value='60',
         description='degC every servo must go under before thermal_park parks again.')
+    idle_park_s = DeclareLaunchArgument(
+        'idle_park_s', default_value='0',
+        description='s without motion before thermal_park parks the arm (0: off).')
     thermal_park_node = Node(
         package='positronic_bringup',
         executable='thermal_park.py',
@@ -282,6 +287,7 @@ def generate_launch_description():
                 LaunchConfiguration('park_rearm_below_c'), value_type=int),
             # The driver's cut, so the node refuses a warning at or above it. Empty is 65.
             'cut_c': ParameterValue(LaunchConfiguration('servo_temp_limit_c'), value_type=str),
+            'idle_park_s': ParameterValue(LaunchConfiguration('idle_park_s'), value_type=float),
         }],
         condition=IfCondition(LaunchConfiguration('thermal_park')))
 
@@ -306,6 +312,7 @@ def generate_launch_description():
         thermal_park,
         park_warn_c,
         park_rearm_below_c,
+        idle_park_s,
         robot_state_publisher,
         control_node,
         control_node_inactive,
