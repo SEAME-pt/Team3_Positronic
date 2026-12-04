@@ -34,12 +34,15 @@ import launch_testing.actions
 from lifecycle_msgs.msg import Transition
 from lifecycle_msgs.srv import ChangeState
 from moveit_msgs.action import MoveGroup
+from moveit_msgs.msg import PlanningSceneComponents
+from moveit_msgs.srv import GetPlanningScene
 from positronic_interfaces.action import GoToPose
 from positronic_interfaces.srv import StateTrigger
 import pytest
 import rclpy
 from rclpy.action import ActionClient
 from sensor_msgs.msg import JointState
+import yaml
 
 FRAME = 'g_base'
 MOTION_THRESHOLD = 0.01  # rad: a joint moved this much, the arm is moving
@@ -85,6 +88,8 @@ class TestMissionChain(unittest.TestCase):
         # joint_state_broadcaster has its own spawner and can come up after arm_controller.
         # Without /joint_states, move_group plans from a default state and aborts the execution.
         cls._wait_for_joint_states(timeout=30.0)
+        # The mission refuses goals until the loader has put the scene into move_group (#205)
+        cls._wait_for_scene(timeout=30.0)
         assert cls.change_state.wait_for_service(timeout_sec=30.0), 'mission_node not up'
 
         cls._transition(Transition.TRANSITION_CONFIGURE)
@@ -141,6 +146,24 @@ class TestMissionChain(unittest.TestCase):
         while not cls.joints:
             assert time.monotonic() < end, f'no /joint_states after {timeout} s'
             rclpy.spin_once(cls.node, timeout_sec=0.05)
+
+    @classmethod
+    def _wait_for_scene(cls, timeout):
+        path = os.path.join(get_package_share_directory('positronic_moveit_config'),
+                            'config', 'planning_scene.yaml')
+        with open(path, encoding='utf-8') as file:
+            required = {obj['id'] for obj in yaml.safe_load(file)['objects']}
+        client = cls.node.create_client(GetPlanningScene, '/get_planning_scene')
+        assert client.wait_for_service(timeout_sec=timeout), 'no /get_planning_scene'
+        request = GetPlanningScene.Request()
+        request.components.components = PlanningSceneComponents.WORLD_OBJECT_NAMES
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            response = cls._spin_until_done(client.call_async(request), 5.0)
+            if required <= {o.id for o in response.scene.world.collision_objects}:
+                return
+            cls._spin_for(0.5)
+        raise AssertionError(f'planning scene not loaded after {timeout} s')
 
     # ---- tests ----
 

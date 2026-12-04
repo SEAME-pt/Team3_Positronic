@@ -31,6 +31,10 @@ back to 0.1 (#214). The node starts unconfigured; bring
 it up with `ros2 lifecycle set /mission_node configure` and `activate`.
 Activation fails if move_group isn't reachable. Set use_sim_time:=true when
 Gazebo provides the clock.
+
+required_scene_objects gets the ids of positronic_moveit_config's
+planning_scene.yaml: the node refuses every goal until move_group's planning
+scene has all of them (#205).
 """
 
 import os
@@ -41,6 +45,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
+import yaml
 
 
 def build_moveit_config():
@@ -63,6 +68,17 @@ def build_moveit_config():
     )
 
 
+def scene_object_ids():
+    """Return the ids of the objects in positronic_moveit_config's planning_scene.yaml."""
+    path = os.path.join(
+        get_package_share_directory('positronic_moveit_config'),
+        'config',
+        'planning_scene.yaml',
+    )
+    with open(path, encoding='utf-8') as file:
+        return [obj['id'] for obj in yaml.safe_load(file)['objects']]
+
+
 def launch_setup(context, *args, **kwargs):
     use_sim_time = (
         LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
@@ -79,6 +95,7 @@ def launch_setup(context, *args, **kwargs):
             config.robot_description_kinematics,
             config.joint_limits,
             {'use_sim_time': use_sim_time},
+            {'required_scene_objects': scene_object_ids()},
         ],
     )
     return [mission_node]

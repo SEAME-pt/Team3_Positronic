@@ -52,6 +52,7 @@ add_library(mission_node_component SHARED
   src/mission_node.cpp
   src/pose_validation.cpp
   src/moveit_backend.cpp
+  src/scene_check.cpp
 )
 
 target_include_directories(mission_node_component PUBLIC
@@ -81,7 +82,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_ros REQUIRED)
 
   foreach(test_name test_pose_validation test_goals test_lifecycle test_failures
-      test_moveit_backend)
+      test_moveit_backend test_scene_check)
     ament_add_ros_isolated_gtest(${test_name} test/${test_name}.cpp)
     target_link_libraries(${test_name} mission_node_component)
     ament_target_dependencies(${test_name} ${dependencies})
