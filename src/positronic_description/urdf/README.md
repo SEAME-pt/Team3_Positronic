@@ -37,9 +37,10 @@ Pose goals (MoveIt and the mission's `GoToPose`, both modes) place the `tcp` fra
 | | |
 |---|---|
 | Parent | `gripper_base` |
-| Offset (`xyz`) | `0 0.070 -0.008` m |
-| Rotation (`rpy`) | `-1.5708 0 0` |
-| Relative to `joint6_flange` | `0 0.008 0.104` m, same axes |
+| Offset (`xyz`) | `0 0.070 -0.008` m (all four) |
+| Rotation (`rpy`) | `-1.5708 0 0` (`_gripper`, `_gripper_no_base`); `1.5708 0 3.1416` (`_gripper_camera`, `_gripper_camera_no_base`, gripper mounted turned 180 deg) |
+| Relative to `joint6_flange` | `0 0.008 0.104` m without camera; `0 -0.008 0.1205` m with camera (real, Gazebo, mirror). Same axes in all four. |
+
 
 ### Orientation
 Goal orientations refer to `tcp`'s axes:

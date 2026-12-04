@@ -36,7 +36,7 @@ The `GoToPose` action has a `mode` field:
 - `cartesian_path` waypoints have no header: they are always in `g_base`.
 - A Cartesian path starts from where the arm is **now**. The examples below assume the arm is at pose A (run Case 1 first).
 - If less than 99.9% of the path can be planned, nothing is executed and planning fails (code 1).
-- The example poses below were first written for `joint6_flange`. They were moved to `tcp` with the same orientation, using the offset of `mycobot_280_jn_gripper_camera.urdf` (the one the real and Gazebo launches load, see the positronic_description README), so the arm ends in the same configurations as before.
+- The example poses below were first written for `joint6_flange`. They were moved to `tcp` with the same orientation, using the offset of `mycobot_280_jn_gripper.urdf` (`0 0.008 0.104` m from the flange). With `mycobot_280_jn_gripper_camera.urdf` (real, Gazebo and mirror launches) `tcp` is at `0 -0.008 0.1205` m, so the arm does not end in the same configurations as before: the flange stops about 16 mm further back along the approach axis and 16 mm along its y.
 
 ## RViz Visualization
 - The grey color is the current state of the arm, read from /joint_states. Always matches gazebo.
