@@ -160,3 +160,15 @@ def pids_named(name: str, proc: str = '/proc') -> list[int]:
         except OSError:
             pass  # the process ended while the list was read
     return found
+
+
+def missing_routes(before: str, now: str) -> list[str]:
+    """
+    Return the destinations of `before` that `now` lacks, sorted.
+
+    Both are outputs of `ip -4 route show dev INTERFACE`, whose lines start with the
+    destination (`default`, `10.20.0.0/16`).
+    """
+    def destinations(table):
+        return {line.split()[0] for line in table.splitlines() if line.strip()}
+    return sorted(destinations(before) - destinations(now))

@@ -1,8 +1,10 @@
 # Emergency stop under fault injection (#52)
 
 Evidence that the arm halts when something fails while it moves. Seven faults were injected on
-the real arm on 3 December 2026, each by a script of `scripts/fault`, 38 trials in all. Each
-trial has a timestamped log in `data/`.
+the real arm on 3 December 2026, each by a script of `scripts/fault`, 38 trials in all, and
+again on 4 December, one trial of each case and two of the link case, with the scripts as they
+are here but for the route check of `drop_link.py`. Each trial has a timestamped log in
+`data/`.
 
 In every trial J1 moves 20 deg out from where it stands (about 1 deg) and back, at about
 5 deg/s, and the fault comes 1.5 s after the move is sent. In the two bad-data cases the script
@@ -19,7 +21,7 @@ as the row says.
 | `move_group` killed, then a stop command | `kill_node.py move_group` | 3 | nothing at the kill: the arm goes on. The stop the script sends 1 s later | 4 to 5 after the stop | 278 to 294 after the stop | 0.52 to 0.70 from the stop | 0.52 to 0.70 | STOPPED, STOP_SERVICE |
 | Mission node killed | `kill_node.py mission_node` | 10 | the supervisor, 300 ms without the mission heartbeat | 280 to 313 | 518 to 702 | 1.93 to 2.46 | 0.26 to 1.05 | STOPPED, HEARTBEAT_LOST |
 | Link between laptop and Jetson down for 5 s | `drop_link.py` | 3 | the supervisor, 300 ms without the mission heartbeat | 311 to 327 after the last heartbeat | 237 to 358 after the halt | 2.11 to 2.64 | 0.26 to 0.88 | STOPPED, HEARTBEAT_LOST |
-| Bad data: J1 commanded to 173 deg, past its limit | `bad_data.py limit` | 3 + 3 with the tap | the driver: it refuses the command and stops the arm (#34) | 35 to 38 | 31 to 55 after the stop frame | not seen | 0.35 to 0.53 after the stop frame | STOPPED, FAULT_DATA_LOST |
+| Bad data: J1 commanded to 173 deg, past its limit | `bad_data.py limit` | 3 + 3 with the tap | the driver: it refuses the command and stops the arm (#34) | 28 to 38 | 31 to 55 after the stop frame (the 3 with the tap) | 0.00 to 0.44 up to the last `/joint_states` | 0.35 to 0.53 after the stop frame (the 3 with the tap) | STOPPED, FAULT_DATA_LOST |
 | Bad data: NaN | `bad_data.py nan` | 3 | nothing, as designed: the controller drops the message | dropped in 4 to 6 | the arm goes on to its last good command | 0.43 to 0.79 | no halt | MONITORING |
 | Supervisor killed | `kill_node.py safety_supervisor` | 10 | the driver's dead-man check, 500 ms without the supervisor heartbeat (#136) | 488 to 527 | 31 to 36 after the stop frame | 2.55 to 2.90 up to the fault 4 line | 0.00 to 0.26 after the stop frame | killed by the script |
 
@@ -33,8 +35,8 @@ Where each column comes from:
   `heartbeat_to_halt_ms` of `../safety_supervisor/tools/halt_latency.py` on the Jetson.
 - **Arm at rest:** the script's line "fault -> zero velocity": the first of three
   `/joint_states` messages in a row with every joint under 0.02 rad/s (1.15 deg/s). That
-  velocity is the driver's filtered estimate: at 5 deg/s it comes about 130 to 170 ms after the
-  arm stopped. For the link case it is `rest_ms` of `halt_latency.py` on the Jetson, because
+  velocity is the driver's filtered estimate: at 5 deg/s it comes about 30 to 200 ms after the
+  arm stopped (67 to 167 ms in the mission node trials). For the link case it is `rest_ms` of `halt_latency.py` on the Jetson, because
   nothing reaches the laptop while the link is down. For the supervisor case it is read from the
   serial tap (`../write_sweep/tools/proxy_tap.py` between the driver and the serial port, which
   logs every frame): the first status frame of servo 1 after the stop frame (the stop command
@@ -60,11 +62,11 @@ Where each column comes from:
   and halts. From the last heartbeat it received to the halt: 307.9 to 325.7 ms. From the halt to
   J1 at rest: 213.8 to 335.2 ms, and 415.4 ms in the fifth trial. On the serial tap servo 1 did
   not stand still after the stop frame in 8 of the 10 trials: after its first status frame
-  (31 to 32 ms after the stop frame) it went 3 to 5 steps more (0.26 to 0.44 deg), the last one
+  (31 to 33 ms after the stop frame) it went 3 to 5 steps more (0.26 to 0.44 deg), the last one
   84 to 302 ms after the stop frame, and stood 0.82 to 0.91 deg short of the last target sent.
   In trials 6 and 10 it went one step (0.09 deg) and stood. In the supervisor-killed trials it
   stood from its first status frame (one step 2.67 s later in trial 3). On the wire the trials
-  look the same: the last send 17 to 30 ms before the stop frame (17 and 21 ms in trials 6 and
+  look the same: the last send 17 to 30 ms before the stop frame (21 and 17 ms in trials 6 and
   10), one sync-write from the Atom to the servos 37 to 40 ms after it, then only requests. Why
   the stop held in some trials and not in others is not known.
 - **Link down.** The script sets the laptop's interface to the Jetson down for 5 s. The
@@ -112,8 +114,8 @@ Where each column comes from:
 - The mission node and supervisor cases, and three more limit trials, ran with the serial tap.
   After each of those trials the driver was stopped and the arm's angles were read with
   pymycobot.
-- The scripts changed after these trials, and the version here ran with `backend:=fake` on
-  4 December, not on the arm. What changed:
+- The scripts changed after these trials. The version here, but for the route check of
+  `drop_link.py`, ran on the arm on 4 December (next section). What changed:
   - The node cases are one script, `kill_node.py` (the supervisor case was
     `kill_supervisor.py`).
   - A run needs a terminal for its Enter. On 3 December the Enter came from a pipe, with the two
@@ -123,6 +125,35 @@ Where each column comes from:
     "Command refused" line.
   - "Arm at rest" is read from the rest the run ends in. On 3 December it was the first three
     messages at rest after the fault.
+
+## Again on 4 December, before the route check of `drop_link.py`
+
+One trial of each case and two of the link case, run as on 3 December (next section) with the
+same build, Fast DDS, `ROS_DOMAIN_ID` 61 and `thermal_park:=false`, without the serial tap. No
+person typed the Enter: the runner gave it through a terminal of `script`, with a person at the
+plug. So these runs are no evidence for the check that a person answers. The hottest servo was
+at 32 to 39 degC at the end of the trials (no reading for the stop case and the first link
+trial).
+
+| Case | Exit code | Halt decided | Arm at rest | Travel from the fault | Supervisor at the end |
+|---|---|---|---|---|---|
+| Stop command | 0 | 10 | 316 | 0.71 | STOPPED, STOP_SERVICE |
+| `move_group` killed, then a stop command | 0 | 5 after the stop | 311 after the stop | 0.61 from the stop | STOPPED, STOP_SERVICE |
+| Mission node killed | 0 | 304 | 553 | 2.11 | STOPPED, HEARTBEAT_LOST |
+| Link down for 5 s | 2, then 0 | 306 and 323 after the last heartbeat | 278 and 293 after the halt | 2.64 in the second trial | STOPPED, HEARTBEAT_LOST (the script said MONITORING in the first trial, from before the cut) |
+| Bad data: past the limit | 0 | 9 ("Command refused") | not seen from ROS | 0.27 up to the last `/joint_states` | STOPPED, FAULT_DATA_LOST |
+| Bad data: NaN | 0 | dropped in 6 | J1 held, 1.00 deg short of the last good command | 0.53 | MONITORING |
+| Supervisor killed | 0 | 521 (fault 4) | no tap: not seen | 2.46 up to the last `/joint_states` | killed by the script |
+
+- `move_group`: 1 s after the kill the arm still moved at 6.5 deg/s, as on 3 December.
+- Link down, first trial: on the Jetson the supervisor halted the arm as in the other trials,
+  but the laptop's network did not come back. The Wi-Fi joined again 9 s after the cut,
+  NetworkManager logged that it could not configure the default route, and ssh to the Jetson
+  said "Network is unreachable" for about 12 min, until the connection was brought up by hand.
+  The script saw nothing from the Jetson, said that nothing had stopped the arm, and ended with
+  exit code 2. `drop_link.py` now keeps the routes of the interface from before the cut and,
+  when nothing comes back from the Jetson, says which are missing and that what the arm did is
+  not known from the laptop. That change was not run on the arm. The second trial passed.
 
 ## How a trial runs
 
@@ -161,6 +192,7 @@ python3 scripts/fault/stop.py
 | `2026-12-03_<case>.txt` | The lines the script printed, every trial of the case, each line with its time of day. A line `== trial N` starts each trial. |
 | `2026-12-03_<case>_halts.csv` | One line per halt, written by `halt_latency.py` on the Jetson. Columns as in `../safety_supervisor/README.md`. None for the NaN case (nothing halts) and the supervisor case (the supervisor is dead). |
 | `2026-12-03_limit_tap.txt`, `2026-12-03_limit_tap_halts.csv` | The three limit trials with the serial tap. |
+| `2026-12-04_scripts_on_the_arm.txt`, `2026-12-04_halts.csv` | The trials of 4 December: the lines each script printed, and the lines of `halt_latency.py` (a `case` column first; none for the NaN and supervisor cases). |
 | `2026-12-03_stop_on_wire.csv` | The stop frame on the serial tap for the mission node, supervisor and limit trials: the last send before it, the end of its ack, when servo 1 stood still within one step and how far it went. |
 
 The bags, the driver logs and the taps are evidence for the pull request, not for the
@@ -176,7 +208,8 @@ needs two machines. The mission node and supervisor cases ran with `backend:=fak
 The scripts as they are here ran with `backend:=fake` on 4 December, on one laptop: the stop,
 mission node, `move_group`, limit, NaN and supervisor cases, each ending as on the arm, and a run
 without a terminal, which the script refuses. The link case was not run again: it needs two
-machines.
+machines. The route check of `drop_link.py` came after these runs and the runs on the arm, and
+was run in neither.
 
 ## Not measured
 
@@ -184,4 +217,6 @@ machines.
   aligned with ROS time.
 - Why the stop frame did not hold servo 1 in 8 of the 10 mission node trials: #236.
 - The other cases with CycloneDDS. The mission node and supervisor cases ran again with it on
-  3 December, ten trials each, in the timing budget of #127: within a few ms of Fast DDS.
+  3 December, ten trials each, in the timing budget of #127: the times within a few ms of Fast
+  DDS. The stop frame did not hold servo 1 in 3 of the 10 mission node trials (8 of 10 with
+  Fast DDS), and in one supervisor trial servo 1 moved 4 steps 1.82 to 1.88 s after the stop.

@@ -35,7 +35,7 @@ hardware confirming it, or the NaN was not held): a series of runs must not go o
 or a 2.
 
 "Zero velocity" is the velocity of /joint_states, which the driver filters: at 5 deg/s the
-filter adds about 130 to 170 ms to the time the arm really took to stop. The arithmetic is in
+filter adds about 30 to 200 ms to the time the arm really took to stop. The arithmetic is in
 trial.py, unit-tested without ROS.
 """
 

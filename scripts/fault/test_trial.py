@@ -34,6 +34,9 @@
 #   ends in (a slow turn, J1 going back, then the stop); a start under the lower limit; J1 past
 #   the command at the NaN; a URDF with a fixed joint first; arrays of different lengths;
 #   /proc/self with a comm.
+# Then, after the runs on the arm of 4 Dec 2026: the routes drop_link.py needs back after the
+#   cut, on the table of the laptop of that day: the same table, none, the default route alone,
+#   another subnet.
 
 """Unit tests of trial.py."""
 
@@ -252,3 +255,24 @@ def test_pids_named(tmp_path):
     assert sorted(trial.pids_named('mission_node', str(tmp_path))) == [12, 56]
     assert trial.pids_named('ros2_control_node', str(tmp_path)) == [34]
     assert trial.pids_named('move_group', str(tmp_path)) == []
+
+
+# `ip -4 route show dev wlp2s0` on the laptop of the runs, 4 Dec 2026.
+ROUTES = ('default via 10.20.0.1 proto dhcp src 10.20.130.167 metric 600 \n'
+          '10.20.0.0/16 proto kernel scope link src 10.20.130.167 metric 600\n')
+
+
+@pytest.mark.parametrize('now, missing', [
+    (ROUTES, []),
+    ('', ['10.20.0.0/16', 'default']),
+    ('default via 10.20.0.1 proto dhcp src 10.20.130.167 metric 600\n', ['10.20.0.0/16']),
+    ('192.168.1.0/24 proto kernel scope link src 192.168.1.20\n', ['10.20.0.0/16', 'default']),
+])
+def test_missing_routes(now, missing):
+    """Check the routes back, none, the default route alone and another subnet."""
+    assert trial.missing_routes(ROUTES, now) == missing
+
+
+def test_missing_routes_with_none_before():
+    """Check that nothing is missing when there was nothing: drop_link.py refuses that before."""
+    assert trial.missing_routes('', ROUTES) == []

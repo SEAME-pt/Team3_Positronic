@@ -42,7 +42,12 @@ down, so the script cannot see the arm stop. When the link is back it prints:
 - how far the arm went after the cut, and the supervisor's final state.
 
 The time to zero velocity is on the Jetson: run halt_latency.py there (rest_ms). Give the
-laptop a fixed address: a new one after the cut and the Jetson is not found again.
+laptop a fixed address: a new one after the cut and the Jetson is not found again. The script
+keeps the routes of INTERFACE from before the cut (none: it is not the link, nothing is sent).
+When nothing comes back from the Jetson, it checks them: on 4 Dec 2026 the Wi-Fi joined again
+after the cut, NetworkManager could not configure the default route and ssh to the Jetson said
+"Network is unreachable" for 12 min, until the connection was brought up by hand. With a route
+missing the script says so, and that what the arm did is not known from the laptop.
 With everything on one machine no link is cut and the run ends with exit code 2.
 See common.py.
 """
@@ -53,6 +58,7 @@ import sys
 
 from common import FaultRun, launch, uninterrupted
 from positronic_interfaces.msg import SafetyStatus
+from trial import missing_routes
 
 DOWN_S = 5.0
 # The network needs a while to come back after `ip link set up`.
@@ -66,12 +72,22 @@ def link(interface, state):
     return (done.stderr.strip() or f'exit code {done.returncode}') if done.returncode else ''
 
 
+def routes(interface):
+    """Return the IPv4 routes of the interface as `ip -4 route show` gives them, or ''."""
+    done = subprocess.run(['ip', '-4', 'route', 'show', 'dev', interface],
+                          capture_output=True, text=True)
+    return done.stdout if done.returncode == 0 else ''
+
+
 def run(node: FaultRun, interface: str) -> None:
     """Move J1, drop the link on the way and report what the supervisor did meanwhile."""
     # Up on an interface that is up changes nothing, and fails here if `down` would fail.
     error = link(interface, 'up')
     if error:
         sys.exit(f'cannot set {interface}: {error}')
+    before = routes(interface)
+    if not before.strip():
+        sys.exit(f'no IPv4 route on {interface}: not the link to the Jetson, nothing was sent')
     node.wait_monitoring()
     node.confirm(f'Case: {interface} down for {DOWN_S:.0f} s mid-motion.')
     node.start_move()
@@ -99,6 +115,16 @@ def run(node: FaultRun, interface: str) -> None:
         node.halt_now()
     elif not node.spin_until(lambda: len(node.samples) > seen
                              and node.mode_is(SafetyStatus.MODE_STOPPED), BACK_S):
+        missing = missing_routes(before, routes(interface))
+        if missing:
+            # The stop service cannot be reached either: the supervisor on the Jetson is alone.
+            node.say(f'{interface} came back without its routes {", ".join(missing)}: the laptop '
+                     'cannot reach the Jetson, so what the arm did is not known from here. Watch '
+                     'the arm, use the plug if it moves. On the host: nmcli device connect '
+                     f'{interface}, then look at the supervisor on the Jetson')
+            node.failed = True
+            node.end('not known: the laptop has no route to the Jetson')
+            return
         node.say(f'nothing from the Jetson, or no halt, {BACK_S:.0f} s after the link came back')
         node.halt_now()
     elif node.status is not None:
