@@ -49,7 +49,8 @@ for the repository.
   serial thread in every run but the one with the component inactive, which starts no stream.
 - RMW: Fast DDS. Four rows cross DDS and are marked "Fast DDS, 3 Dec": the control loop, command
   to motion, the heartbeat and the dead-man check. They were measured again the same evening
-  with CycloneDDS: see "With CycloneDDS" below.
+  with CycloneDDS: see "With CycloneDDS" below. Since #231 (4 December) every machine runs
+  CycloneDDS.
 - Arm folded at the rest pose, gripper mounted, factory servo registers, `send_speed` 30, only
   J1 moved, servos between 33 and 44 degC.
 - `thermal_park:=false` in every run; the overheat cut at 65 degC stayed on.
@@ -310,7 +311,7 @@ The four DDS rows again on 3 December, 18:03 to 18:40, with the package and the
 `docker/cyclonedds.xml` of #231 (the CycloneDDS switch of #142). The images were the ones above
 plus `ros-jazzy-rmw-cyclonedds-cpp` (eight packages installed, none upgraded), on the Jetson and on the
 laptop. Same build, scripts and conditions as with Fast DDS: only the RMW changed. The image built
-from the Dockerfile of #231 was not tried on the Jetson.
+from the Dockerfile of #231, which the Jetson runs since 4 December, was not measured.
 
 | Row | Fast DDS | CycloneDDS |
 |---|---|---|

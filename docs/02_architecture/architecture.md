@@ -60,7 +60,7 @@ QoS will filled for the topics once we have working nodes. Can be checked using 
 
 ## 6. Timing budget
 
-All numbers are **low-latency, soft-deadline** figures: a mean, a p99 and the largest value seen, not a guaranteed bound. They were measured on the arm on 3 December 2026, on the Jetson, with `dev` at 988efdb (after #186 and #188): SCHED_FIFO 50 for the control loop and 45 for the serial thread, the gripper mounted, factory servo registers. The runs, the tools and the data are in [`docs/03_verification/timing_budget`](../03_verification/timing_budget/README.md). The rows marked DDS cross the middleware and were measured with Fast DDS, then again with CycloneDDS (#142, #231): every one within a few ms of the Fast DDS figure, but for one of the 20 steps of the end to end, a cycle later (199.5 ms).
+All numbers are **low-latency, soft-deadline** figures: a mean, a p99 and the largest value seen, not a guaranteed bound. They were measured on the arm on 3 December 2026, on the Jetson, with `dev` at 988efdb (after #186 and #188): SCHED_FIFO 50 for the control loop and 45 for the serial thread, the gripper mounted, factory servo registers. The runs, the tools and the data are in [`docs/03_verification/timing_budget`](../03_verification/timing_budget/README.md). The rows marked DDS cross the middleware and were measured with Fast DDS, then again with CycloneDDS, which every machine runs since #231 (4 December): every one within a few ms of the Fast DDS figure, but for one of the 20 steps of the end to end, a cycle later (199.5 ms).
 
 All times are in ms.
 
