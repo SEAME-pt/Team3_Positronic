@@ -233,7 +233,7 @@ std::optional<std::vector<std::string>> MoveitBackend::world_object_ids()
     request->components.components = PlanningSceneComponents::WORLD_OBJECT_NAMES;
     // node_ spins on spin_thread_, so the reply arrives while this thread waits.
     auto future = scene_client_->async_send_request(request);
-    if (future.wait_for(SCENE_QUERY_TIMEOUT) != std::future_status::ready) {
+    if (future.wait_until(deadline) != std::future_status::ready) {
       scene_client_->remove_pending_request(future);
       RCLCPP_WARN(node_->get_logger(), "get_planning_scene: no reply in time");
       return std::nullopt;
