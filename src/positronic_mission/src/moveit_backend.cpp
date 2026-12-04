@@ -224,6 +224,7 @@ std::optional<std::vector<std::string>> MoveitBackend::world_object_ids()
     if (!scene_client_) {
       scene_client_ = node_->create_client<GetPlanningScene>("get_planning_scene");
     }
+    const auto deadline = std::chrono::steady_clock::now() + SCENE_QUERY_TIMEOUT;
     if (!scene_client_->wait_for_service(SCENE_QUERY_TIMEOUT)) {
       RCLCPP_WARN(node_->get_logger(), "move_group not answering on get_planning_scene");
       return std::nullopt;
