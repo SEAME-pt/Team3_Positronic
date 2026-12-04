@@ -153,6 +153,16 @@ def held(end_deg: float, at_fault_deg: float) -> bool:
     return low - HELD_DEG <= end_deg <= high + HELD_DEG
 
 
+def refused(lines: Sequence[tuple[float, int, str, str]], fault_at: float) -> bool:
+    """
+    Return whether the driver said "Command refused" at or after the fault.
+
+    `lines` are the /rosout lines common.py keeps: (arrival, level, node, text).
+    """
+    return any(at >= fault_at and text.startswith('Command refused')
+               for at, _, _, text in lines)
+
+
 def pids_named(name: str, proc: str = '/proc') -> list[int]:
     """Return the pids of the processes called `name` (the kernel keeps 15 characters)."""
     found = []
