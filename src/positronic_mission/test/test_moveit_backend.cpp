@@ -147,8 +147,8 @@ public:
           executor_.spin();
     });
     // Wait until the service is discovered (one DDS participant per process, so the backend's
-    // node sees it too). The backend's own 1 s wait then tests the backend, not discovery on a
-    // busy CI runner.
+    // node sees it too). The backend's own wait (SCENE_QUERY_TIMEOUT) then tests the backend,
+    // not discovery on a busy CI runner.
     auto probe = node_->create_client<GetPlanningScene>("get_planning_scene");
     EXPECT_TRUE(probe->wait_for_service(std::chrono::seconds(5)));
   }
