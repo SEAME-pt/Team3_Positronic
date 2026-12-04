@@ -234,6 +234,28 @@ halt, so after a resume the gripper only moves on a new command. With the pose f
 (#170) every write is sent, even an unchanged one: at rest that repeat gives way to a gripper
 that is due (a new value, or the 100 ms read). While the command changes, the gripper waits.
 
+**Reading from the poll (#188).** The gripper, servo 7, answers the Atom's poll after every
+send like the joints, and its status frame carries its position. While the polls come, that
+frame is the gripper reading (checksum, voltage and temperature checked as a joint's), and no
+`get_gripper_value` goes out: each request cost a send pause of 72 to 78 ms. Without polls (at
+rest, or with the pose from the poll off), or with servo 7's frame missing for longer than the
+100 ms read period, the request goes out as before. The conversion is the Atom's own:
+
+`value = (steps - zero) / 6.18`, cut to a whole number (not rounded) and kept in 0..100.
+
+6.18 steps per unit is the Atom's figure. The zero, `GRIPPER_ZERO_STEPS` = 1430, is this
+gripper's calibration, measured on 2 Dec 2026: 24 pairs of a 0x65 reply and the servo 7 frame
+before it all fit a zero between 1429.92 and 1430.78 (and the five pairs of 23 Nov too).
+
+To measure it again after a recalibration of the gripper, or for another gripper: with the
+driver stopped and the serial tap on (`docs/03_verification/write_sweep`, `proxy_tap.py`), open,
+close and half open the gripper (`docs/03_verification/gripper_on_the_arm`). Before every 0x65
+reply the Atom prints a text line with servo 7's steps, its steps per unit and the value, for
+example `get 1738.000000 -- 6.180000 -- 49`. Each line gives `steps - 6.18 x (value + 1) < zero
+<= steps - 6.18 x value`; the zero is in all of them, and a half-open line alone gives it within
+6 steps as `steps - 6.18 x (value + 0.5)`. Leave out the lines at 0 and 100, where the value may
+be clamped.
+
 **Activation.** `on_activate` also waits for a first gripper reading and refuses to activate
 ("The gripper did not answer within ... ms") if none comes. `FakeArm` starts open (100) and is at
 every gripper target at once.

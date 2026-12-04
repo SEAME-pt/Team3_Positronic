@@ -27,6 +27,7 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -579,6 +580,13 @@ bool SerialArm::publish_poll_frames()
     if (status.status != pp::DecodeStatus::FOUND) {
       break;
     }
+    // #188: servo 7's frame is the gripper's reading, checked as a joint's. It also holds off
+    // get_gripper_value for GRIPPER_READ_PERIOD, so the request comes back only when it stops.
+    if (has_gripper_ && status.value.id == pp::GRIPPER_SERVO_ID && frame_plausible(status.value)) {
+      gripper_out_of_range_.store(-1);
+      gripper_latest_.writeFromNonRT(gripper_value_from_steps(status.value.position));
+      last_gripper_read_ = now;
+    }
     // The gripper (id 7) answers the poll too when plugged (19 Nov 2026): not a joint. A frame
     // that passed the checksum but cannot be true is left out like a corrupt one.
     const std::size_t joint{static_cast<std::size_t>(status.value.id) - 1};
@@ -885,6 +893,13 @@ void SerialArm::gripper_turn()
   }
   gripper_out_of_range_.store(-1);
   gripper_latest_.writeFromNonRT(value);
+}
+
+std::uint8_t SerialArm::gripper_value_from_steps(std::uint16_t steps) noexcept
+{
+  const double value{(static_cast<double>(steps) - GRIPPER_ZERO_STEPS) / GRIPPER_STEPS_PER_VALUE};
+  // The cast cuts toward zero, as the Atom does; the clamp first keeps it in range.
+  return static_cast<std::uint8_t>(std::clamp(value, 0.0, static_cast<double>(GRIPPER_OPEN_VALUE)));
 }
 
 std::optional<std::uint8_t> SerialArm::ask_gripper()
