@@ -76,8 +76,8 @@ All times are in ms.
 | Temperature from the poll frames, while sends go out, 10 min | one per send, 33.3 | the overheat cut needs 1 s of readings | 33.3 | 41.4 | 70.1 | `timing_budget` |
 | Temperature from `get_servo_temps`, when no send goes out | 1000 | the same | 1006.1 | 1016.4 | 1017.3 | `timing_budget` |
 
-- **Jitter of the control loop (#39):** the standard deviation of the period is 0.37 ms idle. No period was over 50 ms, idle, with the CPUs busy or during 20 steps of 5 deg.
-- **Pauses of `/joint_states` (#124):** about ten cycles without a message, 333 to 337 ms, seen on Fast DDS and not on CycloneDDS ([`rt_profile/pauses.md`](../03_verification/rt_profile/pauses.md)). On 3 December there were two, of 333.3 and 366.7 ms, both while a trial was starting.
+- **Jitter of the control loop (#39):** as the glossary defines it, the lateness of each stamp against the 30 Hz schedule: p99 1.12 ms idle, 0.08 ms with the CPUs busy and 1.07 ms during the steps (max 3.53, 0.14 and 1.62). The standard deviation of the period is 0.37 ms idle. No period was over 50 ms, idle, with the CPUs busy or during 20 steps of 5 deg.
+- **Pauses of `/joint_states` (#124):** about ten cycles without a message, 333 to 337 ms, seen on Fast DDS and not on CycloneDDS ([`rt_profile/pauses.md`](../03_verification/rt_profile/pauses.md)). On 3 December the Fast DDS bags had twelve: 333.3 and 366.7 ms in the afternoon, and ten of 233 to 333 ms in the evening fault trials (supervisor 7, mission node 2, `move_group` 1), all before the supervisor was monitoring. The twenty CycloneDDS trials of the same evening had none.
 - **Serial turn:** 30 of the 18483 intervals were over 40 ms and none over 50.2 ms. The cause of those 30 was not isolated.
 - **Pose age:** six of the 1730 samples were between 48 and 52 ms, a pose one turn old.
 
@@ -89,7 +89,7 @@ The tap of #182 (13 min, 18097 sends, before #186 and #188) read with the tools 
 |---|---|---|
 | Period of the turn, every interval | mean 43.7, p99 75.7, max 104.5 | mean 33.3, p99 37.8, max 50.2 |
 | Period, with no other request between two sends | mean 30.7, p99 36.2, max 52.8 | the same as above |
-| Jitter (standard deviation of the period) | 19.5 | 1.4 |
+| Standard deviation of the period | 19.5 | 1.4 |
 | `send_angles` to the end of the sync-write | mean 19.0, p99 27.1, max 65.3 | mean 18.1, p99 26.9, max 44.0 |
 | Sync-write later than `echo_timeout` (60 ms) | 1 of 18097, at 65.3 | 0 of 18484 |
 | No sync-write at all before the next send | 0 | 0 |
@@ -98,15 +98,15 @@ The tap of #182 (13 min, 18097 sends, before #186 and #188) read with the tools 
 
 ![Period of the serial turn, 3 Dec 2026](../03_verification/timing_budget/figures/turn_period_2026-12-03.png)
 
-On 24 November one interval in three had the gripper's own request between two sends, which made it 72 ms long. #188 removed that request. When a send gets no sync-write within `echo_timeout`, the driver waits `REPEAT_RETRY` (1 s) before the next send: over the eleven taps of 24 November, 30 November and 3 December this happened in 4 of 129891 sends.
+On 24 November one interval in three had the gripper's own request between two sends, which made it 72 ms long. #188 removed that request. When a send gets no sync-write within `echo_timeout`, the driver sends an unchanged target again only after `REPEAT_RETRY` (1 s); a new target goes out at once. Over the eleven taps of 24 November, 30 November and 3 December a sync-write came that late after 4 of 129891 sends. Three were followed by the 1 s wait. After the fourth (119.7 ms, 30 November) the target of J1 had changed, and the next send came 127 ms after it.
 
 ### Safety reactions
 
 | Reaction | Configured limit | Measured | n | Report |
 |---|---|---|---|---|
 | Link watchdog: last bytes from the arm to the timeout flag | 200 | 193.7 to 201.0, mean 198.5 | 6 | `timing_budget`, from `link_timeout` |
-| Stop: stop frame to the end of its ack (#103) | none | 36.4 to 40.0 | 38 | `timing_budget` |
-| Overheat cut (#182): stop frame to the end of its ack | 65 degC for 1 s (47 in the run of 24 Nov) | 37.3 | 1 | `timing_budget`, tap of 24 Nov |
+| Stop: stop frame to the end of its ack (#103) | 80 (`ACK_TIMEOUT`), then the stop goes out again | 36.4 to 40.0 | 38 | `timing_budget` |
+| Overheat cut (#182): stop frame to the end of its ack | 65 degC for 1 s (47 in the run of 24 Nov); the ack within 80 | 37.3 | 1 | `timing_budget`, tap of 24 Nov |
 | Overheat cut: stop frame to the power off frame | after the stop's ack | 38.6 | 1 | the same |
 | Overheat cut: stop frame to torque off on the servo bus | none | 99.5 | 1 | the same |
 | Tracking fault: the `read()` that saw the lag to the stop frame | 8 deg for 300 (1 deg in these runs) | 299.7 to 304.4 in nine trials, 331.8 to 338.2 in four | 13 | `timing_budget` |

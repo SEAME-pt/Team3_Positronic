@@ -94,10 +94,17 @@ All times in ms. p50 and p99 are nearest rank, as in `../write_sweep/tools/tap_t
 | Temperature, two `get_servo_temps`, no sends | 1000 | 116 | 1006.1 | 1005.5 | 1016.4 | 1017.3 | not measured before |
 | `get_servo_temps` to the end of its reply | | 117 | 6.8 | 6.7 | 8.1 | 14.1 | not measured before |
 
+- Control loop, jitter as the glossary of `docs/02_architecture/architecture.md` defines it:
+  the lateness of each stamp against the 30 Hz schedule, each stamp minus (first stamp + k x
+  33.333 ms), shifted so that the earliest is 0. Idle p50 0.18, p99 1.12, max 3.53 ms; with the
+  CPUs busy p99 0.08, max 0.14; during the steps p99 1.07, max 1.62. No stamp is missing in any
+  of the three runs, so every k is a cycle that ran.
 - Control loop: no period over 50 ms in any of the three runs. Pauses of `/joint_states` (#124,
   ten cycles without a message): none in these runs, in the tracking bags or in the dead-man
   bag. Two in the heartbeat bag, of 333.3 and 366.7 ms between two stamps, both while a trial
-  was starting and the supervisor was not yet monitoring. `../rt_profile/pauses.md` has 333 to
+  was starting and the supervisor was not yet monitoring. In the bags of the evening fault
+  trials of #52 there were ten more, of 233 to 333 ms, also before the supervisor was
+  monitoring, and none in the twenty CycloneDDS trials. `../rt_profile/pauses.md` has 333 to
   337 ms on Fast DDS and none on CycloneDDS.
 - Serial turn: 30 of the 18483 intervals are over 40 ms (0.16 %), none over 50.2. In 29 of them
   the sync-write of the send before had ended on time, so the send left the Jetson late. 15 of
@@ -148,18 +155,22 @@ and 115.9 ms), and none had no sync-write at all before the next send.
 | Reaction | Limit | n | Measured | Before |
 |---|---|---|---|---|
 | Link watchdog: last bytes delivered to the timeout flag of the backend | 200 | 6 | 193.7 to 201.0, mean 198.5 | 10 Nov: 194.0 to 201.3, mean 197.2 (6) |
-| Stop frame to the end of its ack | | 8 | 36.4 to 37.3 | 16 Nov: 37 to 39 mean at rest (49), 39 to 43 mid-move (30), 85.8 once |
-| Overheat cut: stop frame to the end of its ack | | 1 | 37.3 | 24 Nov is the only run |
+| Stop frame to the end of its ack | 80 (`ACK_TIMEOUT`) | 8 | 36.4 to 37.3 | 16 Nov: 37 to 39 mean at rest (49), 39 to 43 mid-move (30), 85.8 once |
+| Overheat cut: stop frame to the end of its ack | 80 (`ACK_TIMEOUT`) | 1 | 37.3 | 24 Nov is the only run |
 | Overheat cut: stop frame to the power off frame | after the ack | 1 | 38.6 | |
 | Overheat cut: stop frame to the torque off frame on the servo bus and the power off ack | | 1 | 99.5 | |
 | Tracking fault: the `read()` that first saw the lag to the stop frame | 300 | 3 | 300.9, 299.7, 302.3 | 17 Nov, 3 deg, arm held: stop on the wire 12 ms after the fault line |
 | Tracking fault: the send that put the target over the limit to the stop frame | | 3 | 334.2, 336.0, 335.8 | |
-| Tracking fault: stop frame to the end of its ack | | 3 | 36.9, 36.9, 37.3 | 17 Nov: 50 |
+| Tracking fault: stop frame to the end of its ack | 80 (`ACK_TIMEOUT`) | 3 | 36.9, 36.9, 37.3 | 17 Nov: 50 |
 | Heartbeat lost: last mission heartbeat received to the halt (Fast DDS, 3 Dec) | 300 | 5 | 300.6 to 325.7, mean 312.6 | 13 Nov: 304 to 322 (5) |
 | Heartbeat lost: halt to the three halt requests answered | | 5 | 96.0 to 139.0 | 13 Nov: 59.8 to 105.7 |
 | Heartbeat lost: halt to J1 at rest | | 5 | 301.7 to 325.5, and 488.8 once | |
 | Dead-man: last supervisor heartbeat to the fault 4 line (Fast DDS, 3 Dec) | 500 | 5 | 511.7 to 530.6, mean 522.8 | 23 Nov: 509 to 528 (5); 25 Nov: 520 to 532 (2) |
 
+- Stop's ack: `ACK_TIMEOUT` (80 ms, `positronic_hardware/requests.hpp`) is how long the driver
+  waits for it. Without the ack by then the stop goes out again in the next turn (#103). In the
+  overheat cut the power off follows the stop's ack, or `ACK_TIMEOUT` plus `LATE_REPLY_DRAIN`
+  (88 ms) when none comes. The cut does not send the stop again.
 - Link watchdog: the tool polls the flag of `SerialArm` every 1 ms. The plugin reads that flag
   once per `read()`, so fault 1 comes up to one period (33 ms) later. That step was not timed.
 - Overheat cut: not run again on 3 Dec. The row is the cut of 24 Nov (limit 47 degC, J4), read
@@ -207,7 +218,7 @@ The pieces of one period, each measured in its own run:
 | `read()` to the next `send_angles` on the wire (what is left of the period) | 2.7 | | |
 | `send_angles` to the end of the sync-write | 18.1 | 26.9 | 44.0 |
 | The pose of that turn to the `read()` that takes it (pose age) | 12.5 | 21.7 | 51.4 |
-| `/joint_states` stamp to a subscriber on the Jetson | 4.0 | 7.5 | |
+| `/joint_states` stamp to a subscriber on the Jetson (the recorder of the idle run: receive time minus stamp) | 4.0 | 7.5 | 62.3 (the second message of the run; 21.0 without the first three) |
 
 The serial turn and the loop take one period of the five. The other four are the arm: in the
 tracking taps the first status frame of servo 1 with a new position came 177, 210 and 209 ms
@@ -234,15 +245,15 @@ scripts of #52 (`ROS_DOMAIN_ID` 61, mission node and `move_group` on the laptop)
 |---|---|---|---|
 | Tracking fault: the `read()` that first saw the lag to the stop frame | 300 | 13 | 299.7 to 304.4 in nine trials, 331.8 to 338.2 in four |
 | Tracking fault: the send that put the target over the limit to the stop frame | | 13 | 334.2 to 339.3 in nine trials, 368.1 to 372.6 in four |
-| Tracking fault: stop frame to the end of its ack | | 13 | 36.7 to 37.4 |
+| Tracking fault: stop frame to the end of its ack | 80 | 13 | 36.7 to 37.4 |
 | Heartbeat lost: last mission heartbeat received to the halt (Fast DDS) | 300 | 10 | 307.9 to 325.7, mean 315.1 |
 | Heartbeat lost: halt to the three halt requests answered | | 10 | 117.6 to 140.0 |
 | Heartbeat lost: halt to J1 at rest (`halt_latency.py`) | | 10 | 213.8 to 335.2, and 415.4 once |
-| Heartbeat lost: stop frame to the end of its ack | | 10 | 36.7 to 40.0 |
+| Heartbeat lost: stop frame to the end of its ack | 80 | 10 | 36.7 to 40.0 |
 | Heartbeat lost: stop frame to servo 1 standing still | | 10 | 31.7 to 122.8, and 240.8 once |
 | Heartbeat lost: travel of servo 1 after the stop frame | | 10 | 0.09 to 0.62 deg |
 | Dead-man: last supervisor heartbeat to the fault 4 line (Fast DDS) | 500 | 10 | 501.5 to 527.3, mean 518.5 |
-| Dead-man: stop frame to the end of its ack | | 10 | 36.5 to 39.3 |
+| Dead-man: stop frame to the end of its ack | 80 | 10 | 36.5 to 39.3 |
 | Dead-man: stop frame to servo 1 standing still | | 10 | 31.3 to 35.7 |
 | Dead-man: travel of servo 1 after the stop frame | | 10 | 0.00 to 0.26 deg |
 
@@ -266,13 +277,18 @@ scripts of #52 (`ROS_DOMAIN_ID` 61, mission node and `move_group` on the laptop)
 
 ## What differs from the older runs
 
-- Control loop: with SCHED_FIFO the max under load went from 40.5 to 33.5 ms. The four busy
-  loops run on the normal scheduler and cannot delay a FIFO thread; with them the period spreads
-  less than idle (sd 0.01 against 0.37 ms), because the CPUs do not go to sleep.
-- Command to motion: five cycles in every step, against five or six on 10 Nov. Since #150 and
-  #170 the send follows the `write()` in the same turn.
+- Control loop: the max under load went from 40.5 ms (10 Nov, no priority) to 33.5 ms (3 Dec,
+  SCHED_FIFO). That fits the priority of #186, but the two days differ in more than the
+  priority: not isolated. With the busy loops the period spreads less than idle (sd 0.01
+  against 0.37 ms); why was not tested.
+- Command to motion: five cycles in all 20 steps, against five or six on 10 Nov. With the same
+  build, the CycloneDDS run had one step of six cycles, so six is still possible. ADR 0008 has
+  195 ms for `write()` to first motion (24 to 26 Nov, 10 steps, #133). Its method is not written
+  there, so it is not compared with the 166.8 ms here.
 - Serial turn: against 24 Nov the 72 ms intervals are gone (#188: no separate gripper request)
-  and the spread of the plain intervals went from 3.2 to 1.4 ms (#186). Against the three taps
+  and the spread of the plain intervals went from 3.2 to 1.4 ms. On 30 Nov it was already 1.6 to
+  1.7 ms without the priority of #186 and 1.4 to 1.9 ms with it, so the drop is not the
+  priority's. Against the three taps
   of 30 Nov with the same priority (3, 3 and 0 intervals over 40 ms with nothing between; p99
   36.1 to 36.8) 3 Dec has more late sends: 30, p99 37.8. The temperature logger and the
   `docker ps` loop did not run on 30 Nov; the cause was not isolated.
@@ -282,8 +298,9 @@ scripts of #52 (`ROS_DOMAIN_ID` 61, mission node and `move_group` on the laptop)
   while the driver sends). On 25 Nov the arm followed a `joint_trajectory_controller`
   trajectory without the tap; on 3 Dec it followed the swing of `sweep.sh` through the tap,
   with FIFO threads. Which of these halves the age was not tested.
-- Heartbeat: the halt requests took 96 to 139 ms against 60 to 106 on 13 Nov. Since #103 the
-  stop waits for its ack (37 ms).
+- Heartbeat: the halt requests took 96.0 to 139.0 ms (117.6 to 140.0 in the evening trials)
+  against 59.8 to 105.7 on 13 Nov. That fits the stop waiting for its ack since #103 (37 ms):
+  not isolated.
 - Tracking fault: the run of 17 Nov used 3 deg and a hand on the arm, and timed the stop from
   the fault line. The run of 3 Dec times it from the lag on the wire.
 
