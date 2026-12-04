@@ -19,6 +19,12 @@
 # THE SOFTWARE.
 
 
+# AI-generated (Claude, Anthropic).
+# Reviewed, and some parts updated by hand.
+# Prompt:
+#   #52: the arithmetic of the fault scripts, without ROS so it is unit-tested: the move and
+#   J1's limits, at rest, how far J1 went, how a run ended, the NaN held, pids from /proc.
+#   After the runs on the arm of 4 Dec 2026: the routes missing after the cut.
 """
 What the fault scripts of #52 compute, without ROS, so it is unit-tested (test_trial.py).
 

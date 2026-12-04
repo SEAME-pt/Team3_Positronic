@@ -19,6 +19,12 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 
+# AI-generated (Claude, Anthropic).
+# Reviewed, and some parts updated by hand.
+# Prompt:
+#   #52: fault 4, bad data on /forward_position_controller/commands while the script moves J1:
+#   one command past J1's upper limit, which the driver must refuse, or NaN, which the
+#   controller must drop. Give the arm back to arm_controller at the end.
 """
 Fault 4 of #52: bad data on the command topic while the arm moves.
 

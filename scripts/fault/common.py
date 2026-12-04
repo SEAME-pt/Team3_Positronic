@@ -19,6 +19,12 @@
 # THE SOFTWARE.
 
 
+# AI-generated (Claude, Anthropic).
+# Reviewed, and some parts updated by hand.
+# Prompt:
+#   #52: what every fault script shares: a node that waits for the supervisor and for Enter,
+#   moves J1 20 deg at 5 deg/s, injects the fault from inside, times the halt from /joint_states
+#   and /rosout, stops the arm itself when the fault did not, and logs every line with its time.
 """
 What the fault scripts of #52 share: the move, the instant of the fault, how the arm stopped.
 
