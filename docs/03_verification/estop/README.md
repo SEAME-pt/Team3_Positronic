@@ -1,7 +1,7 @@
 # Emergency stop under fault injection (#52)
 
-Evidence that the arm halts when something fails while it moves. Eight faults were injected on
-the real arm on 3 December 2026, each by a script of `scripts/fault`, 41 trials in all. Each
+Evidence that the arm halts when something fails while it moves. Seven faults were injected on
+the real arm on 3 December 2026, each by a script of `scripts/fault`, 38 trials in all. Each
 trial has a timestamped log in `data/`.
 
 In every trial J1 moves 20 deg out from where it stands (about 1 deg) and back, at about
@@ -21,8 +21,7 @@ as the row says.
 | Link between laptop and Jetson down for 5 s | `drop_link.py` | 3 | the supervisor, 300 ms without the mission heartbeat | 311 to 327 after the last heartbeat | 237 to 358 after the halt | 2.11 to 2.64 | 0.26 to 0.88 | STOPPED, HEARTBEAT_LOST |
 | Bad data: J1 commanded to 173 deg, past its limit | `bad_data.py limit` | 3 + 3 with the tap | the driver: it refuses the command and stops the arm (#34) | 35 to 38 | 31 to 55 after the stop frame | not seen | 0.35 to 0.53 after the stop frame | STOPPED, FAULT_DATA_LOST |
 | Bad data: NaN | `bad_data.py nan` | 3 | nothing, as designed: the controller drops the message | dropped in 4 to 6 | the arm goes on to its last good command | 0.43 to 0.79 | no halt | MONITORING |
-| Supervisor killed | `kill_supervisor.py` | 10 | the driver's dead-man check, 500 ms without the supervisor heartbeat (#136) | 488 to 527 | 31 to 36 after the stop frame | 2.55 to 2.90 up to the fault 4 line | 0.00 to 0.26 after the stop frame | killed by the script |
-| Driver killed (not in the issue) | `kill_driver.py` | 3 | nothing: no software is left to stop it | the supervisor sees it in 191 to 212 | the arm goes on towards the last target sent | not seen | no stop | STOPPED, FAULT_DATA_LOST, hardware not stopped |
+| Supervisor killed | `kill_node.py safety_supervisor` | 10 | the driver's dead-man check, 500 ms without the supervisor heartbeat (#136) | 488 to 527 | 31 to 36 after the stop frame | 2.55 to 2.90 up to the fault 4 line | 0.00 to 0.26 after the stop frame | killed by the script |
 
 Where each column comes from:
 
@@ -52,8 +51,11 @@ Where each column comes from:
 - **Stop command.** The supervisor answers its stop service, deactivates the hardware component
   (the driver sends the stop to the arm), cancels the goals and switches the controllers off. The
   three halt requests were answered in 92 to 120 ms.
-- **`move_group` killed.** The controller already has the trajectory, so the arm goes on after
-  the kill. The script sends a stop 1 s later and the arm halts as in the first case.
+- **`move_group` killed.** The move is the script's own goal to `arm_controller`, not one
+  `move_group` sent. The case shows that nothing reacts when `move_group` dies and that a goal
+  already in the controller goes on: an action server does not cancel a goal when its client
+  dies. A trajectory that `move_group` itself was executing was not tested. The script sends a
+  stop 1 s after the kill and the arm halts as in the first case.
 - **Mission node killed.** The supervisor says "No mission heartbeat for 3xx ms (limit 300 ms)"
   and halts. From the last heartbeat it received to the halt: 307.9 to 325.7 ms. From the halt to
   J1 at rest: 213.8 to 335.2 ms, and 415.4 ms in the fifth trial. On the serial tap servo 1 did
@@ -95,16 +97,6 @@ Where each column comes from:
   `/joint_states` stops with the fault, so the stop is read from the serial tap: the ack of the
   stop frame ends 36.5 to 39.3 ms after it and servo 1 stands still in its first status frame
   after the stop, 31 to 36 ms after it.
-- **Driver killed.** Added to the issue's list to see the worst case. `ros2_control_node` is
-  killed with `kill -9`. The supervisor sees the driver's data stop and halts on FAULT_DATA_LOST
-  in about 200 ms, but its three halt requests get no answer (500 ms each) and about 1.75 s after
-  the kill it ends with "Stopped (FAULT_DATA_LOST), but the hardware component did not confirm
-  it: THE ARM MAY STILL MOVE. Cut the servo power." No stop frame goes to the arm. The arm went
-  on towards the last target the driver had sent and stood 0.82 to 0.91 deg short of it (J1 read
-  at 7.64 to 7.73 deg with pymycobot, last target 8.55 deg). That target was only 1.6 to 1.8 deg
-  ahead of servo 1, because `arm_controller` sends the trajectory one point per period. A single
-  far target (`forward_position_controller`, pymycobot) would be run to its end in the same way.
-  Only the power plug stops the arm in this case.
 
 ## Conditions
 
@@ -117,9 +109,20 @@ Where each column comes from:
 - Arm folded at its rest pose, gripper mounted, factory servo registers, the hottest servo at 43
   to 46 degC at the end of each trial (two single readings of 48 degC on J1).
 - Two people, one with a hand on the power plug, bench clear.
-- The mission node, supervisor and driver cases, and three more limit trials, ran with the serial
-  tap. After each of those
-  trials the driver was stopped and the arm's angles were read with pymycobot.
+- The mission node and supervisor cases, and three more limit trials, ran with the serial tap.
+  After each of those trials the driver was stopped and the arm's angles were read with
+  pymycobot.
+- The scripts changed after these trials, and the version here ran with `backend:=fake` on
+  4 December, not on the arm. What changed:
+  - The node cases are one script, `kill_node.py` (the supervisor case was
+    `kill_supervisor.py`).
+  - A run needs a terminal for its Enter. On 3 December the Enter came from a pipe, with the two
+    people at the bench.
+  - A case fails when the supervisor halts for another reason than the case's, when the
+    hardware component does not confirm the halt, and in the limit case without the driver's
+    "Command refused" line.
+  - "Arm at rest" is read from the rest the run ends in. On 3 December it was the first three
+    messages at rest after the fault.
 
 ## How a trial runs
 
@@ -140,7 +143,7 @@ Where each script runs:
 | `stop.py`, `kill_node.py mission_node`, `bad_data.py` | laptop, in the container of the mission node |
 | `kill_node.py move_group` | laptop, in the container of `move_group` |
 | `drop_link.py INTERFACE` | laptop, in a container with `NET_ADMIN` and `iproute2` |
-| `kill_supervisor.py`, `kill_driver.py` | Jetson, in the container of the driver |
+| `kill_node.py safety_supervisor` | Jetson, in the container of the driver |
 
 A script that kills a process must run in that process's container: it reads the pid from
 `/proc`.
@@ -165,10 +168,15 @@ repository.
 
 ## Without the arm
 
-Before the arm, on 3 December, the stop, `move_group`, limit, NaN and driver cases ran with
+Before the arm, on 3 December, the stop, `move_group`, limit and NaN cases ran with
 `backend:=fake` on the laptop, and the link case with the fake driver on the Jetson, because it
 needs two machines. The mission node and supervisor cases ran with `backend:=fake` on
 28 November, with the first version of the scripts. None was run in Gazebo.
+
+The scripts as they are here ran with `backend:=fake` on 4 December, on one laptop: the stop,
+mission node, `move_group`, limit, NaN and supervisor cases, each ending as on the arm, and a run
+without a terminal, which the script refuses. The link case was not run again: it needs two
+machines.
 
 ## Not measured
 
