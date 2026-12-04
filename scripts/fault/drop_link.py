@@ -96,11 +96,11 @@ def run(node: FaultRun, interface: str) -> None:
     # A message that arrived a second into the cut: the link to the Jetson was never down.
     if node.samples[-1].at >= node.fault_at + 1.0:
         node.say(f'/joint_states kept coming: {interface} is not the link to the Jetson')
-        node.failed = True
+        node.halt_now()
     elif not node.spin_until(lambda: len(node.samples) > seen
                              and node.mode_is(SafetyStatus.MODE_STOPPED), BACK_S):
         node.say(f'nothing from the Jetson, or no halt, {BACK_S:.0f} s after the link came back')
-        node.failed = True
+        node.halt_now()
     elif node.status is not None:
         stamp = node.status.stamp.sec + node.status.stamp.nanosec * 1e-9
         node.say(f'cut -> supervisor STOPPED: {node.since_fault(stamp + offset)} ms')

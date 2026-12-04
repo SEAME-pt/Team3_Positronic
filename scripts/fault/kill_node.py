@@ -36,7 +36,8 @@ move_group         (laptop) The move is this script's own goal to arm_controller
                    and that a goal already in the controller goes on (an action server does
                    not cancel a goal when its client dies). The script prints the arm's speed
                    STOP_AFTER_S after the kill, then calls the stop service. The time printed
-                   is from that stop to zero velocity.
+                   is from that stop to zero velocity. An arm that did not go on fails the
+                   case.
 safety_supervisor  (Jetson) The driver gets no heartbeat for supervisor_timeout_ms (500),
                    halts the arm and latches fault 4 (#136). Its controllers go down with it,
                    so /joint_states stops: the time printed is to the driver's fault line and
@@ -81,6 +82,8 @@ def run(node: FaultRun, name: str) -> None:
         went_on = 'nothing stopped it' if speed >= MOVING_DEG_S else 'it did NOT go on'
         node.say(f'{STOP_AFTER_S:.0f} s after the kill the arm moves at {speed:.1f} deg/s: '
                  f'{went_on}')
+        # The case is that the arm goes on: one that stopped by itself is no pass.
+        node.failed = speed < MOVING_DEG_S
         node.call_stop()
     if name == 'safety_supervisor':
         # A supervisor that was killed cannot say its final state.
