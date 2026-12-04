@@ -3,7 +3,8 @@
 Evidence that the arm halts when something fails while it moves. Seven faults were injected on
 the real arm on 3 December 2026, each by a script of `scripts/fault`, 38 trials in all, and
 again on 4 December, one trial of each case and two of the link case, with the scripts as they
-are here but for the route check of `drop_link.py`. The stop, `move_group` and link cases then
+are here but for the route check of `drop_link.py` and the wait for the refusal in
+`bad_data.py`. The stop, `move_group` and link cases then
 ran with CycloneDDS, the RMW of #231: five trials. Each trial has a timestamped log in `data/`.
 
 In every trial J1 moves 20 deg out from where it stands (about 1 deg) and back, at about
@@ -115,7 +116,8 @@ Where each column comes from:
   After each of those trials the driver was stopped and the arm's angles were read with
   pymycobot.
 - The scripts changed after these trials. The version here, but for the route check of
-  `drop_link.py`, ran on the arm on 4 December (next section). What changed:
+  `drop_link.py` and the wait for the refusal in `bad_data.py`, ran on the arm on 4 December
+  (next section). What changed:
   - The node cases are one script, `kill_node.py` (the supervisor case was
     `kill_supervisor.py`).
   - A run needs a terminal for its Enter. On 3 December the Enter came from a pipe, with the two
@@ -128,7 +130,7 @@ Where each column comes from:
 
 ## Again on 4 December, before the route check of `drop_link.py`
 
-One trial of each case and two of the link case, run as on 3 December (next section) with the
+One trial of each case and two of the link case, run as on 3 December ("How a trial runs") with the
 same build, Fast DDS, `ROS_DOMAIN_ID` 61 and `thermal_park:=false`, without the serial tap. No
 person typed the Enter: the runner gave it through a terminal of `script`, with a person at the
 plug. So these runs are no evidence for the check that a person answers. The hottest servo was
@@ -234,10 +236,16 @@ Before the arm, on 3 December, the stop, `move_group`, limit and NaN cases ran w
 needs two machines. The mission node and supervisor cases ran with `backend:=fake` on
 28 November, with the first version of the scripts. None was run in Gazebo.
 
-The scripts as they are here ran with `backend:=fake` on 4 December, on one laptop: the stop,
-mission node, `move_group`, limit, NaN and supervisor cases, each ending as on the arm, and a run
-without a terminal, which the script refuses. The link case was not run again: it needs two
-machines. The route check of `drop_link.py` was run neither here nor on the arm.
+The scripts as they are here, but for the two checks below, ran with `backend:=fake` on
+4 December, on one laptop: the stop, mission node, `move_group`, limit, NaN and supervisor cases,
+each ending as on the arm, and a run without a terminal, which the script refuses. The link case
+was not run again: it needs two machines.
+
+- The route check of `drop_link.py` was run neither here nor on the arm.
+- The wait for the refusal in `bad_data.py` (`REFUSE_S`, 0.5 s): the limit case ran again with
+  it, with `backend:=fake`, and ended with exit code 0, "Command refused" 8 ms after the bad
+  command. The other path, the script stopping the arm when no refusal comes in time, ran
+  nowhere: the driver refuses on the arm and with `backend:=fake`. `refused()` is unit-tested.
 
 ## Not measured
 
