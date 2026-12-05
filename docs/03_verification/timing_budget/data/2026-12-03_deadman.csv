@@ -1,0 +1,6 @@
+trial,run,kill_to_fault4_line_ms,kill_to_last_joint_state_ms,last_heartbeat_stamp_to_fault4_line_ms,last_joint_state_to_fault4_line_ms,j1_speed_at_last_joint_state_deg_s,next_joint_state_after_s,heartbeat_interval_mean_ms,heartbeat_interval_max_ms
+1,20261203_152225,521,489,527.8,33.3,5.75,41.0,20.0,22.1
+2,20261203_152333,524,487,520.3,33.3,5.57,41.0,20.0,21.5
+3,20261203_152436,522,487,523.5,33.4,5.84,42.0,19.9,21.5
+4,20261203_152541,513,476,511.7,33.4,5.04,43.7,20.0,21.0
+5,20261203_152647,520,487,530.6,33.4,5.49,,20.0,21.0

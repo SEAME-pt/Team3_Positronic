@@ -1,0 +1,5 @@
+tap_fix182.csv: stop frame at 795.924 s, last send 16.8 ms before it, sends after it: 0
+  end of the stop ack: 37.3 ms after the stop frame
+  torque off frame to the servos, end: 99.5 ms after the stop frame
+  end of the power off ack: 99.5 ms after the stop frame
+  power off frame written: 38.6 ms after the stop frame
