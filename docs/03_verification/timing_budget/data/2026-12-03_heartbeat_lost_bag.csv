@@ -1,0 +1,6 @@
+trial,last_heartbeat_received_to_halting_stamp_ms,supervisor_log_ms,halt_line_to_inactive_line_ms,j1_still_from_ms,j1_travel_after_halt_deg,mission_heartbeat_interval_mean_ms
+1,315.9,311,50.2,138.6,0.88,40.1
+2,314.4,310,40.4,179.8,0.79,40.0
+3,304.8,301,47.3,159.2,0.88,40.0
+4,308.0,306,49.1,455.8,0.70,40.0
+5,326.2,317,65.9,140.7,0.79,40.0

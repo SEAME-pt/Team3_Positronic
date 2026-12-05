@@ -1,0 +1,4 @@
+trial,j1_start_deg,first_new_target_to_stop_ms,send_over_limit_to_stop_ms,read_that_saw_it_to_stop_ms,stop_to_ack_end_ms,max_lag_deg,bag_error_at_clock_start_deg,bag_clock_start_to_latch_ms,bag_clock_start_to_fault_code_2_ms,bag_clock_start_to_fault_line_ms
+1,3.25,401.0,334.2,300.9,36.9,1.98,1.0004,301.0,300.9,300.1
+2,6.24,403.0,336.0,299.7,36.9,2.03,1.0005,302.0,302.3,300.2
+3,9.40,402.7,335.8,302.3,37.3,2.08,1.0003,302.7,302.4,300.4
