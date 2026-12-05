@@ -1,0 +1,26 @@
+tap_fix182.csv
+  sends: 18097, from 4.3 to 795.9 s of the tap
+  period, every interval in the stream  ms: n=18095 mean 43.7 p50 33.3 p99 75.7 min 15.2 max 104.5 sd 19.52
+  period, nothing between the two sends ms: n=12391 mean 30.7 p50 31.8 p99 36.2 min 15.2 max 52.8 sd 3.16
+  period, another request between them  ms: n=5704 mean 71.9 p50 72.4 p99 77.8 min 30.4 max 104.5 sd 5.01
+  intervals over 40 ms: 17 with nothing between, 5626 with another request between
+  intervals of 200 ms or more, left out: 1 (1037 ms at 436.5 s)
+  send to the end of its ack        ms: n=18097 mean 2.0 p50 2.0 p99 3.7 min 1.1 max 65.3 sd 0.82
+  send to the end of the sync-write ms: n=18097 mean 19.0 p50 18.8 p99 27.1 min 8.1 max 65.3 sd 4.01
+  sends with no sync-write before the next send: 0; with one later than the echo timeout (60 ms): 1 (65.3 ms at 436.5 s); together 1 of 18097 (0.006 %)
+tap_fix182.csv
+  sends: 18097, no sync-write before the next send: 0
+  stream: 9448 sends in 432.2 s, 21.9/s
+  send interval  ms: p50 33.3 p90 73.2 p99 75.8 max 104.5; over 40 ms: 3525 (37.3 %)
+  sends in the stream with a get_angles before the next send: 3519 (37.2 %)
+  send_to_poll   ms: n=3519 mean 43.6 p50 43.4 p99 48.0 min 31.1 max 63.9
+  sync_write_end ms: n=18097 mean 19.0 p50 18.8 p99 27.1 min 8.1 max 65.3
+  poll_after_sw  ms: n=5706 mean 24.7 p50 25.1 p99 33.8 min 0.0 max 281.7
+  get_angles written before the sync-write ended: 0
+  sync-writes ending later than 30 ms: 6
+    at      5.6 s: sync-write ended 30.9 ms, get_angles at nan ms
+    at    273.7 s: sync-write ended 35.2 ms, get_angles at 47.6 ms
+    at    296.3 s: sync-write ended 37.2 ms, get_angles at nan ms
+    at    433.8 s: sync-write ended 31.1 ms, get_angles at 42.4 ms
+    at    436.5 s: sync-write ended 65.3 ms, get_angles at 65.3 ms
+    at    549.4 s: sync-write ended 30.6 ms, get_angles at 41.8 ms
