@@ -108,9 +108,14 @@ TEST(Types, CommandIdValues)
   EXPECT_EQ(id(pp::CommandId::POWER_ON), 0x10);
   EXPECT_EQ(id(pp::CommandId::POWER_OFF), 0x11);
   EXPECT_EQ(id(pp::CommandId::RELEASE_ALL_SERVOS), 0x13);
+  EXPECT_EQ(id(pp::CommandId::SET_FRESH_MODE), 0x16);
   EXPECT_EQ(id(pp::CommandId::GET_ANGLES), 0x20);
   EXPECT_EQ(id(pp::CommandId::SEND_ANGLES), 0x22);
   EXPECT_EQ(id(pp::CommandId::STOP), 0x29);
+  EXPECT_EQ(id(pp::CommandId::SET_SERVO_DATA), 0x52);
+  EXPECT_EQ(id(pp::CommandId::GET_SERVO_DATA), 0x53);
+  EXPECT_EQ(id(pp::CommandId::GET_GRIPPER_VALUE), 0x65);
+  EXPECT_EQ(id(pp::CommandId::SET_GRIPPER_VALUE), 0x67);
   EXPECT_EQ(id(pp::CommandId::GET_SERVO_TEMPS), 0xE5);
 }
 

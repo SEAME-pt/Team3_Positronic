@@ -69,6 +69,22 @@ Run it from `~/captures`, not from `~/mimesis/<you>`: `make nano-*` mirrors that
 
 The script stops for Enter before every step that depends on a person, and takes about 5 minutes.
 
+## Servo data capture (#160)
+
+`capture_servo_data.py` records `get_servo_data` (0x53) and `set_servo_data` (0x52), which the
+driver needs to check and write the servo gains at startup. It writes
+`frames_servo_data_<date>_<time>.txt`. Run it like `capture_frames.py` (same host, same port
+checks, from `~/captures`), with the arm powered and at rest. It sends no motion command.
+
+| Step | What happens | What it answers |
+|---|---|---|
+| 1 | `get_servo_data` of registers 3, 21, 22, 23, 24, 26, 27 on J1 to J6 | Length of the 0x53 reply; are the joint and address echoed? |
+| 2 | `get_servo_data` of register 99 (not in the table) on J1 | What a read with no register returns |
+| 3 | J5 register 21 read, written with the same value in a 1 s raw window, read again | Does 0x52 get an ack, and when? |
+
+The write changes nothing (it writes the value the register already holds), and the script asks
+for Enter before it. Copy the capture to `src/positronic_protocol/test/data/`.
+
 ## How it works
 
 ```
