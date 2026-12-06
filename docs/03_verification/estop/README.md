@@ -74,9 +74,7 @@ Where each column comes from:
   look the same: the last send 17 to 30 ms before the stop frame (21 and 17 ms in trials 6 and
   10), one sync-write from the Atom to the servos 37 to 40 ms after it, then only requests.
   Servo 1 comes to rest short of the last goal it was given, 10 to 15 steps here, and at the
-  stop frame it was 15 to 16 steps behind that goal, so it went 0 to 6 steps further. In the
-  supervisor-killed trials it came to rest 13 to 15 steps short. Why it rests nearer the goal
-  in some trials than in others is not known
+  stop frame it was 15 to 16 steps behind that goal, so it went 0 to 6 steps further
   ([After the halt](#after-the-halt-servo-1-goes-on-to-the-last-target-236)).
 - **Link down.** The script sets the laptop's interface to the Jetson down for 5 s. The
   supervisor loses the mission heartbeat and halts, as in the case before. When the link is
@@ -108,21 +106,18 @@ Where each column comes from:
   `/joint_states` stops with the fault, so the stop is read from the serial tap: the ack of the
   stop frame ends 36.5 to 39.3 ms after it and servo 1 stands still in its first status frame
   after the stop, 31 to 36 ms after it.
-- **Driver killed (#236).** `ros2_control_node` is killed with `kill -9` 1.5 s into the move.
-  The supervisor says "No usable driver/fault_code on '/dynamic_joint_states' for 2xx ms" and
-  halts on FAULT_DATA_LOST, but its three halt requests go to a controller manager that is
-  gone: each waits 500 ms ("No answer to HARDWARE_INACTIVE in 500 ms: going on without it"),
-  and the supervisor ends STOPPED about 1.55 s after the halt, without the hardware's
-  confirmation. The script expects no confirmation in this case and says so. No stop frame goes
-  to the arm and nothing else does: the driver's last frame is a send_angles with J1 at 8.55 deg,
-  in all three trials. Servo 1 was then 16 steps (1.4 deg) behind the goal the Atom wrote for it,
-  at about 5 deg/s.
+- **Driver killed (#236).** `ros2_control_node` is killed with `kill -9`. The supervisor says
+  "No usable driver/fault_code on '/dynamic_joint_states' for 2xx ms" and halts on
+  FAULT_DATA_LOST, but its three halt requests go to a controller manager that is gone: each
+  waits 500 ms, and the supervisor ends STOPPED about 1.55 s after the halt, without the
+  hardware's confirmation, as the script expects. No stop frame goes to the arm and nothing
+  else does: the driver's last frame is a send_angles with J1 at 8.55 deg, in all three trials.
+  Servo 1 was then 16 steps (1.4 deg) behind the goal the Atom wrote for it, at about 5 deg/s.
   After the kill the tap ends, because `proxy_tap.py` stops when the driver closes its end of the
-  port, and nothing else asks the Atom for its servos: no status frame of servo 1, and
-  `/joint_states` stops. pymycobot read J1 at 7.64 to 7.73 deg after each trial, standing:
-  0.82 to 0.91 deg short of the last target, about 0.4 to 0.5 deg further than its last status
-  frame. The script ended with exit code 0 in the three trials and in the two runs with the
-  fake backend. Nothing in software can stop the arm in this case: only the power plug.
+  port, and nothing else asks the Atom for its servos. pymycobot read J1 at 7.64 to 7.73 deg
+  after each trial, standing: 0.82 to 0.91 deg short of the last target, about 0.4 to 0.5 deg
+  further than its last status frame. Exit code 0 in the three trials and in the two runs with
+  the fake backend. Only the power plug stops the arm here.
 
 ## Conditions
 
@@ -225,26 +220,22 @@ What servo 1 does:
   target (registers 67-68, bytes 16-17 of its status frame) reaches that goal in a median 24 ms
   at 5 deg/s and 55 ms at 15 deg/s, and its position follows about 11 steps + 60 ms × its speed
   in steps/s behind it, 14 steps at 5 deg/s and 21 at 15 (factory gains P 15, D 20, I 0).
-- After a halt servo 1 goes on to its own target and comes to rest 9 to 15 steps short of it.
 - The Atom's stop writes goal 2048, speed 0 and acceleration 0 to every servo 37 to 40 ms after
   the stop frame. Servo 1's own target then stops, about 10 steps further if it was still
-  moving. With the driver's stream that
-  target has already reached the last goal, so the stop changes nothing: in 7 of the 28
-  pymycobot trials at 15 deg/s without a fix the stop never reached the servos, and servo 1
-  went 0.20 to 1.86 deg, against 0.35 to 2.14 deg in the 21 where it did.
+  moving. With the driver's stream that target has already reached the last goal, so the stop
+  changes nothing: in 7 of the 28 pymycobot trials at 15 deg/s without a fix the stop never
+  reached the servos, and servo 1 went 0.20 to 1.86 deg, against 0.35 to 2.14 deg in the 21
+  where it did.
 - With one far target the stop does cut the move. In 7 pymycobot trials with one send_angles,
   stopped during the move at about 20 deg/s, the Atom's stop reached the servos 38 ms after the
   stop frame, and servo 1's own target went 10 to 11 steps further and stood still 78 to 107 ms
   after it. Servo 1 went 3.5 to 3.8 deg and came to rest 10 to 11 steps short of its own target,
-  10.4 to 11.0 deg short of the goal. These trials are not in the CSV. With the driver killed
-  no stop is sent, so a far target (`forward_position_controller`) would be run to its end: not
-  measured.
+  10.4 to 11.0 deg short of the goal. These trials are not in the CSV.
 
-So with the driver's stream the travel after the halt is how far servo 1 is behind its last
-goal, less 9 to 15 steps. That goal is the trajectory's point of the last period: after any
-halt J1 goes on to the last target the driver sent and stops short of it. The travel grows
-with the speed, and with anything that holds J1 back during the move (a load, a hand: not
-measured). Time 0 is the stop frame:
+So with the driver's stream, after any halt J1 goes on to the last target the driver sent (the
+trajectory's point of the last period) and comes to rest 9 to 15 steps short of it. The travel
+is how far servo 1 was behind it, less those steps: it grows with the speed, and with anything
+that holds J1 back during the move (a load, a hand: not measured). Time 0 is the stop frame:
 
 | Trials | n | Speed, deg/s | Travel after time 0, deg | Short of the last goal, steps |
 |---|---|---|---|---|
@@ -266,8 +257,7 @@ inside its limits. The 9 steps are the error at rest of the factory gains: with 
 frames of servo 1 in the 1.4 s after the stop (at 2.1 s it was 11 steps short of its last
 goal), and the 36 pymycobot trials with a stop frame of the morning of 4 December, run before
 the CSV. In the 12 of them that streamed at 5 deg/s servo 1 ended 9 to 12 steps short of its
-last goal. The driver-killed trials, read with pymycobot, ended 0.82 to 0.91 deg short of the
-last target.
+last goal.
 
 **Three fixes in the driver were tried and none is kept.** Each ran with pymycobot, first at
 5 deg/s, then at 15. None held servo 1 better than the stop alone: J1, read with pymycobot after
@@ -334,7 +324,7 @@ python3 scripts/fault/stop.py
 | `2026-12-04_cyclonedds.txt`, `2026-12-04_cyclonedds_halts.csv` | The trials with CycloneDDS, as the two files above. |
 | `2026-12-03_stop_on_wire.csv` | The stop frame on the serial tap for the mission node, supervisor and limit trials: the last send before it, the end of its ack, when servo 1 stood still within one step and how far it went. |
 | `2026-12-04_driver_killed.txt`, `2026-12-04_driver_killed_halts.csv` | The three driver-killed trials: the lines the script printed, and the lines of `halt_latency.py`. There `halt_ms` counts up to STOPPED, after the three requests of 500 ms. |
-| `2026-12-04_after_the_halt.csv` | #236: one row per trial with the tap, servo 1 after the halt. Columns: `date`, `trial`, `source`, `speed_deg_s` (asked), `fix`, `measured_deg_s` (servo 1's speed over the 300 ms before time 0), `travel_deg` (from its position at time 0, extrapolated with that speed, to its last position within 1.4 s), `back_deg` (how far it came back from the furthest point), `last_goal` (servo 1's goal in the Atom's last sync-write before time 0, steps), `last_sent` (J1 of the last send, steps), `short_steps` (how far short of `last_goal` it ended, negative past it). |
+| `2026-12-04_after_the_halt.csv` | #236: one row per trial of the bound, servo 1 after the halt. Columns: `date`, `trial`, `source`, `speed_deg_s` (asked), `fix`, `measured_deg_s` (servo 1's speed over the 300 ms before time 0), `travel_deg` (from its position at time 0, extrapolated with that speed, to its last position within 1.4 s), `back_deg` (how far it came back from the furthest point), `last_goal` (servo 1's goal in the Atom's last sync-write before time 0, steps), `last_sent` (J1 of the last send, steps), `short_steps` (how far short of `last_goal` it ended, negative past it). |
 
 The bags, the driver logs and the taps are evidence for the pull request, not for the
 repository.

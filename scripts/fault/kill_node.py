@@ -43,11 +43,9 @@ safety_supervisor  (Jetson) The driver gets no heartbeat for supervisor_timeout_
                    so /joint_states stops: the time printed is to the driver's fault line and
                    to the last /joint_states, not to zero velocity.
 ros2_control_node  (Jetson) The driver (#236). Nothing is left to send a stop. The supervisor
-                   halts on FAULT_DATA_LOST, but its requests go to a controller manager that
-                   is gone, so the hardware never confirms the halt: the case expects that.
-                   The arm goes on to the target of the last send_angles, about 1.4 deg ahead
-                   of J1 at 5 deg/s, and stops short of it. /joint_states stops with the
-                   driver: where the arm ended is read with pymycobot after the run.
+                   halts on FAULT_DATA_LOST, but the hardware never confirms it: the case
+                   expects that. The arm goes on to the last target sent. /joint_states stops
+                   with the driver: where the arm ended is read with pymycobot after the run.
 
 At the end the script says how to bring the node back.
 """
