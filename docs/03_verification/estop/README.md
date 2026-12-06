@@ -230,7 +230,7 @@ What servo 1 does:
   stopped during the move at about 20 deg/s, the Atom's stop reached the servos 38 ms after the
   stop frame, and servo 1's own target went 10 to 11 steps further and stood still 78 to 107 ms
   after it. Servo 1 went 3.5 to 3.8 deg and came to rest 10 to 11 steps short of its own target,
-  10.4 to 11.0 deg short of the goal. These trials are not in the CSV.
+  10.4 to 11.0 deg short of the goal. These trials are not among the 123 of the bound below.
 
 So with the driver's stream, after any halt J1 goes on to the last target the driver sent (the
 trajectory's point of the last period) and comes to rest 9 to 15 steps short of it. The travel
@@ -250,14 +250,14 @@ In the mission node trials servo 1's last step came 84 to 302 ms after the stop 
 
 **The bound.** In the 123 trials, the fixes below included, all with servo 1's factory gains,
 servo 1 never went past the last goal written before time 0: it came to rest at least 9 steps
-(0.79 deg) short of it. One row per trial in `data/2026-12-04_after_the_halt.csv`. Every target
-the driver sends has passed its joint limit check (#34), so with these gains a halt leaves J1
+(0.79 deg) short of it. One row per trial is in the pull request of #236. Every target the
+driver sends has passed its joint limit check (#34), so with these gains a halt leaves J1
 inside its limits. The 9 steps are the error at rest of the factory gains: with the gains of
-#160 the bound is not measured. Left out of the CSV: `stream15_hold_h4`, with only 3 status
+#160 the bound is not measured. Left out of the 123: `stream15_hold_h4`, with only 3 status
 frames of servo 1 in the 1.4 s after the stop (at 2.1 s it was 11 steps short of its last
 goal), and the 36 pymycobot trials with a stop frame of the morning of 4 December, run before
-the CSV. In the 12 of them that streamed at 5 deg/s servo 1 ended 9 to 12 steps short of its
-last goal.
+the table per trial. In the 12 of them that streamed at 5 deg/s servo 1 ended 9 to 12 steps
+short of its last goal.
 
 **Three fixes in the driver were tried and none is kept.** Each ran with pymycobot, first at
 5 deg/s, then at 15. None held servo 1 better than the stop alone: J1, read with pymycobot after
@@ -324,10 +324,9 @@ python3 scripts/fault/stop.py
 | `2026-12-04_cyclonedds.txt`, `2026-12-04_cyclonedds_halts.csv` | The trials with CycloneDDS, as the two files above. |
 | `2026-12-03_stop_on_wire.csv` | The stop frame on the serial tap for the mission node, supervisor and limit trials: the last send before it, the end of its ack, when servo 1 stood still within one step and how far it went. |
 | `2026-12-04_driver_killed.txt`, `2026-12-04_driver_killed_halts.csv` | The three driver-killed trials: the lines the script printed, and the lines of `halt_latency.py`. There `halt_ms` counts up to STOPPED, after the three requests of 500 ms. |
-| `2026-12-04_after_the_halt.csv` | #236: one row per trial of the bound, servo 1 after the halt. Columns: `date`, `trial`, `source`, `speed_deg_s` (asked), `fix`, `measured_deg_s` (servo 1's speed over the 300 ms before time 0), `travel_deg` (from its position at time 0, extrapolated with that speed, to its last position within 1.4 s), `back_deg` (how far it came back from the furthest point), `last_goal` (servo 1's goal in the Atom's last sync-write before time 0, steps), `last_sent` (J1 of the last send, steps), `short_steps` (how far short of `last_goal` it ended, negative past it). |
 
-The bags, the driver logs and the taps are evidence for the pull request, not for the
-repository.
+The bags, the driver logs, the taps and the table per trial of the bound (#236) are evidence
+for the pull request, not for the repository.
 
 ## Without the arm
 
