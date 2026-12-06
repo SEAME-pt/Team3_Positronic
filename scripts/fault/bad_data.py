@@ -19,6 +19,12 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 
+# AI-generated (Claude, Anthropic).
+# Reviewed, and some parts updated by hand.
+# Prompt:
+#   #52: fault 4, bad data on /forward_position_controller/commands while the script moves J1:
+#   one command past J1's upper limit, which the driver must refuse, or NaN, which the
+#   controller must drop. Give the arm back to arm_controller at the end.
 """
 Fault 4 of #52: bad data on the command topic while the arm moves.
 
@@ -34,7 +40,8 @@ swaps it with arm_controller and moves J1 with small steps at RATE_HZ. Then:
 limit  one command with J1 past its upper limit. The driver refuses it and halts the arm (#34);
        its controllers go down with it, so /joint_states stops: the script prints the time
        from the bad command to the driver's "Command refused" line and to the last
-       /joint_states, not to zero velocity.
+       /joint_states, not to zero velocity. Without that line within REFUSE_S the script
+       stops the arm itself and the case fails.
 nan    J1 = NaN for HOLD_S. It never reaches the driver: forward_position_controller drops
        every message with a value that is not finite (its WARN "Non-finite value received.
        Dropping message"), so the arm holds the last good command and nothing halts. The script
@@ -57,7 +64,7 @@ from controller_manager_msgs.srv import (
     ConfigureController, ListControllers, LoadController, SwitchController, UnloadController)
 from positronic_interfaces.msg import SafetyStatus
 from std_msgs.msg import Float64MultiArray
-from trial import held, JOINTS, MOVE_DEG, MOVE_S, MOVE_SPEED_DEG_S
+from trial import held, JOINTS, MOVE_DEG, MOVE_S, MOVE_SPEED_DEG_S, refused
 
 ARM = 'arm_controller'
 FORWARD = 'forward_position_controller'
@@ -65,6 +72,9 @@ RATE_HZ = 30.0
 PAST_LIMIT_DEG = 5.0
 # The NaN is sent this long, at RATE_HZ: the arm must hold through all of it.
 HOLD_S = 1.0
+# The driver's "Command refused" came 9 to 38 ms after the bad command on 3 and 4 Dec 2026,
+# from the Jetson over Wi-Fi. Without it by then, the arm goes for the bad target.
+REFUSE_S = 0.5
 
 
 def call(node, service, name, request):
@@ -183,8 +193,7 @@ def report_nan(node, last_good):
 
 def check_refused(node):
     """Fail the case without the driver's "Command refused": something else halted the arm."""
-    if not any(at >= node.fault_at and text.startswith('Command refused')
-               for at, _, _, text in node.lines):
+    if not refused(node.lines, node.fault_at):
         node.say('NO "Command refused" line from the driver after the bad command: '
                  'RESULT: FAILED')
         node.failed = True
@@ -208,6 +217,9 @@ def run(node: FaultRun, kind: str) -> None:
         if kind == 'nan':
             report_nan(node, last_good)
         else:
+            # Without a refusal the arm goes for the bad target: stop it now, not after WAIT_S.
+            if not node.spin_until(lambda: refused(node.lines, node.fault_at), REFUSE_S):
+                node.halt_now()
             # The driver halts itself, so the supervisor stops for the data it lost.
             node.report(SafetyStatus.REASON_FAULT_DATA_LOST)
             check_refused(node)

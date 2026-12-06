@@ -37,6 +37,8 @@
 # Then, after the runs on the arm of 4 Dec 2026: the routes drop_link.py needs back after the
 #   cut, on the table of the laptop of that day: the same table, none, the default route alone,
 #   another subnet.
+# Then, after the bot's review of 4 Dec 2026 evening: the driver's "Command refused" after the
+#   fault, exactly at it, before it, another line, no line.
 # Then, for #236: the halt each case expects, with the driver killed wanting no confirmation
 #   from the hardware: the halt as expected, the wrong reason with and without the hardware, a
 #   confirmation where none can come, none where one must, both wrong.
@@ -246,6 +248,24 @@ def test_held_when_j1_was_past_the_command():
     assert not trial.held(-trial.HELD_DEG - 0.01, 1.0)
     assert trial.held(0.18, -1.0)
     assert not trial.held(0.2, -1.0)
+
+
+# The refusal of the limit trials of 3 Dec 2026, as common.py keeps a /rosout line.
+DRIVER = 'controller_manager.hardware_component.system.positronic_arm'
+REFUSAL = ("Command refused, arm halted: joint 'joint2_to_joint1' = 3.0194 rad (173.00 deg), "
+           'above upper limit')
+
+
+@pytest.mark.parametrize('lines, expected', [
+    ([(10.03, 40, DRIVER, REFUSAL)], True),
+    ([(10.0, 40, DRIVER, REFUSAL)], True),
+    ([(9.99, 40, DRIVER, REFUSAL)], False),
+    ([(10.03, 30, 'controller_manager', 'Not acceptable command interfaces combination')], False),
+    ([], False),
+])
+def test_refused(lines, expected):
+    """Check the refusal after the fault, exactly at it, before it, another line and none."""
+    assert trial.refused(lines, 10.0) is expected
 
 
 def test_pids_named(tmp_path):

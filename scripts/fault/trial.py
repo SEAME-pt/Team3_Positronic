@@ -19,6 +19,12 @@
 # THE SOFTWARE.
 
 
+# AI-generated (Claude, Anthropic).
+# Reviewed, and some parts updated by hand.
+# Prompt:
+#   #52: the arithmetic of the fault scripts, without ROS so it is unit-tested: the move and
+#   J1's limits, at rest, how far J1 went, how a run ended, the NaN held, pids from /proc.
+#   After the runs on the arm of 4 Dec 2026: the routes missing after the cut.
 """
 What the fault scripts of #52 compute, without ROS, so it is unit-tested (test_trial.py).
 
@@ -145,6 +151,16 @@ def held(end_deg: float, at_fault_deg: float) -> bool:
     """
     low, high = sorted((at_fault_deg, 0.0))
     return low - HELD_DEG <= end_deg <= high + HELD_DEG
+
+
+def refused(lines: Sequence[tuple[float, int, str, str]], fault_at: float) -> bool:
+    """
+    Return whether the driver said "Command refused" at or after the fault.
+
+    `lines` are the /rosout lines common.py keeps: (arrival, level, node, text).
+    """
+    return any(at >= fault_at and text.startswith('Command refused')
+               for at, _, _, text in lines)
 
 
 def pids_named(name: str, proc: str = '/proc') -> list[int]:

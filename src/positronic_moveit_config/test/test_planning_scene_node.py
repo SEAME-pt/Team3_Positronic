@@ -15,16 +15,23 @@
 #   1.7 s: with every package testing at once, finding the fake service took more than the
 #   2 s the tests that expect it gave it. Give those tests a bound that only a missing service
 #   reaches; the no-service tests keep their 0.2 s.
+#
+# Follow-up prompt (#205, the tests run isolated):
+#   Every test of the file used the same service name, so a fake of an earlier test, still in
+#   discovery after it closed, could answer the next test's request. Give each test its own
+#   name, without touching the tests, and add a test that fails when two tests share one.
 
 """
 Check the planning scene loader against a fake move_group service.
 
 The fake lives in its own rclpy context, spun in a thread, so the loader under test runs in the
 default context exactly as in main(). Every test remaps /apply_planning_scene to a name unique to
-this process, so a fake from another test run on the same machine is never found.
+that test (own_service), so neither a fake from another test run on the same machine nor one of
+an earlier test in this file is ever found.
 """
 
 import importlib.util
+import itertools
 import os
 import sys
 import threading
@@ -46,6 +53,29 @@ REMAP = ['-r', f'/apply_planning_scene:={SERVICE}']
 # bound costs nothing (2 s failed under make test). The no-service tests use NO_WAIT.
 TIMEOUT = ['-p', 'timeout_sec:=15.0']
 NO_WAIT = ['-p', 'timeout_sec:=0.2']
+
+_TEST_IDS = itertools.count()
+
+
+def use_new_service(monkeypatch):
+    """Point SERVICE and REMAP at a name no earlier test used, and return it."""
+    service = f'/test_{os.getpid()}_{next(_TEST_IDS)}/apply_planning_scene'
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, 'SERVICE', service)
+    monkeypatch.setattr(module, 'REMAP', ['-r', f'/apply_planning_scene:={service}'])
+    return service
+
+
+@pytest.fixture(autouse=True)
+def own_service(monkeypatch):
+    """
+    Give each test its own service name (#205).
+
+    A closed fake can stay in discovery for a moment: with one name for the whole file, the
+    next test's loader could find it, or send it its request. Autouse fixtures run before the
+    others, so FakeMoveGroup and the tests read the new SERVICE and REMAP.
+    """
+    return use_new_service(monkeypatch)
 
 
 def load_script():
@@ -215,3 +245,20 @@ def test_main_exits_1_without_move_group(monkeypatch):
     monkeypatch.setattr(sys, 'argv', ['planning_scene.py', '--ros-args', *REMAP, *NO_WAIT])
     assert load_script().main() == 1
     assert not rclpy.ok(), 'main() must shut rclpy down'
+
+
+def test_a_fake_of_an_earlier_test_does_not_answer(monkeypatch):
+    """A fake still on the previous test's name is not found by the next test's loader."""
+    earlier = FakeMoveGroup(success=True)  # an earlier test's fake, not gone yet
+    try:
+        use_new_service(monkeypatch)  # what own_service does for the next test
+        # 5 s: with a shared name the loader finds the fake well within it (the found-service
+        # tests need under 2 s alone), so the test fails; with its own name it waits it out.
+        node = make_loader([*REMAP, '-p', 'timeout_sec:=5.0'])
+        try:
+            assert node.apply() is False
+        finally:
+            close_loader(node)
+    finally:
+        earlier.close()
+    assert earlier.requests == []

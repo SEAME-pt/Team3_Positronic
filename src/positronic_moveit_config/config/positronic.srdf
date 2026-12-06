@@ -2,7 +2,7 @@
 <robot name="positronic">
 
   <group name="arm">
-    <chain base_link="g_base" tip_link="joint6_flange"/>
+    <chain base_link="g_base" tip_link="tcp"/>
   </group>
 
   <group name="gripper">
@@ -14,7 +14,7 @@
     <joint name="gripper_right3_to_gripper_right1"/>
   </group>
 
-  <end_effector name="gripper_ee" group="gripper" parent_link="joint6_flange" parent_group="arm"/>
+  <end_effector name="gripper_ee" group="gripper" parent_link="tcp" parent_group="arm"/>
 
   <group_state name="home" group="arm">
     <joint name="joint2_to_joint1" value="0"/>

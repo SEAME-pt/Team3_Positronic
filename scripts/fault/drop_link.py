@@ -19,6 +19,12 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 
+# AI-generated (Claude, Anthropic).
+# Reviewed, and some parts updated by hand.
+# Prompt:
+#   #52: fault 3, the laptop's interface to the Jetson down for 5 s while J1 moves, and always
+#   up again, also after Ctrl+C. After the runs on the arm of 4 Dec 2026: say which routes are
+#   missing when nothing comes back from the Jetson.
 """
 Fault 3 of #52: the link between the laptop and the Jetson dropped while the arm moves.
 

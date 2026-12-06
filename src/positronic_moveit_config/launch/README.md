@@ -23,6 +23,11 @@ Two entry points: one starts the arm in Gazebo with MoveIt on top, the other att
 
 `move_group.launch.py` assumes `robot_state_publisher` and a controller manager with `arm_controller` are already up. It does not start Gazebo, the arm driver or the controllers itself.
 
+The planning-scene loader runs once, when `move_group.launch.py` starts. The mission node asks `move_group` for its world objects before every goal and refuses the goal unless all the objects of `config/planning_scene.yaml` are there (#205). So:
+
+- With `planning_scene:=false` the loader doesn't run and the mission refuses every goal.
+- If `move_group` restarts, its scene comes back empty and the mission refuses goals until the scene is loaded again: `ros2 run positronic_moveit_config planning_scene.py`.
+
 ## Usage
 
 ```bash
