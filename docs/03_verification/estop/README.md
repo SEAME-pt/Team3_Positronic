@@ -127,8 +127,9 @@ Where each column comes from:
   false temperature readings (one of 74 degC) started it during the #160 runs of the same day.
   The driver's cut at 65 degC stayed on and the temperatures were logged during the runs.
 - Laptop: the mission node and `move_group`, each in a dev container.
-- Arm folded at its rest pose, gripper mounted, factory servo registers, the hottest servo at 43
-  to 46 degC at the end of each trial (two single readings of 48 degC on J1).
+- Arm upright, at the rest pose of the runs (J2 0, J3 5, J4 32 deg), gripper mounted, factory
+  servo registers, the hottest servo at 43 to 46 degC at the end of each trial (two single
+  readings of 48 degC on J1).
 - Two people, one with a hand on the power plug, bench clear.
 - The mission node and supervisor cases, and three more limit trials, ran with the serial tap.
   After each of those trials the driver was stopped and the arm's angles were read with
@@ -218,8 +219,9 @@ What servo 1 does:
 - The Atom passes each send to the servos as one sync-write: for each servo the goal
   (register 42) and acceleration 50, and for servo 1 a speed of 510 steps/s. Servo 1's own
   target (registers 67-68, bytes 16-17 of its status frame) reaches that goal in a median 24 ms
-  at 5 deg/s and 55 ms at 15 deg/s, and its position follows about 11 steps + 60 ms × its speed
-  in steps/s behind it, 14 steps at 5 deg/s and 21 at 15 (factory gains P 15, D 20, I 0).
+  at 5 deg/s and 55 ms at 15 deg/s with the driver (26 and 57 ms with pymycobot), and its
+  position follows about 11 steps + 60 ms × its speed in steps/s behind it, 14 steps at 5 deg/s
+  and 21 at 15 (factory gains P 15, D 20, I 0).
 - The Atom's stop writes goal 2048, speed 0 and acceleration 0 to every servo 37 to 40 ms after
   the stop frame. Servo 1's own target then stops, about 10 steps further if it was still
   moving. With the driver's stream that target has already reached the last goal, so the stop
@@ -228,8 +230,8 @@ What servo 1 does:
   where it did.
 - With one far target the stop does cut the move. In 7 pymycobot trials with one send_angles,
   stopped during the move at about 20 deg/s, the Atom's stop reached the servos 38 ms after the
-  stop frame, and servo 1's own target went 10 to 11 steps further and stood still 78 to 107 ms
-  after it. Servo 1 went 3.5 to 3.8 deg and came to rest 10 to 11 steps short of its own target,
+  stop frame, and servo 1's own target went 10 to 11 steps further than in its last status frame
+  before that and stood still 78 to 107 ms after the stop frame. Servo 1 went 3.5 to 3.8 deg and came to rest 10 to 11 steps short of its own target,
   10.4 to 11.0 deg short of the goal. These trials are not among the 123 of the bound below.
 
 So with the driver's stream, after any halt J1 goes on to the last target the driver sent (the
@@ -255,15 +257,17 @@ driver sends has passed its joint limit check (#34), so with these gains a halt 
 inside its limits. The 9 steps are the error at rest of the factory gains: with the gains of
 #160 the bound is not measured. Left out of the 123: `stream15_hold_h4`, with only 3 status
 frames of servo 1 in the 1.4 s after the stop (at 2.1 s it was 11 steps short of its last
-goal), and the 36 pymycobot trials with a stop frame of the morning of 4 December, run before
-the table per trial. In the 12 of them that streamed at 5 deg/s servo 1 ended 9 to 12 steps
-short of its last goal.
+goal), and the 36 earlier pymycobot trials with a stop frame of 4 December, run before the table per
+trial: 33 in the morning and 3 register reads at 14:34. 13 of them streamed at 5 deg/s: in the
+12 with status frames after the stop, servo 1 ended 9 to 12 steps short of its last goal.
 
 **Three fixes in the driver were tried and none is kept.** Each ran with pymycobot, first at
-5 deg/s, then at 15. None held servo 1 better than the stop alone: J1, read with pymycobot after
-each trial, ended in the same range with a fix as without one at the same goal (17.1 to 18.3 deg
+5 deg/s, then at 15. None held servo 1 better than the stop alone. With the two fixes before the
+stop, J1, read with pymycobot after each trial, ended in the same range as without one at the
+same goal (17.1 to 18.3 deg
 with acceleration 0 and 16.9 to 18.3 with acceleration 150, against 16.8 to 18.3 without; 21.4
-to 22.5 deg with the send before the stop, against 21.4 to 22.6 without). Servo 1 finishes its
+to 22.5 deg with the send before the stop, against 21.4 to 22.6 without). The send after the
+stop reached the same furthest point, then took J1 back (table below). Servo 1 finishes its
 move to the old goal before it takes a goal behind it, with acceleration 0 or 150.
 
 | Fix, at 15 deg/s | n | Furthest after time 0, deg |
@@ -340,8 +344,8 @@ The scripts as they are here, but for the two checks below, ran with `backend:=f
 each ending as on the arm, and a run without a terminal, which the script refuses. The link case
 was not run again: it needs two machines. The driver-killed case ran with `backend:=fake` on the
 laptop, with CycloneDDS, once before the arm and once after, with the warnings reworded after
-the runs on the arm. They were reworded again on 6 December, after a review, and that version
-did not run.
+the runs on the arm, and once more on 6 December with the version here, changed after a
+review: exit code 0 each time.
 
 - The route check of `drop_link.py` was run neither here nor on the arm.
 - The wait for the refusal in `bad_data.py` (`REFUSE_S`, 0.5 s): the limit case ran again with

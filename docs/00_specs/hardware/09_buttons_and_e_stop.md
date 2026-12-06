@@ -56,9 +56,10 @@ A normally-closed switch in the internal serial TX wire.
 - Closed: commands flow to the motors.
 - Pressed: no new position commands reach the motors.
 
-The motors go on to the last goal they were sent and hold it with torque until the power is
-cycled: a far goal is run to its end. Servo 1 did this with the driver killed, when no frame
-reached the Atom (#236, `../../03_verification/estop/README.md`). The cut itself was not tried.
+The motors go on towards the last goal they were sent and hold where they stop, with torque,
+until the power is cycled. Servo 1 did this with the driver killed, when no frame reached the
+Atom, and stopped 0.8 to 0.9 deg short of its goal (#236, `../../03_verification/estop/README.md`).
+A far goal would be run to its end (not measured), and the cut itself was not tried.
 
 <p align="center">
   <img src="../../assets/hardware/base_internal_04_servo_cable.png" width="440" alt="Servo cable inside the base">

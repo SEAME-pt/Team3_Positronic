@@ -92,7 +92,7 @@ def run(node: FaultRun, name: str) -> None:
         node.sending = None
         node.driver_killed = True
         node.say('nothing in software can stop the arm now: if it still moves after a second, '
-                 'hold it and pull the plug')
+                 'pull the plug, the other person holds the arm as it drops')
     if name == 'move_group':
         node.spin(STOP_AFTER_S)
         speed = fastest_deg_s(node.samples[-1].velocities)

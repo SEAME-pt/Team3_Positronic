@@ -346,7 +346,8 @@ class FaultRun(Node):
         """
         self.failed = True
         if self.driver_killed:
-            self.say('nothing in software can stop the arm: hold it and pull the plug')
+            self.say('nothing in software can stop the arm: pull the plug, the other person '
+                     'holds the arm as it drops')
             return
         self.say('nothing stopped the arm: the script stops it')
         self.cancel()
