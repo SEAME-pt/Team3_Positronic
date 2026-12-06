@@ -27,6 +27,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "positronic_hardware/servo_gains.hpp"
+
 namespace positronic_hardware
 {
 
@@ -98,6 +100,27 @@ struct ReliefEvent
   bool refused{false};
 };
 
+struct ServoGainsResult
+{
+  enum class Status : std::uint8_t
+  {
+    SKIPPED,
+    OK,
+    NO_ANSWER,
+    MISMATCH,
+    TIMEOUT,
+    INTERRUPTED
+  };
+  Status status{Status::SKIPPED};
+  int already_set{0};  // registers that already matched
+  int written{0};      // registers written and confirmed
+  // Where it failed, for the ERROR log:
+  std::size_t joint{0};  // 1-6
+  std::uint8_t address{0};
+  std::uint8_t expected{0};
+  std::uint8_t read{0};
+};
+
 /// Where the driver reads the joint angles from and sends the targets to.
 ///
 /// The plugin never knows whether it talks to the real serial port or to a stand-in: read()
@@ -149,6 +172,11 @@ public:
   /// How long halt() and power_on() may wait for the arm to acknowledge their request. Part of
   /// the contract, so the plugin can log the deadline without knowing which backend it holds.
   static constexpr std::chrono::milliseconds REQUEST_TIMEOUT{300};
+
+  /// Servo gains need a bigger timeout because it can take up to 36 reads to start
+  /// Then a few writes and a few extra reads to confirm if it was applied
+  /// So the default REQUEST_TIMEOUT is just too short
+  static constexpr std::chrono::milliseconds SERVO_GAINS_TIMEOUT{5000};
 
   /// Stops the arm where it is and holds every target until power_on(). True when the arm
   /// acknowledged the stop within the deadline, false otherwise: the stop may have been lost,
@@ -226,6 +254,13 @@ public:
   [[nodiscard]] virtual ThreadScheduling request_priority([[maybe_unused]] int priority)
   {
     return {};
+  }
+
+  /// #160: reads every gain in `table`, writes the ones that differ, reads them back.
+  /// Lifecycle transitions only: it may wait up to SERVO_GAINS_TIMEOUT.
+  [[nodiscard]] virtual ServoGainsResult apply_servo_gains(const ServoGainsTable & /* table */)
+  {
+    return {};  // SKIPPED
   }
 };
 

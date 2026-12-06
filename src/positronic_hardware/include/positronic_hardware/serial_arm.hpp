@@ -310,6 +310,9 @@ public:
   /// It can be asked again; the thread runs on either way.
   [[nodiscard]] ThreadScheduling request_priority(int priority) override;
 
+  /// #160: apply the new PID values to the servos
+  [[nodiscard]] ServoGainsResult apply_servo_gains(const ServoGainsTable & table) override;
+
 private:
   static constexpr JointPositions START_POSE{0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
 
@@ -332,7 +335,8 @@ private:
   {
     NONE,
     HALT,
-    POWER_ON
+    POWER_ON,
+    SERVO_GAINS
   };
   /// Sends the pending request, if any, at the start of a turn, waits for its ack, and applies
   /// what it means for the thread: a stop clears the last target, a power on ends the hold. No ack
@@ -418,7 +422,7 @@ private:
   [[nodiscard]] std::optional<positronic_protocol::Frame> encode_command(
     const JointPositions & target) const;
 
-  bool request_and_wait(Pending request);
+  bool request_and_wait(Pending request, std::chrono::milliseconds timeout = REQUEST_TIMEOUT);
 
   /// True once the thread has cut the arm for an overheat.
   [[nodiscard]] bool overheated() const;
@@ -482,6 +486,12 @@ private:
   // power_on() set it from a lifecycle transition; the thread puts it back to NONE once the
   // frame is on the wire, and that is what the callers wait for.
   std::atomic<Pending> request_{Pending::NONE};
+  /// #160: the gains apply_servo_gains() was given. Written before request_ is set to
+  /// SERVO_GAINS, read only by the serial thread while it runs the check.
+  ServoGainsTable servo_gains_table_{};
+  /// #160: what the check found. Written by the serial thread before it clears request_, read by
+  /// apply_servo_gains() only after the wait succeeded. On a timeout it isn't read.
+  ServoGainsResult servo_gains_result_{};
   // True from halt() until the thread has written the power on: it sends no target meanwhile,
   // so a command stored before the stop, or one that arrives while inactive, cannot go out after
   // it. halt() sets it before request_, so the turn that sends the stop already sees the hold;
@@ -550,6 +560,13 @@ private:
   bool command_ready_{false};
   bool request_ready_{false};
   std::thread thread_;
+
+  /// #160: read the value that is applied to  the servo register that is passed on joint
+  [[nodiscard]] std::optional<std::uint8_t> read_servo_register(
+    std::uint8_t joint, std::uint8_t address);
+  /// #160: reads every gain in servo_gains_table_, writes the ones that differ and reads them
+  /// back. Serial thread only. Stops at the first failure.
+  [[nodiscard]] ServoGainsResult check_servo_gains();
 };
 
 }  // namespace positronic_hardware

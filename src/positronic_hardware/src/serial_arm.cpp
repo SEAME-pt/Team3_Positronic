@@ -304,7 +304,7 @@ bool SerialArm::halt()
 {
   // The hold goes first, so the turn that writes the stop already sends no target after it.
   halted_.store(true);
-  return request_and_wait(Pending::HALT);
+  return request_and_wait(Pending::HALT, REQUEST_TIMEOUT);
 }
 
 void SerialArm::request_halt()
@@ -333,7 +333,7 @@ bool SerialArm::power_on()
   // (see send_pending_request): the arm is powered but held, and must not be reported live. A
   // cut can land there too: the thread then drops the frame and clears the request, so the wait
   // ends, but the servos were not powered.
-  return request_and_wait(Pending::POWER_ON) && !halted_.load() && !overheated();
+  return request_and_wait(Pending::POWER_ON, REQUEST_TIMEOUT) && !halted_.load() && !overheated();
 }
 
 void SerialArm::write_gripper(std::uint8_t value)
@@ -409,14 +409,14 @@ std::optional<JointPositions> SerialArm::last_sent() const
   return *last_target_.readFromNonRT();
 }
 
-bool SerialArm::request_and_wait(Pending request)
+bool SerialArm::request_and_wait(Pending request, std::chrono::milliseconds timeout)
 {
   request_.store(request);
   wake_thread(request_ready_);
   // The poll thread writes the frame at the start of its next turn, waits for the arm's ack and
   // then puts request_ back to NONE. 1 ms steps: on the arm the ack is in within a few ms, and
   // this runs in a lifecycle transition, which may wait.
-  const auto deadline{std::chrono::steady_clock::now() + REQUEST_TIMEOUT};
+  const auto deadline{std::chrono::steady_clock::now() + timeout};
   while (std::chrono::steady_clock::now() < deadline) {
     if (request_.load() == Pending::NONE) {
       return true;
@@ -463,6 +463,12 @@ void SerialArm::send_pending_request()
       // not ack it): no torque. The stop goes out next turn and power_on() reports false.
       return;
     }
+  }
+  if (pending == Pending::SERVO_GAINS) {
+    servo_gains_result_ = check_servo_gains();
+    Pending expected{pending};
+    request_.compare_exchange_strong(expected, Pending::NONE);
+    return;
   }
   const Request request{pending == Pending::HALT ? stop_request() : power_on_request()};
   if (!perform(request)) {
@@ -1029,6 +1035,98 @@ void SerialArm::poll_loop()
 
     wait_for_turn_end(turn_start + turn_period(sent));
   }
+}
+
+std::optional<std::uint8_t> SerialArm::read_servo_register(std::uint8_t joint, std::uint8_t address)
+{
+  const auto request{get_servo_data_request(joint, address)};
+  if (!request.has_value()) {
+    return std::nullopt;
+  }
+  for (int attempt{0}; attempt < 3; ++attempt) {
+    std::optional<std::uint8_t> value{};
+    const bool replied{perform(request.value(), [&value](positronic_protocol::ByteView rx) {
+          const auto decoded{
+            positronic_protocol::decode_ack(rx, positronic_protocol::CommandId::GET_SERVO_DATA)};
+          if (decoded.status == positronic_protocol::DecodeStatus::FOUND) {
+            value = decoded.value;
+          }
+          return ScanResult{
+          decoded.status == positronic_protocol::DecodeStatus::FOUND, decoded.consumed};
+    })};
+    if (replied && value.has_value() && value.value() != 255) {  // 255: the servo didn't answer
+      return value;
+    }
+  }
+  return std::nullopt;
+}
+
+ServoGainsResult SerialArm::apply_servo_gains(const ServoGainsTable & table)
+{
+  servo_gains_table_ = table;  // before the request: the thread reads it once it sees SERVO_GAINS
+  if (!request_and_wait(Pending::SERVO_GAINS, SERVO_GAINS_TIMEOUT)) {
+    ServoGainsResult timeout{};
+    timeout.status = ServoGainsResult::Status::TIMEOUT;
+    return timeout;  // servo_gains_result_ isn't read: the thread may still be writing it
+  }
+  return servo_gains_result_;
+}
+
+ServoGainsResult SerialArm::check_servo_gains()
+{
+  ServoGainsResult result{};
+  for (std::size_t index{0}; index < servo_gains_table_.size(); ++index) {
+    if (!servo_gains_table_.at(index).has_value()) {
+      continue;  // not in the file: the servo is left as it is
+    }
+    const ServoGains & gains{servo_gains_table_.at(index).value()};
+    const auto joint{static_cast<std::uint8_t>(index + 1)};
+    // Register address and the value wanted in it.
+    const std::array<std::pair<std::uint8_t, std::uint8_t>, 6> registers{
+      {{21, gains.p},
+        {22, gains.d},
+        {23, gains.i},
+        {24, gains.start_force},
+        {26, gains.dead_zone_cw},
+        {27, gains.dead_zone_ccw}}};
+
+    for (const auto & [address, wanted] : registers) {
+      result.joint = joint;
+      result.address = address;
+      result.expected = wanted;
+      if (request_.load() != Pending::SERVO_GAINS) {
+        result.status = ServoGainsResult::Status::INTERRUPTED;  // a halt landed
+        return result;
+      }
+      const auto before{read_servo_register(joint, address)};
+      if (!before.has_value()) {
+        result.status = ServoGainsResult::Status::NO_ANSWER;
+        return result;
+      }
+      if (before.value() == wanted) {
+        ++result.already_set;
+        continue;
+      }
+      const auto write{set_servo_data_request(joint, address, wanted)};
+      if (!write.has_value() || !perform(write.value())) {
+        result.status = ServoGainsResult::Status::NO_ANSWER;
+        return result;
+      }
+      const auto after{read_servo_register(joint, address)};
+      if (!after.has_value()) {
+        result.status = ServoGainsResult::Status::NO_ANSWER;
+        return result;
+      }
+      if (after.value() != wanted) {
+        result.read = after.value();
+        result.status = ServoGainsResult::Status::MISMATCH;
+        return result;
+      }
+      ++result.written;
+    }
+  }
+  result.status = ServoGainsResult::Status::OK;
+  return result;
 }
 
 }  // namespace positronic_hardware

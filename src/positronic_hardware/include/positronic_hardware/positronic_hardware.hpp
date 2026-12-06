@@ -44,6 +44,7 @@
 #include "positronic_hardware/link_watchdog.hpp"
 #include "positronic_hardware/parameters.hpp"
 #include "positronic_hardware/serial_arm.hpp"
+#include "positronic_hardware/servo_gains.hpp"
 #include "positronic_hardware/servo_temperature.hpp"
 #include "positronic_hardware/tracking_check.hpp"
 #include "positronic_hardware/velocity_estimator.hpp"
@@ -252,6 +253,8 @@ private:
   std::unique_ptr<diagnostic_updater::Updater> diagnostics_;
   /// Publishes a new fault at once instead of at the next once-a-second status.
   rclcpp::TimerBase::SharedPtr fault_watch_;
+  // Table with the new PID values
+  ServoGainsTable servo_gains_{};
 };
 
 }  // namespace positronic_hardware

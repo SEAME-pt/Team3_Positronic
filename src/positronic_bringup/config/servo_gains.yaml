@@ -1,0 +1,9 @@
+# Servo gains written by the driver at startup (#160).
+# Chosen on 2 Dec 2026: docs/03_verification/servo_gains/data/servo_params_chosen_20261202.json
+# P, D, I, start_force: 0-254. dead_zone_cw / dead_zone_ccw: 0-16 steps.
+joint_1: {p: 32, d: 4, i: 16, start_force: 0,  dead_zone_cw: 3, dead_zone_ccw: 3}
+joint_2: {p: 32, d: 4, i: 16, start_force: 20, dead_zone_cw: 1, dead_zone_ccw: 1}
+joint_3: {p: 32, d: 4, i: 16, start_force: 20, dead_zone_cw: 1, dead_zone_ccw: 1}
+joint_4: {p: 32, d: 8, i: 2,  start_force: 20, dead_zone_cw: 1, dead_zone_ccw: 1}
+joint_5: {p: 32, d: 8, i: 2,  start_force: 25, dead_zone_cw: 3, dead_zone_ccw: 3}
+joint_6: {p: 32, d: 8, i: 4,  start_force: 0,  dead_zone_cw: 1, dead_zone_ccw: 1}

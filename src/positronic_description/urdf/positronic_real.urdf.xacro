@@ -59,6 +59,8 @@
   <xacro:arg name="send_speed" default=""/>
   <!-- SCHED_FIFO priority asked for the serial thread, 0 to 49; 0 asks nothing (#186). -->
   <xacro:arg name="serial_priority" default=""/>
+  <!-- The updated PID values used by the arm (#160) -->
+  <xacro:arg name="servo_gains_file" default="" />
 
   <!-- One driver <param>, written only when its argument is set. -->
   <xacro:macro name="driver_param" params="name">
@@ -89,6 +91,7 @@
       <xacro:driver_param name="backend"/>
       <xacro:driver_param name="fake_mode"/>
       <xacro:driver_param name="port"/>
+      <xacro:driver_param name="servo_gains_file" />
       <xacro:driver_param name="baud"/>
       <xacro:driver_param name="moving_period_ms"/>
       <xacro:driver_param name="echo_timeout_ms"/>

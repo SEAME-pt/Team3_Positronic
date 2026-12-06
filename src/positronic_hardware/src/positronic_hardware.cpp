@@ -238,6 +238,16 @@ CallbackReturn RobotSystem::on_init(
     return CallbackReturn::ERROR;
   }
 
+  // Check if the file is valid, only if we receive a file parameter
+  if (!config_.servo_gains_file.empty()) {
+    std::string error{};
+    if (!parse_servo_gains(config_.servo_gains_file, servo_gains_, error)) {
+      RCLCPP_ERROR(
+        get_logger(), "servo_gains_file %s: %s", config_.servo_gains_file.c_str(), error.c_str());
+      return CallbackReturn::ERROR;
+    }
+  }
+
   start_diagnostics(info.name);
 
   if (!start_supervisor_check()) {

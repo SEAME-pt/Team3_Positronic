@@ -114,6 +114,31 @@ inline Request get_servo_temps_request()
     Expect::REPLY, REQUEST_REPLY_TIMEOUT};
 }
 
+/// #160: reads one servo register. Answered FE FE 03 53 <value> FA; 255 means no answer.
+inline std::optional<Request> get_servo_data_request(std::uint8_t joint, std::uint8_t address)
+{
+  const auto frame{positronic_protocol::encode_get_servo_data(joint, address)};
+  if (!frame.has_value()) {
+    return std::nullopt;
+  }
+  return Request{
+    positronic_protocol::CommandId::GET_SERVO_DATA, frame.value(), Expect::REPLY,
+    REQUEST_REPLY_TIMEOUT};
+}
+
+/// #160: writes one gain register. Acked FE FE 03 52 01 FA (2.6 ms on 5 Dec 2026).
+inline std::optional<Request> set_servo_data_request(
+  std::uint8_t joint, std::uint8_t address, std::uint8_t value)
+{
+  const auto frame{positronic_protocol::encode_set_servo_data(joint, address, value)};
+  if (!frame.has_value()) {
+    return std::nullopt;
+  }
+
+  return Request{
+    positronic_protocol::CommandId::SET_SERVO_DATA, frame.value(), Expect::ACK, ACK_TIMEOUT};
+}
+
 }  // namespace positronic_hardware
 
 #endif  // POSITRONIC_HARDWARE__REQUESTS_HPP_
