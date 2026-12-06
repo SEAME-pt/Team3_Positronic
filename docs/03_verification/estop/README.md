@@ -117,8 +117,9 @@ Where each column comes from:
   to the arm and nothing else does: the driver's last frame is a send_angles with J1 at 8.55 deg,
   in all three trials. Servo 1 was then 16 steps (1.4 deg) behind the goal the Atom wrote for it,
   at about 5 deg/s.
-  After the kill nothing asks the Atom for anything, so the tap has no status frame of servo 1
-  and `/joint_states` stops. pymycobot read J1 at 7.64 to 7.73 deg after each trial, standing:
+  After the kill the tap ends, because `proxy_tap.py` stops when the driver closes its end of the
+  port, and nothing else asks the Atom for its servos: no status frame of servo 1, and
+  `/joint_states` stops. pymycobot read J1 at 7.64 to 7.73 deg after each trial, standing:
   0.82 to 0.91 deg short of the last target, about 0.4 to 0.5 deg further than its last status
   frame. The script ended with exit code 0 in the three trials and in the two runs with the
   fake backend. Nothing in software can stop the arm in this case: only the power plug.
@@ -221,18 +222,20 @@ What servo 1 does:
 
 - The Atom passes each send to the servos as one sync-write: for each servo the goal
   (register 42) and acceleration 50, and for servo 1 a speed of 510 steps/s. Servo 1's own
-  target (registers 67-68, bytes 16-17 of its status frame) reaches that goal within a period,
-  and its position follows about 11 steps + 60 ms × the speed behind it (factory gains P 15,
-  D 20, I 0).
+  target (registers 67-68, bytes 16-17 of its status frame) reaches that goal in a median 24 ms
+  at 5 deg/s and 55 ms at 15 deg/s, and its position follows about 11 steps + 60 ms × its speed
+  in steps/s behind it, 14 steps at 5 deg/s and 21 at 15 (factory gains P 15, D 20, I 0).
 - After a halt servo 1 goes on to its own target and comes to rest 9 to 15 steps short of it.
 - The Atom's stop writes goal 2048, speed 0 and acceleration 0 to every servo 37 to 40 ms after
-  the stop frame, and servo 1's own target stops where it is. With the driver's stream that
+  the stop frame. Servo 1's own target then stops, about 10 steps further if it was still
+  moving. With the driver's stream that
   target has already reached the last goal, so the stop changes nothing: in 7 of the 28
   pymycobot trials at 15 deg/s without a fix the stop never reached the servos, and servo 1
   went 0.20 to 1.86 deg, against 0.35 to 2.14 deg in the 21 where it did.
 - With one far target the stop does cut the move. In 7 pymycobot trials with one send_angles,
-  stopped during the move at about 20 deg/s, servo 1's own target stopped 38 ms after the stop
-  frame. Servo 1 went 3.5 to 3.8 deg and came to rest 10 to 11 steps short of its own target,
+  stopped during the move at about 20 deg/s, the Atom's stop reached the servos 38 ms after the
+  stop frame, and servo 1's own target went 10 to 11 steps further and stood still 78 to 107 ms
+  after it. Servo 1 went 3.5 to 3.8 deg and came to rest 10 to 11 steps short of its own target,
   10.4 to 11.0 deg short of the goal. These trials are not in the CSV. With the driver killed
   no stop is sent, so a far target (`forward_position_controller`) would be run to its end: not
   measured.
@@ -251,25 +254,35 @@ measured). Time 0 is the stop frame:
 | pymycobot, no fix | 9 | 5 | 0.03 to 1.01 | 9 to 14 |
 | pymycobot, no fix | 28 | 15 | 0.20 to 2.14 | 9 to 13 |
 
-**The bound.** In the 123 trials, the fixes below included, servo 1 never went past the last
-goal written: it came to rest at least 9 steps (0.79 deg) short of it. One row per trial in
-`data/2026-12-04_after_the_halt.csv`. One more pymycobot trial with a stop frame is left out
-(`stream15_hold_h4`): only 3 status frames of servo 1 in the 1.4 s after the stop. At 2.1 s it
-was 11 steps short of its last goal. The driver-killed trials, read with pymycobot, ended 0.82
-to 0.91 deg short of the last target.
+In the mission node trials servo 1's last step came 84 to 302 ms after the stop frame at
+5 deg/s (Fast DDS, the 8 trials with more than one step) and 131 to 451 ms after it at 15 deg/s.
+
+**The bound.** In the 123 trials, the fixes below included, all with servo 1's factory gains,
+servo 1 never went past the last goal written before time 0: it came to rest at least 9 steps
+(0.79 deg) short of it. One row per trial in `data/2026-12-04_after_the_halt.csv`. Every target
+the driver sends has passed its joint limit check (#34), so with these gains a halt leaves J1
+inside its limits. The 9 steps are the error at rest of the factory gains: with the gains of
+#160 the bound is not measured. Left out of the CSV: `stream15_hold_h4`, with only 3 status
+frames of servo 1 in the 1.4 s after the stop (at 2.1 s it was 11 steps short of its last
+goal), and the 36 pymycobot trials with a stop frame of the morning of 4 December, run before
+the CSV. In the 12 of them that streamed at 5 deg/s servo 1 ended 9 to 12 steps short of its
+last goal. The driver-killed trials, read with pymycobot, ended 0.82 to 0.91 deg short of the
+last target.
 
 **Three fixes in the driver were tried and none is kept.** Each ran with pymycobot, first at
-5 deg/s, then at 15. None held servo 1 better than the stop alone: servo 1 finishes its move to
-the old goal before it takes a goal behind it, with acceleration 0 or 150. The issue set the
-bar: a fix only if servo 1 went more than 1.5 deg after the stop at 15 deg/s.
+5 deg/s, then at 15. None held servo 1 better than the stop alone: J1, read with pymycobot after
+each trial, ended in the same range with a fix as without one at the same goal (17.1 to 18.3 deg
+with acceleration 0 and 16.9 to 18.3 with acceleration 150, against 16.8 to 18.3 without; 21.4
+to 22.5 deg with the send before the stop, against 21.4 to 22.6 without). Servo 1 finishes its
+move to the old goal before it takes a goal behind it, with acceleration 0 or 150.
 
-| Fix, at 15 deg/s | n | Furthest after time 0, deg | Above 1.5 deg |
-|---|---|---|---|
-| None | 28 | 0.20 to 2.14 | 16 |
-| send_angles with the angles read, after the stop | 7 | 0.20 to 1.96, then back by up to 1.58 | 4 |
-| send_angles with J1 at its predicted position, before the stop | 10 | 0.21 to 2.17 | 4 |
-| Servo 1's goal written directly (0x52), acceleration 0 | 10 | 0.21 to 3.49 | 6 |
-| The same, acceleration 150 | 10 | 0.45 to 3.41 | 2 |
+| Fix, at 15 deg/s | n | Furthest after time 0, deg |
+|---|---|---|
+| None | 28 | 0.20 to 2.14 |
+| send_angles with the angles read, after the stop | 7 | 0.20 to 1.96, then back by up to 1.58 |
+| send_angles with J1 at its predicted position, before the stop | 10 | 0.21 to 2.17 |
+| Servo 1's goal written directly (0x52), acceleration 0 | 10 | 0.21 to 3.49 |
+| The same, acceleration 150 | 10 | 0.45 to 3.41 |
 
 - Time 0 is the first frame of the fix when it went before the stop.
 - The send after the stop landed 67 to 139 ms after it in 6 of the 7 trials and was lost in
@@ -321,7 +334,7 @@ python3 scripts/fault/stop.py
 | `2026-12-04_cyclonedds.txt`, `2026-12-04_cyclonedds_halts.csv` | The trials with CycloneDDS, as the two files above. |
 | `2026-12-03_stop_on_wire.csv` | The stop frame on the serial tap for the mission node, supervisor and limit trials: the last send before it, the end of its ack, when servo 1 stood still within one step and how far it went. |
 | `2026-12-04_driver_killed.txt`, `2026-12-04_driver_killed_halts.csv` | The three driver-killed trials: the lines the script printed, and the lines of `halt_latency.py`. There `halt_ms` counts up to STOPPED, after the three requests of 500 ms. |
-| `2026-12-04_after_the_halt.csv` | #236: one row per trial with the tap, servo 1 after the halt. Columns: `date`, `trial`, `source`, `speed_deg_s` (asked), `fix`, `measured_deg_s`, `travel_deg` (from time 0 to its last position within 1.4 s), `back_deg` (how far it came back from the furthest point), `last_goal` (servo 1's goal in the Atom's last sync-write before time 0, steps), `last_sent` (J1 of the last send, steps), `short_steps` (how far short of `last_goal` it ended, negative past it). |
+| `2026-12-04_after_the_halt.csv` | #236: one row per trial with the tap, servo 1 after the halt. Columns: `date`, `trial`, `source`, `speed_deg_s` (asked), `fix`, `measured_deg_s` (servo 1's speed over the 300 ms before time 0), `travel_deg` (from its position at time 0, extrapolated with that speed, to its last position within 1.4 s), `back_deg` (how far it came back from the furthest point), `last_goal` (servo 1's goal in the Atom's last sync-write before time 0, steps), `last_sent` (J1 of the last send, steps), `short_steps` (how far short of `last_goal` it ended, negative past it). |
 
 The bags, the driver logs and the taps are evidence for the pull request, not for the
 repository.
@@ -337,8 +350,9 @@ The scripts as they are here, but for the two checks below, ran with `backend:=f
 4 December, on one laptop: the stop, mission node, `move_group`, limit, NaN and supervisor cases,
 each ending as on the arm, and a run without a terminal, which the script refuses. The link case
 was not run again: it needs two machines. The driver-killed case ran with `backend:=fake` on the
-laptop, with CycloneDDS, once before the arm and once after, with the warnings of the case as
-they are here: they were reworded after the runs on the arm.
+laptop, with CycloneDDS, once before the arm and once after, with the warnings reworded after
+the runs on the arm. They were reworded again on 6 December, after a review, and that version
+did not run.
 
 - The route check of `drop_link.py` was run neither here nor on the arm.
 - The wait for the refusal in `bad_data.py` (`REFUSE_S`, 0.5 s): the limit case ran again with
@@ -354,6 +368,9 @@ they are here: they were reworded after the runs on the arm.
   to rest on the tap: after the kill nothing asks the Atom for its servos.
 - Why servo 1 comes to rest nearer its goal in some trials than in others (9 to 15 steps at
   5 deg/s), and the travel after a halt of J2 to J6: J2 to J4 carry the arm's weight.
+- The travel after a halt and the bound with other servo gains than the factory ones, such as
+  those of #160, and with the arm stretched out or a load in the gripper: every trial ran with
+  the arm upright.
 - The limit and NaN cases with CycloneDDS. The mission node and supervisor cases ran with it on
   3 December, ten trials each, in the timing budget of #127: the times within a few ms of Fast
   DDS. Servo 1 went on more than one step after the stop frame in 3 of the 10 mission node

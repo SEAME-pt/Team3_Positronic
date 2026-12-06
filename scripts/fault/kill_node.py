@@ -78,8 +78,9 @@ REASON = {'mission_node': SafetyStatus.REASON_HEARTBEAT_LOST,
 def run(node: FaultRun, name: str) -> None:
     """Move J1, kill `name` on the way and report how the arm stopped."""
     node.wait_monitoring()
-    plug = (' Nothing in software stops the arm after the kill: one person holds it, one is at '
-            'the plug.' if name == 'ros2_control_node' else '')
+    plug = (' Nothing in software stops the arm after the kill: one person at the plug, one '
+            'ready to hold the arm when the plug is pulled, hands off while it moves.'
+            if name == 'ros2_control_node' else '')
     node.confirm(f'Case: {name} killed mid-motion.{plug}')
     # Looked up last: the node may have been started again while the script waited.
     pid = pid_of(name)

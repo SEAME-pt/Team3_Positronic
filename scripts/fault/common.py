@@ -340,6 +340,7 @@ class FaultRun(Node):
         """
         Nothing stopped the arm: cancel the goal and ask the supervisor to halt, now.
 
+        With the driver killed nothing in software can: the case fails and the plug is named.
         The stop also covers a command that is not a goal (bad_data.py): the halt deactivates
         every controller that writes to the arm.
         """
@@ -352,31 +353,20 @@ class FaultRun(Node):
         self.request_stop()
 
     def check_halt(self, reason):
-        """
-        Fail the case unless the supervisor halted for `reason`, as the case expects.
-
-        Confirmed by the hardware, but when the driver was killed: then no confirmation can come.
-        """
+        """Fail the case unless the halt is for `reason`, confirmed as the case expects."""
         status = self.status
-        if status is None:  # both callers call this after a STOPPED: not expected
-            self.say('no status from the supervisor: THE ARM MAY STILL MOVE, use the plug if '
-                     'it does')
-            self.failed = True
-            return
         problems = halt_problems(status.reason, reason, status.hardware_stopped,
                                  not self.driver_killed)
         if 'reason' in problems:
             self.say(f'halted for {REASONS.get(status.reason, status.reason)}, not for '
                      f'{REASONS[reason]}')
-        if 'hardware' in problems and not self.driver_killed:
+        if 'hardware' in problems and self.driver_killed:
+            self.say('the hardware component confirmed a halt with the driver killed')
+        elif 'hardware' in problems:
             self.say('the hardware component did not confirm the halt: THE ARM MAY STILL MOVE, '
                      'use the plug if it does')
-        elif 'hardware' in problems:
-            self.say('the hardware component confirmed a halt with the driver killed: which '
-                     'driver answered?')
         elif self.driver_killed:
-            self.say('no confirmation from the hardware, as this case expects: nothing in '
-                     'software stops the arm, it goes to the last target sent')
+            self.say('no confirmation from the hardware, as this case expects')
         self.failed = self.failed or bool(problems)
 
     def report(self, reason=None, final=None):
@@ -409,8 +399,9 @@ class FaultRun(Node):
         else:
             found = ('no /joint_states after the fault' if after_ms is None
                      else f'fault -> last /joint_states: {after_ms} ms')
-            self.say(f'{found}. The driver stopped publishing: the stop itself is not seen '
-                     'from ROS.')
+            why = ('no stop was sent' if self.driver_killed
+                   else 'the stop itself is not seen from ROS')
+            self.say(f'{found}. The driver stopped publishing: {why}.')
         if self.failed:
             self.say('RESULT: FAILED, see the lines above')
         for at, level, _, text in self.lines:
@@ -421,8 +412,9 @@ class FaultRun(Node):
     def end(self, final=None):
         """Print the speed at the fault, the travel after it and the supervisor's last state."""
         before, last = self.before(), self.samples[-1]
-        # No message after the fault: the travel was not seen, which is not zero.
-        travel = ('not seen' if last.at < self.fault_at
+        # No message after the fault: the travel was not seen, which is not zero. With the driver
+        # killed a message from before the kill can still arrive after it, so none counts.
+        travel = ('not seen' if last.at < self.fault_at or self.driver_killed
                   else f'{travel_deg(before.positions, last.positions):.2f} deg')
         self.say(f'speed at the fault {fastest_deg_s(before.velocities):.1f} deg/s, '
                  f'travel after it: {travel}')

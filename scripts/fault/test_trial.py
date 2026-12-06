@@ -313,6 +313,7 @@ HEARTBEAT_LOST, FAULT_DATA_LOST = 2, 4
     (FAULT_DATA_LOST, FAULT_DATA_LOST, True, False, ['hardware']),
     (HEARTBEAT_LOST, HEARTBEAT_LOST, False, True, ['hardware']),
     (HEARTBEAT_LOST, FAULT_DATA_LOST, True, False, ['reason', 'hardware']),
+    (FAULT_DATA_LOST, HEARTBEAT_LOST, False, True, ['reason', 'hardware']),
 ])
 def test_halt_problems(reason, want, stopped, want_stopped, problems):
     """Check the halt as expected, with and without the hardware, and each way it differs."""
