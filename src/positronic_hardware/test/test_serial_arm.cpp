@@ -350,8 +350,8 @@ public:
       if (ack_servo_writes_.load()) {
         const std::chrono::milliseconds busy{servo_write_busy_.load()};
         if (servo_writes_stick_.load() && busy.count() > 0) {
-          storing_ = Storing{*std::next(data, 4), *std::next(data, 5), *std::next(data, 6),
-            now + busy};
+          storing_ =
+            Storing{*std::next(data, 4), *std::next(data, 5), *std::next(data, 6), now + busy};
         } else if (servo_writes_stick_.load()) {
           registers_[{*std::next(data, 4), *std::next(data, 5)}] = *std::next(data, 6);
         }
