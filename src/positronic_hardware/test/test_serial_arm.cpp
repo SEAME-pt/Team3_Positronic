@@ -160,12 +160,13 @@
 //   the joint and register, and nothing after them is sent. A halt during the check interrupts
 //   it and the stop still goes out; the arm powers on after a check.
 // Follow-up prompt (#160, write settle):
-//   On the arm the driver's read-back, sent right after a write's ack, cut the Atom's store short:
-//   J1's I stayed 0 and its lock was left at 0. The thread now waits servo_write_settle after
-//   each write. Make the fake Atom busy after an ack, a frame within it losing the value and
-//   opening the lock. Check: the read-back goes out no sooner than the settle; with the settle,
-//   J1's three factory gains are stored and the lock closed; with no settle the fake reproduces
-//   the failure as a mismatch.
+//   On the arm, with the read-back sent right after a write's ack, a write was lost: J1's I
+//   stayed 0 and its lock was left at 0 (7 Dec 2026). With a 50 ms wait after each write, 28
+//   writes all held. The thread now waits servo_write_settle after each write. Give the fake
+//   Atom a window after the ack in which a frame loses the write and leaves the lock open (the
+//   effect seen on the arm, not a model of the Atom's internals). Check: the read-back goes out
+//   no sooner than the settle; with the settle, J1's three factory gains hold and the lock is
+//   closed; with no settle the fake reproduces the failure as a mismatch.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -291,9 +292,10 @@ public:
     if (!queued_.empty() && queued_.front().silences && now < queued_.front().due) {
       ++written_while_busy_;
     }
-    // #160: a set_servo_data the Atom still stores after its ack. A frame before it is done cuts
-    // the store short: the value is lost and the EPROM lock (register 55) left open, as on J1 on
-    // 7 Dec 2026. Settled first, so a read-back sees the stored value.
+    // #160: a set_servo_data within its window after the ack. A frame inside the window loses
+    // the write and leaves the EPROM lock (register 55) open, the effect seen on J1 on 7 Dec 2026
+    // without a wait; a frame after it finds the value written and the lock closed. Settled
+    // first, so a read-back sees the result.
     if (storing_.has_value()) {
       if (now >= storing_->due) {
         registers_[{storing_->joint, storing_->address}] = storing_->value;
@@ -520,8 +522,8 @@ public:
     servo_writes_stick_.store(stick);
   }
 
-  /// #160: how long the Atom stores a set_servo_data after its ack; a frame within it cuts the
-  /// store short (default 0: stored at once).
+  /// #160: the window after a set_servo_data ack in which a frame loses the write and leaves the
+  /// lock open (default 0: the write holds at once).
   void set_servo_write_busy(std::chrono::milliseconds busy)
   {
     servo_write_busy_.store(busy);
@@ -589,7 +591,7 @@ private:
   std::atomic<bool> servo_writes_stick_{true};
   std::atomic<std::chrono::milliseconds> servo_data_delay_{std::chrono::milliseconds{0}};
   std::atomic<std::chrono::milliseconds> servo_write_busy_{std::chrono::milliseconds{0}};
-  /// A set_servo_data the Atom still stores until `due`.
+  /// A set_servo_data whose window after the ack ends at `due`.
   struct Storing
   {
     std::uint8_t joint;
@@ -3446,13 +3448,12 @@ namespace
 {
 
 /// J1's factory gains (dump of 1 Dec 2026): P, D and I differ from the chosen set, the rest
-/// matches. The first launch on 7 Dec stopped at the third of these writes.
+/// matches. The first launch on 7 Dec, with no wait, lost the third of these writes.
 constexpr ServoGains J1_FACTORY{15, 20, 0, 0, 3, 3};
 
-/// How long the replayed Atom stores a write after its ack, and the settle the thread waits
-/// after it. The settle is above the busy time as servo_write_settle (50 ms) is above what the
-/// arm needs; sleep_for never wakes early, so the tests that pass with it don't depend on the
-/// scheduler.
+/// The fake Atom's window after a write's ack, and the settle the thread waits after it. The
+/// settle is above the window, as servo_write_settle (50 ms) was enough on the arm; sleep_for
+/// never wakes early, so the tests that pass with it don't depend on the scheduler.
 constexpr std::chrono::milliseconds SERVO_WRITE_BUSY{20};
 constexpr std::chrono::milliseconds SERVO_WRITE_SETTLE{40};
 
@@ -3465,8 +3466,8 @@ SerialArm::Timing settle_timing(std::chrono::milliseconds settle)
 
 }  // namespace
 
-// The read-back of a write goes out no sooner than servo_write_settle after it: the Atom acks at
-// once and only then stores the value.
+// The read-back of a write goes out no sooner than servo_write_settle after its ack: a frame
+// right after the ack lost the write on the arm.
 TEST(SerialArmServoGains, TheReadBackWaitsTheWriteSettle)
 {
   auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
@@ -3488,8 +3489,8 @@ TEST(SerialArmServoGains, TheReadBackWaitsTheWriteSettle)
   EXPECT_GE(times.at(index + 1) - times.at(index), SERVO_WRITE_SETTLE);
 }
 
-// J1 at its factory gains on an Atom that is busy after each ack: with the settle, every write is
-// stored and confirmed, and the lock is closed again.
+// J1 at its factory gains, on a fake Atom with a window after each ack: with the settle, every
+// write holds and is confirmed, and the lock is closed again.
 TEST(SerialArmServoGains, AWriteIsStoredWhenTheThreadWaitsTheSettle)
 {
   auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
@@ -3513,9 +3514,9 @@ TEST(SerialArmServoGains, AWriteIsStoredWhenTheThreadWaitsTheSettle)
   EXPECT_EQ(port.register_value(1, 55), 1);
 }
 
-// The 7 Dec 2026 failure, to show the fake reproduces it: with no settle the read-back cuts the
-// store short, the value is lost, the lock is left open and the check stops with a mismatch.
-// The busy time is long here so the read-back, sent within a millisecond of the ack, lands in it
+// The 7 Dec 2026 failure, to show the fake reproduces it: with no settle the read-back lands in
+// the window, the write is lost, the lock is left open and the check stops with a mismatch.
+// The window is long here so the read-back, sent within a millisecond of the ack, lands in it
 // even on a loaded runner.
 TEST(SerialArmServoGains, AReadBackDuringTheStoreIsAMismatch)
 {
