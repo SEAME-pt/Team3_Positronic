@@ -513,6 +513,12 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     return CallbackReturn::ERROR;
   }
 
+  // #160: the servo gains are checked and set before the servos get torque. A gain that can't
+  // be read or doesn't stick means the arm would run on unknown tuning: not activated.
+  if (!config_.servo_gains_file.empty() && !servo_gains_allow_activation()) {
+    return CallbackReturn::ERROR;
+  }
+
   // "Power the servos on" (#36), after the first reply: a released arm still answers
   // get_angles, so the wait above does not need torque, and a silent arm fails there first.
   // power_on() also lets targets out again after a halt(). If the arm does not acknowledge it,
@@ -1057,6 +1063,32 @@ void RobotSystem::set_pose_age(std::optional<std::chrono::steady_clock::duration
   }
   // wait_until_set = false, as for the joints: never block on a controller reading the handle.
   std::ignore = set_state(pose_age_handle_, age_s, false);
+}
+
+bool RobotSystem::servo_gains_allow_activation()
+{
+  const ServoGainsResult result{arm_->apply_servo_gains(servo_gains_)};
+  using Status = ServoGainsResult::Status;
+  if (result.status == Status::OK || result.status == Status::SKIPPED) {
+    RCLCPP_INFO(
+      get_logger(), "Servo gains: %d already set, %d written.", result.already_set, result.written);
+    return true;
+  }
+  if (result.status == Status::TIMEOUT) {
+    RCLCPP_ERROR(
+      get_logger(), "Servo gains not checked within %d ms; not activating.",
+      static_cast<int>(ArmBackend::SERVO_GAINS_TIMEOUT.count()));
+  } else if (result.status == Status::MISMATCH) {
+    RCLCPP_ERROR(
+      get_logger(), "Servo gains: joint %zu register %d is %d after writing %d; not activating.",
+      result.joint, result.address, result.read, result.expected);
+  } else {  // NO_ANSWER, INTERRUPTED
+    RCLCPP_ERROR(
+      get_logger(), "Servo gains: joint %zu register %d %s; not activating.", result.joint,
+      result.address,
+      result.status == Status::NO_ANSWER ? "did not answer" : "check interrupted by a halt");
+  }
+  return false;
 }
 
 }  // namespace positronic_hardware

@@ -151,6 +151,10 @@ private:
   /// the reason logged, when activation must not go on.
   bool temperatures_allow_activation();
 
+  /// Helper function to apply the servo gains on the arm
+  /// If result is not what is expected of no answer, returns error
+  bool servo_gains_allow_activation();
+
   /// read()'s temperature check. ERROR, with one log line, when the serial thread has cut the
   /// arm for an overheat (after latching FaultCode::OVERHEAT), or when the component is active
   /// and the temperatures went stale.
