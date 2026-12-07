@@ -1,0 +1,240 @@
+== trial 1
+16:34:47.611  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:34:47.611  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:34:49.111  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:34:49.266  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:34:49.297  Case: safety_supervisor killed mid-motion.
+16:34:49.297  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:34:49.298  lines that came during the question, if any:
+16:34:49.800  safety_supervisor is pid 59
+16:34:49.806  move sent
+16:34:51.308  FAULT: kill -9 safety_supervisor
+16:34:51.835  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:34:51.837  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:34:51.839  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:34:51.841  controller_manager: Not acceptable command interfaces combination:
+16:34:51.843  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+16:34:53.310  fault -> last /joint_states: 490 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:34:53.311  fault -> error line: 527 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:34:53.311  fault -> error line: 529 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:34:53.311  fault -> error line: 531 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:34:53.311  fault -> error line: 533 ms: Not acceptable command interfaces combination:
+16:34:53.311  fault -> error line: 534 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+16:34:53.311  speed at the fault 3.5 deg/s, travel after it 2.64 deg
+16:34:53.312  supervisor at the end: killed by this script
+== trial 2
+16:35:47.835  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:35:47.836  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:35:50.700  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:35:50.868  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:35:50.900  Case: safety_supervisor killed mid-motion.
+16:35:50.900  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:35:50.900  lines that came during the question, if any:
+16:35:51.404  safety_supervisor is pid 60
+16:35:51.410  move sent
+16:35:52.913  FAULT: kill -9 safety_supervisor
+16:35:53.401  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:35:53.403  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:35:53.405  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:35:53.407  controller_manager: Not acceptable command interfaces combination:
+16:35:53.409  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+16:35:54.882  fault -> last /joint_states: 453 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:35:54.883  fault -> error line: 488 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:35:54.883  fault -> error line: 490 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:35:54.883  fault -> error line: 492 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:35:54.883  fault -> error line: 494 ms: Not acceptable command interfaces combination:
+16:35:54.883  fault -> error line: 496 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+16:35:54.884  speed at the fault 3.6 deg/s, travel after it 2.55 deg
+16:35:54.884  supervisor at the end: killed by this script
+== trial 3
+16:36:49.361  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:36:49.361  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:36:51.271  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:36:51.466  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:36:51.496  Case: safety_supervisor killed mid-motion.
+16:36:51.496  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:36:51.496  lines that came during the question, if any:
+16:36:52.000  safety_supervisor is pid 59
+16:36:52.008  move sent
+16:36:53.508  FAULT: kill -9 safety_supervisor
+16:36:54.030  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:36:54.032  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:36:54.034  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:36:54.036  controller_manager: Not acceptable command interfaces combination:
+16:36:54.038  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+16:36:55.506  fault -> last /joint_states: 489 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:36:55.506  fault -> error line: 521 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:36:55.507  fault -> error line: 524 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:36:55.507  fault -> error line: 526 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:36:55.507  fault -> error line: 528 ms: Not acceptable command interfaces combination:
+16:36:55.507  fault -> error line: 530 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+16:36:55.509  speed at the fault 2.9 deg/s, travel after it 2.82 deg
+16:36:55.509  supervisor at the end: killed by this script
+== trial 4
+16:37:55.267  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:37:55.267  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:37:57.048  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:37:57.214  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:37:57.244  Case: safety_supervisor killed mid-motion.
+16:37:57.245  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:37:57.245  lines that came during the question, if any:
+16:37:57.748  safety_supervisor is pid 58
+16:37:57.755  move sent
+16:37:59.256  FAULT: kill -9 safety_supervisor
+16:37:59.779  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:37:59.781  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:37:59.784  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:37:59.785  controller_manager: Not acceptable command interfaces combination:
+16:37:59.788  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+16:38:01.256  fault -> last /joint_states: 488 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:38:01.257  fault -> error line: 523 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:38:01.257  fault -> error line: 525 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:38:01.257  fault -> error line: 527 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:38:01.257  fault -> error line: 529 ms: Not acceptable command interfaces combination:
+16:38:01.257  fault -> error line: 532 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+16:38:01.257  speed at the fault 4.6 deg/s, travel after it 2.64 deg
+16:38:01.258  supervisor at the end: killed by this script
+== trial 5
+16:38:55.851  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:38:55.851  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:38:59.764  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:38:59.924  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:38:59.955  Case: safety_supervisor killed mid-motion.
+16:38:59.955  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:38:59.955  lines that came during the question, if any:
+16:39:00.459  safety_supervisor is pid 58
+16:39:00.472  move sent
+16:39:01.974  FAULT: kill -9 safety_supervisor
+16:39:02.491  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:39:02.493  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:39:02.495  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:39:02.497  controller_manager: Not acceptable command interfaces combination:
+16:39:02.498  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+16:39:03.963  fault -> last /joint_states: 480 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:39:03.963  fault -> error line: 517 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:39:03.963  fault -> error line: 519 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:39:03.963  fault -> error line: 521 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:39:03.964  fault -> error line: 523 ms: Not acceptable command interfaces combination:
+16:39:03.965  fault -> error line: 524 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+16:39:03.965  speed at the fault 3.5 deg/s, travel after it 2.73 deg
+16:39:03.965  supervisor at the end: killed by this script
+== trial 6
+16:40:00.156  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:40:00.156  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:40:02.229  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:40:02.403  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:40:02.430  Case: safety_supervisor killed mid-motion.
+16:40:02.430  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:40:02.430  lines that came during the question, if any:
+16:40:02.944  safety_supervisor is pid 60
+16:40:02.952  move sent
+16:40:04.454  FAULT: kill -9 safety_supervisor
+16:40:04.961  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:40:04.963  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:40:04.965  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:40:04.967  controller_manager: Not acceptable command interfaces combination:
+16:40:04.969  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+16:40:06.439  fault -> last /joint_states: 474 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:40:06.440  fault -> error line: 507 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:40:06.440  fault -> error line: 509 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:40:06.440  fault -> error line: 511 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:40:06.441  fault -> error line: 513 ms: Not acceptable command interfaces combination:
+16:40:06.441  fault -> error line: 515 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+16:40:06.441  speed at the fault 3.6 deg/s, travel after it 2.73 deg
+16:40:06.441  supervisor at the end: killed by this script
+== trial 7
+16:41:03.272  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:41:03.273  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:41:05.073  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:41:05.239  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:41:05.268  Case: safety_supervisor killed mid-motion.
+16:41:05.269  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:41:05.269  lines that came during the question, if any:
+16:41:05.783  safety_supervisor is pid 59
+16:41:05.790  move sent
+16:41:07.293  FAULT: kill -9 safety_supervisor
+16:41:07.802  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:41:07.804  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:41:07.811  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:41:07.813  controller_manager: Not acceptable command interfaces combination:
+16:41:07.814  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+16:41:09.287  fault -> last /joint_states: 475 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:41:09.287  fault -> error line: 508 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:41:09.287  fault -> error line: 510 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:41:09.288  fault -> error line: 518 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:41:09.288  fault -> error line: 520 ms: Not acceptable command interfaces combination:
+16:41:09.289  fault -> error line: 521 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+16:41:09.289  speed at the fault 3.5 deg/s, travel after it 2.81 deg
+16:41:09.289  supervisor at the end: killed by this script
+== trial 8
+16:42:03.000  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:42:03.001  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:42:05.945  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:42:06.146  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:42:06.175  Case: safety_supervisor killed mid-motion.
+16:42:06.175  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:42:06.175  lines that came during the question, if any:
+16:42:06.685  safety_supervisor is pid 59
+16:42:06.691  move sent
+16:42:08.195  FAULT: kill -9 safety_supervisor
+16:42:08.705  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:42:08.708  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:42:08.709  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:42:08.712  controller_manager: Not acceptable command interfaces combination:
+16:42:08.713  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+16:42:10.183  fault -> last /joint_states: 479 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:42:10.183  fault -> error line: 510 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:42:10.183  fault -> error line: 512 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:42:10.183  fault -> error line: 514 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:42:10.184  fault -> error line: 516 ms: Not acceptable command interfaces combination:
+16:42:10.184  fault -> error line: 518 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+16:42:10.184  speed at the fault 2.5 deg/s, travel after it 2.82 deg
+16:42:10.185  supervisor at the end: killed by this script
+== trial 9
+16:43:07.519  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:43:07.519  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:43:09.633  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:43:09.812  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:43:09.841  Case: safety_supervisor killed mid-motion.
+16:43:09.841  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:43:09.841  lines that came during the question, if any:
+16:43:10.355  safety_supervisor is pid 59
+16:43:10.363  move sent
+16:43:11.864  FAULT: kill -9 safety_supervisor
+16:43:12.375  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:43:12.377  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:43:12.379  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:43:12.381  controller_manager: Not acceptable command interfaces combination:
+16:43:12.384  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+16:43:13.858  fault -> last /joint_states: 478 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:43:13.858  fault -> error line: 511 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:43:13.858  fault -> error line: 513 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:43:13.859  fault -> error line: 515 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:43:13.859  fault -> error line: 517 ms: Not acceptable command interfaces combination:
+16:43:13.859  fault -> error line: 519 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+16:43:13.859  speed at the fault 2.5 deg/s, travel after it 2.90 deg
+16:43:13.859  supervisor at the end: killed by this script
+== trial 10
+16:44:11.364  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:44:11.365  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:44:13.166  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:44:13.333  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:44:13.362  Case: safety_supervisor killed mid-motion.
+16:44:13.362  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:44:13.362  lines that came during the question, if any:
+16:44:13.865  safety_supervisor is pid 59
+16:44:13.871  move sent
+16:44:15.373  FAULT: kill -9 safety_supervisor
+16:44:15.864  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:44:15.867  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:44:15.869  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:44:15.871  controller_manager: Not acceptable command interfaces combination:
+16:44:15.872  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+16:44:17.348  fault -> last /joint_states: 458 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:44:17.349  fault -> error line: 491 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+16:44:17.349  fault -> error line: 494 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+16:44:17.349  fault -> error line: 496 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+16:44:17.349  fault -> error line: 497 ms: Not acceptable command interfaces combination:
+16:44:17.350  fault -> error line: 499 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+16:44:17.350  speed at the fault 2.4 deg/s, travel after it 2.64 deg
+16:44:17.350  supervisor at the end: killed by this script

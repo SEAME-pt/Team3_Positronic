@@ -1,0 +1,4 @@
+trial,reason,hardware_stopped,halt_ms,rest_ms,speed_deg_s,travel_deg,heartbeat_to_halt_ms
+1,STOP_SERVICE,1,113.2,278.4,5.67,0.70,39.4
+2,STOP_SERVICE,1,92.3,255.5,5.22,0.62,1.4
+3,STOP_SERVICE,1,119.9,384.9,5.16,0.79,23.8

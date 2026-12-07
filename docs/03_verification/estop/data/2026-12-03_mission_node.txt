@@ -1,0 +1,200 @@
+== trial 1
+16:23:05.086  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:23:05.086  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:23:07.003  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:23:07.160  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:23:07.190  Case: mission_node killed mid-motion.
+16:23:07.190  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:23:07.190  lines that came during the question, if any:
+16:23:07.692  mission_node is pid 43
+16:23:07.700  move sent
+16:23:09.201  FAULT: kill -9 mission_node
+16:23:09.509  safety_supervisor: No mission heartbeat for 312 ms (limit 300 ms).
+16:23:09.514  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+16:23:09.514  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:23:09.633  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:23:10.901  fault -> zero velocity: 622 ms
+16:23:10.901  fault -> error line: 308 ms: No mission heartbeat for 312 ms (limit 300 ms).
+16:23:10.901  fault -> error line: 313 ms: HALT (HEARTBEAT_LOST).
+16:23:10.901  speed at the fault 5.1 deg/s, travel after it 2.28 deg
+16:23:10.901  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== trial 2
+16:24:12.229  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:24:12.229  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:24:17.885  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:24:18.023  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:24:18.053  Case: mission_node killed mid-motion.
+16:24:18.053  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:24:18.053  lines that came during the question, if any:
+16:24:18.554  mission_node is pid 1981
+16:24:18.564  move sent
+16:24:20.067  FAULT: kill -9 mission_node
+16:24:20.371  safety_supervisor: No mission heartbeat for 307 ms (limit 300 ms).
+16:24:20.372  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+16:24:20.372  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:24:20.492  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:24:21.764  fault -> zero velocity: 620 ms
+16:24:21.764  fault -> error line: 304 ms: No mission heartbeat for 307 ms (limit 300 ms).
+16:24:21.764  fault -> error line: 306 ms: HALT (HEARTBEAT_LOST).
+16:24:21.764  speed at the fault 4.3 deg/s, travel after it 2.37 deg
+16:24:21.764  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== trial 3
+16:25:19.695  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:25:19.695  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:25:21.955  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:25:22.094  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:25:22.123  Case: mission_node killed mid-motion.
+16:25:22.123  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:25:22.124  lines that came during the question, if any:
+16:25:22.624  mission_node is pid 2170
+16:25:22.633  move sent
+16:25:24.138  FAULT: kill -9 mission_node
+16:25:24.437  safety_supervisor: No mission heartbeat for 314 ms (limit 300 ms).
+16:25:24.438  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+16:25:24.438  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:25:24.562  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:25:25.826  fault -> zero velocity: 620 ms
+16:25:25.826  fault -> error line: 299 ms: No mission heartbeat for 314 ms (limit 300 ms).
+16:25:25.826  fault -> error line: 300 ms: HALT (HEARTBEAT_LOST).
+16:25:25.826  speed at the fault 2.7 deg/s, travel after it 2.46 deg
+16:25:25.826  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== trial 4
+16:26:26.159  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:26:26.159  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:26:29.760  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:26:29.926  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:26:29.948  Case: mission_node killed mid-motion.
+16:26:29.948  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:26:29.948  lines that came during the question, if any:
+16:26:30.449  mission_node is pid 2358
+16:26:30.457  move sent
+16:26:31.959  FAULT: kill -9 mission_node
+16:26:32.257  safety_supervisor: No mission heartbeat for 304 ms (limit 300 ms).
+16:26:32.258  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:26:32.259  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+16:26:32.391  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:26:33.648  fault -> zero velocity: 627 ms
+16:26:33.648  fault -> error line: 298 ms: No mission heartbeat for 304 ms (limit 300 ms).
+16:26:33.648  fault -> error line: 299 ms: HALT (HEARTBEAT_LOST).
+16:26:33.648  speed at the fault 6.0 deg/s, travel after it 2.11 deg
+16:26:33.648  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== trial 5
+16:27:30.883  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:27:30.883  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:27:34.807  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:27:34.964  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:27:34.998  Case: mission_node killed mid-motion.
+16:27:34.998  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:27:34.998  lines that came during the question, if any:
+16:27:35.506  mission_node is pid 2546
+16:27:35.524  move sent
+16:27:37.026  FAULT: kill -9 mission_node
+16:27:37.307  safety_supervisor: No mission heartbeat for 306 ms (limit 300 ms).
+16:27:37.311  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:27:37.312  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+16:27:37.432  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:27:38.797  fault -> zero velocity: 702 ms
+16:27:38.797  fault -> error line: 281 ms: No mission heartbeat for 306 ms (limit 300 ms).
+16:27:38.797  fault -> error line: 285 ms: HALT (HEARTBEAT_LOST).
+16:27:38.797  speed at the fault 2.8 deg/s, travel after it 2.46 deg
+16:27:38.797  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== trial 6
+16:28:39.985  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:28:39.986  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:28:41.918  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:28:42.071  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:28:42.097  Case: mission_node killed mid-motion.
+16:28:42.097  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:28:42.097  lines that came during the question, if any:
+16:28:42.599  mission_node is pid 2734
+16:28:42.605  move sent
+16:28:44.108  FAULT: kill -9 mission_node
+16:28:44.415  safety_supervisor: No mission heartbeat for 306 ms (limit 300 ms).
+16:28:44.416  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:28:44.422  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+16:28:44.537  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:28:45.699  fault -> zero velocity: 524 ms
+16:28:45.699  fault -> error line: 307 ms: No mission heartbeat for 306 ms (limit 300 ms).
+16:28:45.699  fault -> error line: 308 ms: HALT (HEARTBEAT_LOST).
+16:28:45.699  speed at the fault 2.8 deg/s, travel after it 2.11 deg
+16:28:45.699  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== trial 7
+16:29:44.885  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:29:44.885  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:29:47.765  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:29:47.924  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:29:47.952  Case: mission_node killed mid-motion.
+16:29:47.952  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:29:47.952  lines that came during the question, if any:
+16:29:48.453  mission_node is pid 2922
+16:29:48.462  move sent
+16:29:49.964  FAULT: kill -9 mission_node
+16:29:50.249  safety_supervisor: No mission heartbeat for 316 ms (limit 300 ms).
+16:29:50.251  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:29:50.252  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+16:29:50.392  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:29:51.630  fault -> zero velocity: 589 ms
+16:29:51.630  fault -> error line: 285 ms: No mission heartbeat for 316 ms (limit 300 ms).
+16:29:51.630  fault -> error line: 287 ms: HALT (HEARTBEAT_LOST).
+16:29:51.630  speed at the fault 3.3 deg/s, travel after it 2.37 deg
+16:29:51.630  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== trial 8
+16:30:51.239  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:30:51.239  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:30:53.068  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:30:53.224  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:30:53.254  Case: mission_node killed mid-motion.
+16:30:53.254  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:30:53.254  lines that came during the question, if any:
+16:30:53.765  mission_node is pid 3111
+16:30:53.772  move sent
+16:30:55.273  FAULT: kill -9 mission_node
+16:30:55.568  safety_supervisor: No mission heartbeat for 301 ms (limit 300 ms).
+16:30:55.572  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:30:55.573  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+16:30:55.693  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:30:56.931  fault -> zero velocity: 584 ms
+16:30:56.931  fault -> error line: 295 ms: No mission heartbeat for 301 ms (limit 300 ms).
+16:30:56.931  fault -> error line: 298 ms: HALT (HEARTBEAT_LOST).
+16:30:56.931  speed at the fault 3.5 deg/s, travel after it 2.37 deg
+16:30:56.931  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== trial 9
+16:31:57.980  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:31:57.980  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:32:00.114  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:32:00.286  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:32:00.316  Case: mission_node killed mid-motion.
+16:32:00.316  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:32:00.316  lines that came during the question, if any:
+16:32:00.818  mission_node is pid 3299
+16:32:00.831  move sent
+16:32:02.335  FAULT: kill -9 mission_node
+16:32:02.614  safety_supervisor: No mission heartbeat for 312 ms (limit 300 ms).
+16:32:02.615  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+16:32:02.615  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:32:02.754  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:32:04.019  fault -> zero velocity: 615 ms
+16:32:04.020  fault -> error line: 279 ms: No mission heartbeat for 312 ms (limit 300 ms).
+16:32:04.020  fault -> error line: 280 ms: HALT (HEARTBEAT_LOST).
+16:32:04.020  speed at the fault 6.0 deg/s, travel after it 2.20 deg
+16:32:04.020  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== trial 10
+16:33:07.319  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:33:07.319  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:33:11.178  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:33:11.309  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:33:11.339  Case: mission_node killed mid-motion.
+16:33:11.339  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:33:11.339  lines that came during the question, if any:
+16:33:11.839  mission_node is pid 3487
+16:33:11.851  move sent
+16:33:13.354  FAULT: kill -9 mission_node
+16:33:13.641  safety_supervisor: No mission heartbeat for 307 ms (limit 300 ms).
+16:33:13.642  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:33:13.642  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+16:33:13.779  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:33:14.940  fault -> zero velocity: 518 ms
+16:33:14.940  fault -> error line: 287 ms: No mission heartbeat for 307 ms (limit 300 ms).
+16:33:14.940  fault -> error line: 288 ms: HALT (HEARTBEAT_LOST).
+16:33:14.940  speed at the fault 4.4 deg/s, travel after it 1.93 deg
+16:33:14.940  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes

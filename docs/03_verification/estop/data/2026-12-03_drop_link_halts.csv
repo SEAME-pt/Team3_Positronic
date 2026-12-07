@@ -1,0 +1,4 @@
+trial,reason,hardware_stopped,halt_ms,rest_ms,speed_deg_s,travel_deg,heartbeat_to_halt_ms
+1,HEARTBEAT_LOST,1,126.1,358.2,4.80,0.70,327.1
+2,HEARTBEAT_LOST,1,106.0,237.1,5.33,0.26,312.3
+3,HEARTBEAT_LOST,1,124.5,322.1,5.13,0.88,311.0
