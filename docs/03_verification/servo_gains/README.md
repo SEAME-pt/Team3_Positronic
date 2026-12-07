@@ -63,6 +63,42 @@ than that, without more oscillation (the fast part of the tracking error, RMS of
 its 0.5 s average) and without more heat. Where a change made no difference, the factory value
 stayed.
 
+### Before any change: why J5 aborted goal 2 (1 to 3 December)
+
+**Breakaway** with the factory gains: how far the command was ahead of the joint when it first
+moved 0.18 deg. One joint at a time, 10 deg out and back, 3 runs, `tools/joint_step.py`, at the
+`ready` pose `0 -29 46 -17 0 0` (each joint, median out and back) and at pose 1 of #41 (J5):
+
+| Joint | 4.5 deg/s (scaling 0.3) | 15 deg/s (scaling 1.0) |
+|---|---|---|
+| J1 | 1.59 | 3.05 |
+| J2 | 1.31 | 2.35 |
+| J3 | 1.02 | 2.01 |
+| J4 | 1.68 (0.63 to 2.73) | 1.99 (0.13 to 3.74) |
+| J5 | 1.75 | 2.43 |
+| J6 | 0.95 | 1.90 |
+| J5 at pose 1 | 2.37 (0.39 to 4.54) | aborted, 4.74 when it stopped |
+
+**Jitter** of `/arm_controller/controller_state` while each joint's target was held (two goal 2
+and pose 1 sessions of 3 December, factory and the 2 December set). It comes every 33.3 ms, the
+driver's `moving_period_ms` of 33, and changes by one encoder step (0.088 deg) in 33 to 100 % of
+the changes, at most 0.53 deg; 0.4 to 7.6 changes per 10 s per joint. That is the resolution of
+the reading, ten times under the 5 deg tolerance: not the cause.
+
+**The cause**, one table:
+
+| Evidence | J5 |
+|---|---|
+| #41, 18 Nov, MoveIt from RViz, factory | aborted 2 of 2, 5 deg behind, 2.2 to 2.5 s into the move |
+| Breakaway at pose 1, factory | up to 4.5 deg before it moves at 4.5 deg/s, against up to 2.4 at `ready` |
+| Same, P 28 / P 32 on J5 (1 Dec) | 2.5 to 3.2 / 2.3 to 3.8 deg, and the move passes at 15 deg/s |
+| Feedback | one 0.088 deg step every 33 ms: not the cause |
+
+J5 starts late under the load of the wrist: with the factory P (25), the dead zone of 3 steps and
+no start force, the error must grow to several degrees before the servo pushes hard enough. More
+P, a start force and a smaller dead zone make it start sooner, and goal 2 then runs 3 of 3
+(below). The worst run still lags 4.7 deg, so J5 has the least margin of all the joints.
+
 ### The I register stays at 0 (MID to B, 7 December, afternoon)
 
 MID `65 -7 -90 7 0 0` to B `50 -45 -40 -5 15 30`, a gripper-down move, 4 runs per block.
