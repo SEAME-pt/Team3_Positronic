@@ -1,0 +1,4 @@
+trial,reason,hardware_stopped,halt_ms,rest_ms,speed_deg_s,travel_deg,heartbeat_to_halt_ms
+1,FAULT_DATA_LOST,1,22.6,,5.43,,6.1
+2,FAULT_DATA_LOST,1,20.1,,4.45,,5.0
+3,FAULT_DATA_LOST,1,19.8,,5.04,,16.2
