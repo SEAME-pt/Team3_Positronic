@@ -88,8 +88,22 @@ the 5 deg path tolerance of #33. J5 peak lag on the way out:
 | factory | aborted in run 1 | 5.0 |
 | P 24/32/32/28/28/28, the rest factory | 3 of 3, a 4th cut by a false thermal park | 4.47 |
 | P 32 everywhere, the rest factory | 4 of 4 | 3.98 |
+| the chosen set | 3 of 3 | 4.16 (3.85, 4.16, 4.70) |
 
-The arm never takes pose 1, so the values were chosen on a move of the pick instead.
+Rest error with the chosen set, out / back, against P 24/32/32/28/28/28 alone (the factory set
+never finished a run):
+
+| Joint | P alone | Chosen set |
+|---|---|---|
+| J1 | 0.61 / 0.58 | 0.08 / 0.05 |
+| J2 | 1.52 / 1.15 | 1.17 / 0.62 |
+| J3 | 0.99 / 0.36 | 0.46 / 0.18 |
+| J4 | 0.93 / 1.53 | 0.58 / 1.18 |
+| J5 | 0.93 / 0.84 | 0.58 / 0.67 |
+| J6 | 0.79 / 0.68 | 0.35 / 0.24 |
+
+J5 still lags 4.7 deg at worst, 0.3 under the tolerance. The arm never takes pose 1, so the values
+were chosen on a move of the pick instead.
 
 ### The pick move, one gain at a time
 
