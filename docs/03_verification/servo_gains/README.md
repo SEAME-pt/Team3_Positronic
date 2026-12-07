@@ -1,7 +1,8 @@
-# Servo gains written by the driver (#160)
+# Servo gains: how they were chosen, and written by the driver (#160)
 
-Evidence that the driver puts the chosen gains in the servos at activate, leaves them alone once
-they are there, and refuses a bad gains file. Run on the real arm on 7 December 2026.
+How the gains were chosen on the real arm, and the evidence that the driver puts them in the
+servos at activate, leaves them alone once they are there, and refuses a bad gains file. All run
+on 7 December 2026.
 
 The driver side (file format, the check, the result statuses) is described in
 [`src/positronic_hardware/README.md`](../../../src/positronic_hardware/README.md#servo-gains-160).
@@ -27,16 +28,117 @@ writes six of them per joint; the others are read here only, to see that nothing
 | 55 | lock: 0 = EPROM open, 1 = locked | | no (the Atom sets it around each write) |
 
 The values the driver writes are `src/positronic_bringup/config/servo_gains.yaml`, the set chosen
-on 2 December 2026 (`data/servo_params_chosen_20261202.json`):
+on 7 December 2026 (`data/servo_params_chosen_20261207.json`), next to the factory values
+(`data/servo_params_20261201_122643.json`):
 
 | Joint | P | D | I | start_force | dead_zone_cw | dead_zone_ccw |
 |---|---|---|---|---|---|---|
-| J1 | 32 | 4 | 16 | 0 | 3 | 3 |
-| J2 | 32 | 4 | 16 | 20 | 1 | 1 |
-| J3 | 32 | 4 | 16 | 20 | 1 | 1 |
-| J4 | 32 | 8 | 2 | 20 | 1 | 1 |
-| J5 | 32 | 8 | 2 | 25 | 3 | 3 |
-| J6 | 32 | 8 | 4 | 0 | 1 | 1 |
+| J1 | 24 (15) | 20 (20) | 0 (0) | 20 (0) | 1 (3) | 1 (3) |
+| J2 | 32 (32) | 8 (8) | 0 (0) | 20 (0) | 1 (3) | 1 (3) |
+| J3 | 32 (32) | 8 (8) | 0 (0) | 20 (0) | 1 (3) | 1 (3) |
+| J4 | 28 (25) | 25 (25) | 0 (0) | 10 (0) | 1 (3) | 1 (3) |
+| J5 | 28 (25) | 25 (25) | 0 (0) | 0 (0) | 1 (3) | 1 (3) |
+| J6 | 28 (25) | 25 (25) | 0 (0) | 20 (0) | 1 (3) | 1 (3) |
+
+In brackets, the factory value. Why each one is below, in
+[How the values were chosen](#how-the-values-were-chosen).
+
+## How the values were chosen
+
+Every run is `tools/path_step.py`: all six joints go from pose A to pose B in a straight joint line,
+in the time the joint that moves most needs at 15 deg/s, hold 5 to 15 s, and come
+back. The driver runs with `load_relief:=false`, the factory gains are written back between
+blocks, and every block starts with J2 to J6 at 42 degC or less. Per joint and leg (out, back),
+in degrees:
+
+| Measure | What it is |
+|---|---|
+| peak | the furthest the command got ahead of the joint during the move |
+| rest | target minus actual at the end of the hold; the tables give its size |
+| slips | the joint stood still 0.3 s, then jumped 0.3 deg or more during the hold |
+
+A block is 3 runs; the tables give the median. The encoder step is 0.088 deg, so a difference of
+one or two steps is noise. A value was kept only if it lowered the peak or the rest error by more
+than that, without more oscillation (the fast part of the tracking error, RMS of the error minus
+its 0.5 s average) and without more heat. Where a change made no difference, the factory value
+stayed.
+
+### The I register stays at 0 (MID to B, 7 December, afternoon)
+
+MID `65 -7 -90 7 0 0` to B `50 -45 -40 -5 15 30`, a gripper-down move, 4 runs per block.
+
+| I | Joint stops | Slips |
+|---|---|---|
+| 0 (stages P, Z, Z2, and the factory and no-I blocks of the comparison FIN) | 444 | 1 (factory set) |
+| above 0 (stages I, I2, P25, P20, F, Z2I, D16) | 559 | 158 |
+
+With I above 0 a joint that stops short builds up force until it jumps, then hunts around the
+target in small steps. Setting the target to where the joint stands once it is still (the load
+relief) stops the steps, but only after 3 to 4 of them, 0.5 to 13 s after the arrival. Without I
+the joint stops a little short and stays there. For more precision later: I 2/2/2/4/2/4 with that
+relief.
+
+### Goal 2 of #41 (the acceptance run)
+
+Pose 1 `110 50 50 -30 -30 60` to goal 2 `0 15 15 30 30 -50` at 15 deg/s, the move where J5 broke
+the 5 deg path tolerance of #33. J5 peak lag on the way out:
+
+| Set | Runs | J5 peak (deg) |
+|---|---|---|
+| factory | aborted in run 1 | 5.0 |
+| P 24/32/32/28/28/28, the rest factory | 3 of 3, a 4th cut by a false thermal park | 4.47 |
+| P 32 everywhere, the rest factory | 4 of 4 | 3.98 |
+
+The arm never takes pose 1, so the values were chosen on a move of the pick instead.
+
+### The pick move, one gain at a time
+
+The two hover poses of the pick cycle of #232, gripper down, about 150 mm over the bench: A
+`60 -34 -34 -22 0 0` over the belt, B `-45 4 -84 -10 0 45` over the place. J5 is at 0 in both,
+so for J5 the last blocks tilt it to 15 deg at B. Rest error, out / back (J5 only moves in the
+last three):
+
+| Block | J1 | J2 | J3 | J4 | J5 | J6 |
+|---|---|---|---|---|---|---|
+| factory | 1.15 / 0.85 | 1.54 / 0.80 | 0.55 / 1.41 | 1.60 / 1.11 | | 0.71 / 0.70 |
+| P 24/32/32/28/28/28 | 0.71 / 0.59 | 1.54 / 0.80 | 0.55 / 1.41 | 1.42 / 1.02 | | 0.62 / 0.61 |
+| P 32 everywhere | 0.62 / 0.33 | 1.54 / 0.98 | 0.55 / 1.41 | 1.33 / 0.93 | | 0.62 / 0.61 |
+| P mid + start_force 20/20/20/0/20/20 | 0.44 / 0.33 | 1.54 / 0.62 | 0.46 / 1.24 | 1.60 / 1.02 | | 0.44 / 0.35 |
+| P mid + start_force 10 everywhere | 0.62 / 0.33 | 1.54 / 0.80 | 0.46 / 1.24 | 1.33 / 0.85 | | 0.53 / 0.52 |
+| P mid + start_force 20/20/20/10/0/20 | 0.44 / 0.24 | 1.54 / 0.80 | 0.46 / 1.15 | 1.33 / 0.85 | | 0.44 / 0.35 |
+| + dead zone 1 (the chosen set) | 0.27 / 0.15 | 1.37 / 0.45 | 0.28 / 0.89 | 1.16 / 0.67 | | 0.27 / 0.26 |
+| chosen set, J5 to 15 deg | 0.18 / 0.15 | 1.19 / 0.45 | 0.28 / 0.89 | 1.16 / 0.67 | 1.47 / 0.96 | 0.27 / 0.17 |
+| same, J5 dead zone 3 | 0.18 / 0.15 | 1.19 / 0.45 | 0.28 / 0.89 | 1.16 / 0.76 | 1.65 / 1.23 | 0.27 / 0.17 |
+| same, D 4/4/4/8/8/8 | 0.18 / 0.15 | 1.19 / 0.45 | 0.28 / 1.06 | 1.16 / 0.67 | 1.56 / 0.96 | 0.44 / 0.17 |
+
+What each block decided:
+
+| Register | Chosen | Why |
+|---|---|---|
+| P | 24/32/32/28/28/28 | Halfway between factory and 32. It beats the factory on J1, J4 and J6 (peak lag of J1 3.55 to 2.66 deg). P 32 gains only 0.1 to 0.26 deg more on J1 and J4, and the arm shakes and is louder with it (seen at the arm, side by side on goal 2). J2 and J3 are 32 from the factory |
+| start_force | 20/20/20/10/0/20 | 20 beats 10 on J1, J2 and J6. On J4, 10 lowers the rest error (1.42 to 1.33 out, 1.02 to 0.85 back). On J5 no gain was measured and it heats: +11 degC in a block at 20, +8 at 10, +4 at 0 |
+| dead zone | 1 everywhere | The largest gain of all: the rest error drops on every joint. On J5, moving, 1 against 3: rest 1.47 / 0.96 against 1.65 / 1.23, and the same heat (39 to 47 degC, both from 39) |
+| D | factory | 4/4/4/8/8/8 changes nothing beyond one or two encoder steps, either way (also on MID to B) |
+| I | 0 | see above |
+
+Oscillation was 0.05 to 0.2 deg RMS in every block. One slip in the 378 joint stops of these
+blocks: J6, chosen set, J5 moving.
+
+### Before and after
+
+The pick move (J5 at 0), factory against the chosen set, out / back:
+
+| Joint | Rest, factory | Rest, chosen | Peak lag, factory | Peak lag, chosen |
+|---|---|---|---|---|
+| J1 | 1.15 / 0.85 | 0.27 / 0.15 | 3.55 / 3.58 | 2.50 / 2.09 |
+| J2 | 1.54 / 0.80 | 1.37 / 0.45 | 3.41 / 0.73 | 3.15 / 0.44 |
+| J3 | 0.55 / 1.41 | 0.28 / 0.89 | 1.07 / 2.37 | 0.70 / 2.07 |
+| J4 | 1.60 / 1.11 | 1.16 / 0.67 | 2.04 / 0.71 | 1.61 / 0.35 |
+| J6 | 0.71 / 0.70 | 0.27 / 0.26 | 1.33 / 1.42 | 0.84 / 0.89 |
+
+What is left: J2 stops 1.2 to 1.4 deg short on the way out and J5 about 1.5 deg, both lifting the
+load, which without I only a higher P would close. J4 and J5 end a 3-run block at 46 to 49 degC
+from 39 to 42.
 
 ## First runs: no wait after a write (failed)
 
@@ -61,7 +163,9 @@ ack before the read-back.
 
 ## Run with the wait (passed)
 
-The arm was first put back to its factory gains with
+This run wrote the set chosen on 2 December (P 32 everywhere, I 16 on J1 to J3), before the final
+values; the check does not depend on the values. The arm was first put back to its factory gains
+with
 `servo_params.py restore data/servo_params_20261201_122643.json`.
 
 | Step | Result |
@@ -72,7 +176,7 @@ The arm was first put back to its factory gains with
 | Power cycle, launch again | `Servo gains: 36 already set, 0 written.` Activated. 0.13 s from the activate line to the gains line |
 | Bad file (`joint_1` `p: 300`) | `servo_gains_file /tmp/bad_gains.yaml: joint_1: p is 300, must be 0-254` in `on_init`: the hardware is not initialized, no frame reaches the servos |
 
-The 8 registers already set are those where the factory value equals the chosen one: J1
+The 8 registers already set are those where the factory value equals the 2 December set: J1
 start_force and both dead zones, J2 P, J3 P, J5 both dead zones and J6 start_force.
 
 So the gains are written once and stay through a power cycle; every later launch only reads
@@ -98,7 +202,7 @@ python3 $T dump $L/servo_params_after_driver.json
 ros2 launch positronic_bringup driver.launch.py 2>&1 | tee $L/driver_after_power_cycle.log
 
 cp src/positronic_bringup/config/servo_gains.yaml /tmp/bad_gains.yaml
-sed -i 's/p: 32, d: 4, i: 16/p: 300, d: 4, i: 16/' /tmp/bad_gains.yaml
+sed -i 's/p: 24, d: 20, i: 0/p: 300, d: 20, i: 0/' /tmp/bad_gains.yaml
 ros2 launch positronic_bringup driver.launch.py servo_gains_file:=/tmp/bad_gains.yaml \
   2>&1 | tee $L/driver_bad_file.log
 ```
@@ -111,6 +215,8 @@ reads no register) after the `restore`.
 | File | What it is |
 |---|---|
 | `tools/servo_params.py` | Reads, writes, dumps and restores the gain registers through pymycobot, 50 ms between requests |
-| `tools/joint_step.py`, `tools/moveit_joint_goal.py` | The step and MoveIt goal runs used to choose the gains (1 to 3 December) |
+| `tools/path_step.py` | Moves all six joints from pose A to pose B and back, and measures how each joint starts and settles (the runs below) |
+| `tools/joint_step.py` | One joint out and back (1 to 3 December); `path_step.py` uses its node and measures |
 | `data/servo_params_20261201_122643.json` | Factory gains, dumped on 1 December 2026 |
-| `data/servo_params_chosen_20261202.json` | The chosen set, 2 December 2026 |
+| `data/servo_params_chosen_20261207.json` | The chosen set, dumped from the servos on 7 December 2026 |
+| `data/path_step_summary_20261207.csv` | One line per joint and leg of every run in the tables below |
