@@ -1076,10 +1076,11 @@ ServoGainsResult SerialArm::check_servo_gains()
 {
   ServoGainsResult result{};
   for (std::size_t index{0}; index < servo_gains_table_.size(); ++index) {
-    if (!servo_gains_table_.at(index).has_value()) {
+    const std::optional<ServoGains> & entry{servo_gains_table_.at(index)};
+    if (!entry.has_value()) {
       continue;  // not in the file: the servo is left as it is
     }
-    const ServoGains & gains{servo_gains_table_.at(index).value()};
+    const ServoGains & gains{*entry};
     const auto joint{static_cast<std::uint8_t>(index + 1)};
     // Register address and the value wanted in it.
     const std::array<std::pair<std::uint8_t, std::uint8_t>, 6> registers{
@@ -1112,6 +1113,7 @@ ServoGainsResult SerialArm::check_servo_gains()
         result.status = ServoGainsResult::Status::NO_ANSWER;
         return result;
       }
+      std::this_thread::sleep_for(timing_.servo_write_settle);  // let the Atom finish the write
       const auto after{read_servo_register(joint, address)};
       if (!after.has_value()) {
         result.status = ServoGainsResult::Status::NO_ANSWER;

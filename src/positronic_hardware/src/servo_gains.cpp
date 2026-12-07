@@ -26,6 +26,34 @@
 namespace positronic_hardware
 {
 
+namespace
+{
+/// Puts `value` in the field of `gains` that NAMES[index] names.
+void set_field(ServoGains & gains, std::size_t index, std::uint8_t value)
+{
+  switch (index) {
+    case 0:
+      gains.p = value;
+      break;
+    case 1:
+      gains.d = value;
+      break;
+    case 2:
+      gains.i = value;
+      break;
+    case 3:
+      gains.start_force = value;
+      break;
+    case 4:
+      gains.dead_zone_cw = value;
+      break;
+    default:
+      gains.dead_zone_ccw = value;
+      break;
+  }
+}
+}  // namespace
+
 bool parse_servo_gains(const std::string & file_path, ServoGainsTable & table, std::string & error)
 {
   constexpr std::array<const char *, 6> NAMES{
@@ -57,7 +85,7 @@ bool parse_servo_gains(const std::string & file_path, ServoGainsTable & table, s
         const std::string key{item.first.as<std::string>()};
         const auto * const name_it{std::find(NAMES.begin(), NAMES.end(), key)};
         if (name_it == NAMES.end()) {
-          error = joint_name + ": unknown key '" + key + "'";
+          error.assign(joint_name).append(": unknown key '").append(key).append("'");
           return false;
         }
         const auto name_index{static_cast<std::size_t>(std::distance(NAMES.begin(), name_it))};
@@ -65,31 +93,16 @@ bool parse_servo_gains(const std::string & file_path, ServoGainsTable & table, s
         const int value{item.second.as<int>()};
         const int max{name_index < 4 ? 254 : 16};  // p, d, i, start_force: 254; dead zones: 16
         if (value < 0 || value > max) {
-          error = joint_name + ": " + key + " is " + std::to_string(value) + ", must be 0-" +
-            std::to_string(max);
+          error.assign(joint_name)
+          .append(": ")
+          .append(key)
+          .append(" is ")
+          .append(std::to_string(value))
+          .append(", must be 0-")
+          .append(std::to_string(max));
           return false;
         }
-        const auto byte{static_cast<std::uint8_t>(value)};  // safe: checked above
-        switch (name_index) {
-          case 0:
-            gains.p = byte;
-            break;
-          case 1:
-            gains.d = byte;
-            break;
-          case 2:
-            gains.i = byte;
-            break;
-          case 3:
-            gains.start_force = byte;
-            break;
-          case 4:
-            gains.dead_zone_cw = byte;
-            break;
-          default:
-            gains.dead_zone_ccw = byte;
-            break;
-        }
+        set_field(gains, name_index, static_cast<std::uint8_t>(value));  // safe: checked above
         seen.at(name_index) = true;
       }
 

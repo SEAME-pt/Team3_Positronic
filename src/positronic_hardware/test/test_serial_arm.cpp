@@ -159,6 +159,13 @@
 //   that never replies, a write without its ack and a write that does not stick each fail with
 //   the joint and register, and nothing after them is sent. A halt during the check interrupts
 //   it and the stop still goes out; the arm powers on after a check.
+// Follow-up prompt (#160, write settle):
+//   On the arm the driver's read-back, sent right after a write's ack, cut the Atom's store short:
+//   J1's I stayed 0 and its lock was left at 0. The thread now waits servo_write_settle after
+//   each write. Make the fake Atom busy after an ack, a frame within it losing the value and
+//   opening the lock. Check: the read-back goes out no sooner than the settle; with the settle,
+//   J1's three factory gains are stored and the lock closed; with no settle the fake reproduces
+//   the failure as a mismatch.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -284,6 +291,18 @@ public:
     if (!queued_.empty() && queued_.front().silences && now < queued_.front().due) {
       ++written_while_busy_;
     }
+    // #160: a set_servo_data the Atom still stores after its ack. A frame before it is done cuts
+    // the store short: the value is lost and the EPROM lock (register 55) left open, as on J1 on
+    // 7 Dec 2026. Settled first, so a read-back sees the stored value.
+    if (storing_.has_value()) {
+      if (now >= storing_->due) {
+        registers_[{storing_->joint, storing_->address}] = storing_->value;
+        registers_[{storing_->joint, 55}] = 1;
+      } else {
+        registers_[{storing_->joint, 55}] = 0;
+      }
+      storing_.reset();
+    }
     if (count == 5) {
       const std::uint8_t id{*std::next(data, 3)};
       if (id == STOP_ID || id == POWER_ON_ID || id == POWER_OFF_ID) {
@@ -329,7 +348,11 @@ public:
       // #160: set_servo_data, acked with 1; the register keeps the value unless writes_stick_ is
       // off (a servo that takes the frame and keeps its old value).
       if (ack_servo_writes_.load()) {
-        if (servo_writes_stick_.load()) {
+        const std::chrono::milliseconds busy{servo_write_busy_.load()};
+        if (servo_writes_stick_.load() && busy.count() > 0) {
+          storing_ = Storing{*std::next(data, 4), *std::next(data, 5), *std::next(data, 6),
+            now + busy};
+        } else if (servo_writes_stick_.load()) {
           registers_[{*std::next(data, 4), *std::next(data, 5)}] = *std::next(data, 6);
         }
         queued_.push_back({now, {0xFE, 0xFE, 0x03, SET_SERVO_DATA_ID, 0x01, 0xFA}, true});
@@ -497,6 +520,13 @@ public:
     servo_writes_stick_.store(stick);
   }
 
+  /// #160: how long the Atom stores a set_servo_data after its ack; a frame within it cuts the
+  /// store short (default 0: stored at once).
+  void set_servo_write_busy(std::chrono::milliseconds busy)
+  {
+    servo_write_busy_.store(busy);
+  }
+
   /// A silent arm: read() hands out nothing until set_silent(false).
   void set_silent(bool silent)
   {
@@ -558,6 +588,16 @@ private:
   std::atomic<bool> ack_servo_writes_{true};
   std::atomic<bool> servo_writes_stick_{true};
   std::atomic<std::chrono::milliseconds> servo_data_delay_{std::chrono::milliseconds{0}};
+  std::atomic<std::chrono::milliseconds> servo_write_busy_{std::chrono::milliseconds{0}};
+  /// A set_servo_data the Atom still stores until `due`.
+  struct Storing
+  {
+    std::uint8_t joint;
+    std::uint8_t address;
+    std::uint8_t value;
+    std::chrono::steady_clock::time_point due;
+  };
+  std::optional<Storing> storing_;
   /// A frame the arm will put on the line at `due`. `silences`: nothing else until then.
   struct Queued
   {
@@ -3400,4 +3440,101 @@ TEST(SerialArmServoGains, TheArmPowersOnAfterTheCheck)
   EXPECT_EQ(arm.apply_servo_gains(chosen_gains()).status, ServoGainsResult::Status::OK);
   EXPECT_TRUE(arm.power_on());
   EXPECT_EQ(frames_with_id(port.written(), POWER_ON_ID).size(), 1U);
+}
+
+namespace
+{
+
+/// J1's factory gains (dump of 1 Dec 2026): P, D and I differ from the chosen set, the rest
+/// matches. The first launch on 7 Dec stopped at the third of these writes.
+constexpr ServoGains J1_FACTORY{15, 20, 0, 0, 3, 3};
+
+/// How long the replayed Atom stores a write after its ack, and the settle the thread waits
+/// after it. The settle is above the busy time as servo_write_settle (50 ms) is above what the
+/// arm needs; sleep_for never wakes early, so the tests that pass with it don't depend on the
+/// scheduler.
+constexpr std::chrono::milliseconds SERVO_WRITE_BUSY{20};
+constexpr std::chrono::milliseconds SERVO_WRITE_SETTLE{40};
+
+SerialArm::Timing settle_timing(std::chrono::milliseconds settle)
+{
+  SerialArm::Timing timing{};
+  timing.servo_write_settle = settle;
+  return timing;
+}
+
+}  // namespace
+
+// The read-back of a write goes out no sooner than servo_write_settle after it: the Atom acks at
+// once and only then stores the value.
+TEST(SerialArmServoGains, TheReadBackWaitsTheWriteSettle)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  port.set_register(5, 24, 0);  // J5 start_force, the only register to write
+  SerialArm arm{std::move(transport), settle_timing(SERVO_WRITE_SETTLE)};
+  wait_for_reply(arm);
+
+  ASSERT_EQ(arm.apply_servo_gains(chosen_gains()).status, ServoGainsResult::Status::OK);
+
+  const std::vector<std::uint8_t> write{0xFE, 0xFE, 0x05, 0x52, 0x05, 0x18, 0x19, 0xFA};
+  const auto frames{port.written()};
+  const auto times{port.written_at()};
+  const auto at{std::find(frames.begin(), frames.end(), write)};
+  ASSERT_NE(at, frames.end());
+  const auto index{static_cast<std::size_t>(std::distance(frames.begin(), at))};
+  ASSERT_LT(index + 1, times.size());
+  EXPECT_GE(times.at(index + 1) - times.at(index), SERVO_WRITE_SETTLE);
+}
+
+// J1 at its factory gains on an Atom that is busy after each ack: with the settle, every write is
+// stored and confirmed, and the lock is closed again.
+TEST(SerialArmServoGains, AWriteIsStoredWhenTheThreadWaitsTheSettle)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  for (const auto & [address, value] : registers_of(J1_FACTORY)) {
+    port.set_register(1, address, value);
+  }
+  port.set_register(1, 55, 1);
+  port.set_servo_write_busy(SERVO_WRITE_BUSY);
+  SerialArm arm{std::move(transport), settle_timing(SERVO_WRITE_SETTLE)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 33);
+  EXPECT_EQ(result.written, 3);
+  EXPECT_EQ(port.register_value(1, 21), 32);
+  EXPECT_EQ(port.register_value(1, 22), 4);
+  EXPECT_EQ(port.register_value(1, 23), 16);
+  EXPECT_EQ(port.register_value(1, 55), 1);
+}
+
+// The 7 Dec 2026 failure, to show the fake reproduces it: with no settle the read-back cuts the
+// store short, the value is lost, the lock is left open and the check stops with a mismatch.
+// The busy time is long here so the read-back, sent within a millisecond of the ack, lands in it
+// even on a loaded runner.
+TEST(SerialArmServoGains, AReadBackDuringTheStoreIsAMismatch)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  for (const auto & [address, value] : registers_of(J1_FACTORY)) {
+    port.set_register(1, address, value);
+  }
+  port.set_register(1, 55, 1);
+  port.set_servo_write_busy(std::chrono::milliseconds{500});
+  SerialArm arm{std::move(transport), settle_timing(std::chrono::milliseconds{0})};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::MISMATCH);
+  EXPECT_EQ(result.joint, 1U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(result.expected, 32);
+  EXPECT_EQ(result.read, 15);
+  EXPECT_EQ(port.register_value(1, 55), 0);
 }

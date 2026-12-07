@@ -239,13 +239,8 @@ CallbackReturn RobotSystem::on_init(
   }
 
   // Check if the file is valid, only if we receive a file parameter
-  if (!config_.servo_gains_file.empty()) {
-    std::string error{};
-    if (!parse_servo_gains(config_.servo_gains_file, servo_gains_, error)) {
-      RCLCPP_ERROR(
-        get_logger(), "servo_gains_file %s: %s", config_.servo_gains_file.c_str(), error.c_str());
-      return CallbackReturn::ERROR;
-    }
+  if (!load_servo_gains()) {
+    return CallbackReturn::ERROR;
   }
 
   start_diagnostics(info.name);
@@ -513,9 +508,7 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     return CallbackReturn::ERROR;
   }
 
-  // #160: the servo gains are checked and set before the servos get torque. A gain that can't
-  // be read or doesn't stick means the arm would run on unknown tuning: not activated.
-  if (!config_.servo_gains_file.empty() && !servo_gains_allow_activation()) {
+  if (!servo_gains_allow_activation()) {
     return CallbackReturn::ERROR;
   }
 
@@ -1067,6 +1060,10 @@ void RobotSystem::set_pose_age(std::optional<std::chrono::steady_clock::duration
 
 bool RobotSystem::servo_gains_allow_activation()
 {
+  if (config_.servo_gains_file.empty()) {
+    return true;  // #160 off: no file, no register read
+  }
+
   const ServoGainsResult result{arm_->apply_servo_gains(servo_gains_)};
   using Status = ServoGainsResult::Status;
   if (result.status == Status::OK || result.status == Status::SKIPPED) {
@@ -1089,6 +1086,20 @@ bool RobotSystem::servo_gains_allow_activation()
       result.status == Status::NO_ANSWER ? "did not answer" : "check interrupted by a halt");
   }
   return false;
+}
+
+bool RobotSystem::load_servo_gains()
+{
+  if (config_.servo_gains_file.empty()) {
+    return true;
+  }
+  std::string error{};
+  if (!parse_servo_gains(config_.servo_gains_file, servo_gains_, error)) {
+    RCLCPP_ERROR(
+      get_logger(), "servo_gains_file %s: %s", config_.servo_gains_file.c_str(), error.c_str());
+    return false;
+  }
+  return true;
 }
 
 }  // namespace positronic_hardware

@@ -88,6 +88,12 @@ struct SerialTiming
   /// parameter since #150.
   std::chrono::milliseconds send_settle{30};
 
+  /// The wait after a set_servo_data ack before the read-back (#160). The Atom acks at once
+  /// (~3 ms), then unlocks the EPROM (register 55), writes and locks it again on the servo bus.
+  /// A frame sent meanwhile cuts that short: on 7 Dec 2026 J1's I stayed 0 and its lock was left
+  /// at 0. 50 ms is servo_params.py's PAUSE_S, which wrote every gain with no failure.
+  std::chrono::milliseconds servo_write_settle{50};
+
   /// The longest the thread waits after a send_angles for the Atom's sync-write to the servos,
   /// which ends the wait (#150): 20 ms after the send at p50, 27 ms at p99 in the tap of 13 Nov
   /// 2026, 19.2 and 28.0 ms in the 10 minutes of 19 Nov. It may be longer than moving_period,
