@@ -441,9 +441,11 @@ The component publishes its fault on `/diagnostics` (`diagnostic_msgs/Diagnostic
 second and within 50 ms of a change, with `hardware_id` = the `<ros2_control>` name
 (`positronic_arm`): level OK and `NONE: no fault`, or ERROR and the name and reason of the code.
 The supervisor logs it. The status also carries each servo's last temperature, one key per
-joint, `temperature_c/<joint name>`, in whole degC (none before the first reading).
-`thermal_park.py` reads them. Without an executor (most tests) there is no node and no status;
-the fault interface works the same.
+joint, `temperature_c/<joint name>`, in whole degC (none before the first reading), and
+`temperature_reading`, the number of the reading they come from (#243). The status repeats the
+last reading until a new one comes, so `thermal_park.py` counts a reading once, not once per
+message. The fake arm does not count its readings and sends no number. Without an executor
+(most tests) there is no node and no status; the fault interface works the same.
 
 ```bash
 ros2 topic echo /diagnostics --field status    # hardware_id positronic_arm, NONE: no fault

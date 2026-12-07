@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -62,6 +63,10 @@ inline constexpr std::string_view FAULT_STATE{"fault_code"};
 /// Prefix of the key of each servo temperature on /diagnostics, followed by the joint name
 /// ("temperature_c/joint2_to_joint1"), value in whole degC. thermal_park.py reads them.
 inline constexpr std::string_view TEMPERATURE_KEY_PREFIX{"temperature_c/"};
+/// Key of the number of the reading those temperatures come from, on the same status, so
+/// thermal_park.py counts a reading once, not once per message (#243). Absent with a backend
+/// that does not count (the fake arm).
+inline constexpr std::string_view TEMPERATURE_READING_KEY{"temperature_reading"};
 /// #120: the age of the pose read() publishes, in seconds (SI), on the same gpio: the time from the
 /// arrival of the reply that carried the pose to the read() that publishes it. NaN until the
 /// first pose. Optional: exported only when the <gpio name="driver"> declares it, as
@@ -245,9 +250,12 @@ private:
   // node's default callback group, never at the same time, so diagnosed_ needs no atomic.
   /// The fault diagnose() last published.
   FaultCode diagnosed_{FaultCode::NONE};
-  /// The last servo temperatures, degC, copied by read() for diagnose(): the backend's buffer
-  /// is read from the control loop only. 0 is no reading yet, and is not published.
-  std::array<std::atomic<int>, NUM_JOINTS> temperatures_c_{};
+  /// The last temperature reading, copied by read() for diagnose(): the backend's buffer is read
+  /// from the control loop only. One copy under one lock, so the temperatures and their number
+  /// always go out together (#243). read() only tries the lock and copies on the next cycle when
+  /// diagnose() holds it.
+  std::mutex temperatures_mutex_;
+  std::optional<TemperatureReading> temperatures_;
   /// Null without a node: a resource manager loaded without an executor (most tests).
   std::unique_ptr<diagnostic_updater::Updater> diagnostics_;
   /// Publishes a new fault at once instead of at the next once-a-second status.

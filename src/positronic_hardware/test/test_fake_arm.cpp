@@ -33,6 +33,9 @@
 //   gripper, the stop and the power on are lost (halt and power_on report false), the arm
 //   finishes the target it had before the cut and holds there (seen after restore_link()), a
 //   wrist waiting to start still starts, and the instant mode does the same.
+// Follow-up prompt (#243):
+//   The fake arm does not count its readings: read_temperature_reading() gives its fixed
+//   temperatures with number 0, so the driver publishes no reading number for it.
 
 #include <gtest/gtest.h>
 
@@ -128,6 +131,17 @@ TEST(InstantFakeArm, IsAtTheTargetAtOnce)
   EXPECT_TRUE(arm.halt());
   EXPECT_FALSE(arm.last_target().has_value());
   EXPECT_EQ(arm.read_angles(), target);
+}
+
+TEST(InstantFakeArm, GivesItsTemperaturesWithoutAReadingNumber)
+{
+  const FakeArm arm{};
+  // 99: a number the fake arm never gives, so a missing reading fails too.
+  const positronic_hardware::TemperatureReading reading{
+    arm.read_temperature_reading().value_or(positronic_hardware::TemperatureReading{99, {}})};
+  EXPECT_EQ(reading.number, 0U);
+  EXPECT_EQ(
+    reading.celsius, arm.read_temperatures().value_or(positronic_hardware::ServoTemperatures{}));
 }
 
 // Without a clock the arm reads the steady clock: it still works, it is only not testable.

@@ -148,6 +148,9 @@
 //   send_speed loads at 50 and is refused at 0, 101, a fraction and NaN.
 // Follow-up prompt (#186):
 //   serial_priority loads at 40 and is refused at 50, -1 and NaN.
+// Follow-up prompt (#243):
+//   The status also carries "temperature_reading", the number of the reading the temperatures
+//   come from: present and above 0 once the pseudo-terminal arm answered.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -2378,6 +2381,16 @@ TEST_F(FaultDiagnostics, ALinkTimeoutIsOnDiagnosticsAtOnceAndActivateBringsOkBac
       })};
     ASSERT_NE(found, values.end()) << joint;
     EXPECT_EQ(found->value, "30") << joint;
+  }
+  // And the number of the reading they come from, for thermal_park.py (#243).
+  {
+    const auto & values{statuses_.back().values};
+    const auto found{
+      std::find_if(values.begin(), values.end(), [](const diagnostic_msgs::msg::KeyValue & value) {
+          return value.key == "temperature_reading";
+      })};
+    ASSERT_NE(found, values.end());
+    EXPECT_GT(std::stoull(found->value), 0U);
   }
 
   // The arm answers again and a person reactivates at once: activate waits for a fresh reply

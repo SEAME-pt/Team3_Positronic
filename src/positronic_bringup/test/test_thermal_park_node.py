@@ -24,6 +24,11 @@
 #   The node refuses a park_warn_c at or above a lowered cut (cut_c, from servo_temp_limit_c),
 #   takes one under it, and with a stopped supervisor on /safety_supervisor/status sends
 #   nothing for a hot servo.
+#
+# Follow-up prompt (#243):
+#   One false reading published in three messages must not park: three hot messages with
+#   the same temperature_reading over 2 s park nothing, two new hot readings hot_for_s apart
+#   park once.
 
 """
 Drive the real ThermalPark node's callbacks, without spinning it.
@@ -82,10 +87,12 @@ def make_node():
         rclpy.shutdown()
 
 
-def _status(hardware_id, temperatures):
+def _status(hardware_id, temperatures, reading=None):
     status = DiagnosticStatus(hardware_id=hardware_id)
     status.values = [KeyValue(key=f'temperature_c/{joint}', value=str(celsius))
                      for joint, celsius in temperatures.items()]
+    if reading is not None:
+        status.values.append(KeyValue(key='temperature_reading', value=str(reading)))
     return DiagnosticArray(status=[status])
 
 
@@ -107,6 +114,21 @@ def test_a_hot_servo_publishes_one_park_trajectory(make_node):
     assert node._targets is not None
     # One park per hot spell.
     node._on_diagnostics(_status('positronic_arm', _hot()))
+    assert len(node.sent) == 1
+
+
+def test_one_reading_in_three_messages_does_not_park_two_new_ones_do(make_node):
+    node = make_node(hot_for_s=1.0)
+    clock = [0.0]
+    node._now_s = lambda: clock[0]
+    node._on_joint_states(_joints([0.0] * 6))
+    for now_s in (0.0, 1.0, 2.0):
+        clock[0] = now_s
+        node._on_diagnostics(_status('positronic_arm', _hot(), reading=7))
+    assert node.sent == []
+    for now_s, reading in ((3.0, 8), (4.0, 9)):
+        clock[0] = now_s
+        node._on_diagnostics(_status('positronic_arm', _hot(), reading=reading))
     assert len(node.sent) == 1
 
 
