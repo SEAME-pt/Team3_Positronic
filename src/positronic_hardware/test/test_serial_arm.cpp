@@ -3174,7 +3174,8 @@ TEST(SerialArmScheduling, ARefusalIsRecordedAndChangesNothingElse)
 namespace
 {
 
-/// The gains of positronic_bringup/config/servo_gains.yaml, J1 to J6.
+/// A tuned set, J1 to J6: the one chosen on 2 Dec 2026 (the shipped file holds a later one;
+/// these tests need any set that differs from the factory one).
 ServoGainsTable chosen_gains()
 {
   return {ServoGains{32, 4, 16, 0, 3, 3}, ServoGains{32, 4, 16, 20, 1, 1},

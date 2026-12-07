@@ -131,7 +131,7 @@ std::string six_joints()
 }  // namespace
 
 // The file driver.launch.py passes by default: it must load, and hold the set chosen on
-// 2 Dec 2026 (docs/03_verification/servo_gains/data/servo_params_chosen_20261202.json).
+// 7 Dec 2026 (docs/03_verification/servo_gains/data/servo_params_chosen_20261207.json).
 TEST(ServoGains, TheShippedFileHoldsTheChosenSet)
 {
   if (!std::filesystem::exists(SHIPPED_GAINS_FILE)) {
@@ -140,12 +140,12 @@ TEST(ServoGains, TheShippedFileHoldsTheChosenSet)
   ServoGainsTable table{};
   std::string error{};
   ASSERT_TRUE(parse_servo_gains(SHIPPED_GAINS_FILE, table, error)) << error;
-  EXPECT_TRUE(holds(table.at(0), 32, 4, 16, 0, 3, 3));
-  EXPECT_TRUE(holds(table.at(1), 32, 4, 16, 20, 1, 1));
-  EXPECT_TRUE(holds(table.at(2), 32, 4, 16, 20, 1, 1));
-  EXPECT_TRUE(holds(table.at(3), 32, 8, 2, 20, 1, 1));
-  EXPECT_TRUE(holds(table.at(4), 32, 8, 2, 25, 3, 3));
-  EXPECT_TRUE(holds(table.at(5), 32, 8, 4, 0, 1, 1));
+  EXPECT_TRUE(holds(table.at(0), 24, 20, 0, 20, 1, 1));
+  EXPECT_TRUE(holds(table.at(1), 32, 8, 0, 20, 1, 1));
+  EXPECT_TRUE(holds(table.at(2), 32, 8, 0, 20, 1, 1));
+  EXPECT_TRUE(holds(table.at(3), 28, 25, 0, 10, 1, 1));
+  EXPECT_TRUE(holds(table.at(4), 28, 25, 0, 0, 1, 1));
+  EXPECT_TRUE(holds(table.at(5), 28, 25, 0, 20, 1, 1));
 }
 
 TEST(ServoGains, EveryFieldOfEveryJointLandsInItsPlace)
