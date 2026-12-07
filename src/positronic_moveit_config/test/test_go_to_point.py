@@ -402,10 +402,10 @@ def test_refused_input_sends_no_goal(script, mission, monkeypatch, capsys):
     """Outside, on each face, NaN, +inf, -inf, text: only the zero and the joint-zero goals."""
     lines = [
         '40 0 0',       # outside, past the front wall
-        '16 0 0',       # on the front wall: 0.16 + 0.16 = 0.32
-        '-48 0 0',      # on the back wall
-        '0 35 0',       # on the left wall
-        '0 -29 0',      # on the right wall
+        '5.6 0 0',      # on the front wall: 0.264 + 0.056 = 0.32
+        '-58.4 0 0',    # on the back wall
+        '0 34.2 0',     # on the left wall
+        '0 -29.8 0',    # on the right wall
         '0 0 -22.5',    # on the bench
         '0 0 38',       # on the roof
         'nan 0 0',
@@ -450,6 +450,7 @@ def test_ctrl_c_during_a_goal_sends_the_cancel(script, mission, monkeypatch, cap
     assert len(mission.goals) == 3
     out = capsys.readouterr().out
     assert 'Result: CANCELED (3)' in out
+    assert '/mission/reset' in out
     assert position(mission.goals[2]) == pytest.approx(JOINT_ZERO[0])
 
 
@@ -482,8 +483,8 @@ def test_scene_file_param_overrides_the_default_box(script, mission, monkeypatch
     wide = tmp_path / 'wide.yaml'
     wide.write_text(yaml.safe_dump(cfg), encoding='utf-8')
 
-    # x = 0.16 + 0.24 = 0.40 m: past the default front wall (0.32), inside the wide one (0.49).
-    typed(monkeypatch, '24 0 0', 'q')
+    # x = 0.264 + 0.15 = 0.414 m: past the default front wall (0.32), inside the wide one (0.49).
+    typed(monkeypatch, '15 0 0', 'q')
     assert script.main(['go_to_point.py', '--ros-args', '-p', f'scene_file:={wide}']) == 0
     sent = [position(g)[0] for g in mission.goals]
-    assert any(abs(x - 0.40) < 1e-6 for x in sent), 'the wide-box point should have been sent'
+    assert any(abs(x - 0.414) < 1e-6 for x in sent), 'the wide-box point should have been sent'

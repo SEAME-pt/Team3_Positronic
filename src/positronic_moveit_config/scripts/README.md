@@ -45,7 +45,7 @@ source install/setup.bash
 ros2 run positronic_moveit_config go_to_point.py
 ```
 
-1. **Start:** the arm goes to the **jog zero**, x 0.16, y -0.03, z 0.22 m in `g_base` (`ZERO` in
+1. **Start:** the arm goes to the **jog zero**, x 0.264, y -0.022, z 0.22 m in `g_base` (`ZERO` in
    the script, the `NEAR_POSE` of `test/test_mission_chain.py`). If it does not get there, the
    script ends without moving the arm again.
 2. **Jog:** type `x y z` in **centimetres from the jog zero**, whole numbers or decimals, spaces or
@@ -83,11 +83,10 @@ is rarely feasible.
 
 ### Which point is placed, with which orientation
 
-- **The point typed is where MoveIt puts the origin of `joint6_flange`**, the tip of the `arm`
-  group in `config/positronic.srdf` (`TIP_LINK` in the script). <Once the TCP issue (#200) is
-  merged the tip is `tcp`, between the fingertips: change `TIP_LINK` and this line then.> The
-  fingers reach past the flange, so a point near a face can be accepted here and still be
-  refused by MoveIt (`REJECTED`).
+- **The point typed is where MoveIt puts `tcp`**, between the fingertips, the tip of the `arm`
+  group in `config/positronic.srdf` (`TIP_LINK` in the script). The rest of the gripper is
+  behind it, so a point near a face can be accepted here and still be refused by MoveIt
+  (`REJECTED`).
 - **Every goal has the same orientation**: quaternion (x, y, z, w) = (0, 0.70711, 0,
   0.70711) in `g_base`, a rotation of 90 deg about y (`ORIENTATION` in the script). In straight-line
   mode the orientation is held along the path too.
@@ -109,8 +108,8 @@ start):
 
 | Axis | Accepted (faces excluded) |
 | :--- | :--- |
-| x | -48 < x < 16 cm |
-| y | -29 < y < 35 cm |
+| x | -58.4 < x < 5.6 cm |
+| y | -29.8 < y < 34.2 cm |
 | z | -22.5 < z < 38 cm |
 
 A point on a face, NaN, an infinite value, or text that is not three numbers is refused and no
@@ -145,17 +144,19 @@ With the default (no `scene_file`), both read the installed `config/planning_sce
 | `Result: OK (0)` | Planned and executed. |
 | `Result: REJECTED (1)` | Accepted, but MoveIt could not plan it. The arm did not move. |
 | `Result: ERROR (2)` | Execution failed; the mission node goes to ERROR. |
-| `Result: CANCELED (3)` | Canceled, by Ctrl-C here or by another client. |
+| `Result: CANCELED (3)` | Canceled, by Ctrl-C here or by another client. Needs a reset (below). |
 | `Result: STOPPED (4)` | Interrupted by `/mission/stop`, the e-stop or a deactivation. |
 | `Not going to joint zero, ...` | `/compute_fk` did not answer: the arm stays where it is. |
 
-After `STOPPED` or `ERROR` the mission refuses new goals until `/mission/reset`: the script says
-so, and the jog goes on once it is reset. The result is the code alone: `GoToPose.Result` has no
-reason field yet. When the mission adds one (named `reason`), the script prints it after the code.
+After `CANCELED`, `STOPPED` or `ERROR` the mission refuses new goals until `/mission/reset`: the
+script says so, and the jog goes on once it is reset. The result is the code alone:
+`GoToPose.Result` has no reason field yet. When the mission adds one (named `reason`), the script
+prints it after the code.
 
 **Ctrl-C during a move** sends a cancel to the mission, waits for the result (`CANCELED`), and the
-prompt comes back, so the arm does not finish a move nobody is watching. If the cancel gets no
-answer in 5 s, the script says so: stop the arm with `/mission/stop` or the e-stop.
+prompt comes back, so the arm does not finish a move nobody is watching. The cancel leaves the
+mission in STOPPED, so run `/mission/reset` before the next point. If the cancel gets no answer in
+5 s, the script says so: stop the arm with `/mission/stop` or the e-stop.
 
 <!-- nav:auto -->
 <p align="left">

@@ -32,6 +32,11 @@
 # Follow-up prompt (review):
 #   Ctrl-C at the prompt should exit without moving the arm (it is an abort, not a request for
 #   a new move). q/quit/exit and Ctrl-D stay the deliberate return to joint zero.
+#
+# Follow-up prompt (review, after the TCP issue #200 landed):
+#   The arm group tip is 'tcp' now, so the jog zero moves to the NEAR_POSE of
+#   test_mission_chain.py at tcp. A client cancel leaves the mission in STOPPED, so CANCELED
+#   needs a reset too.
 """
 Jog the arm from the terminal through the mission node (#207).
 
@@ -62,8 +67,7 @@ FK_SERVICE = '/compute_fk'
 FRAME = 'g_base'
 
 # The link MoveIt places at the goal: the tip of the arm group in positronic.srdf.
-# <Once the TCP issue (#200) is merged: 'tcp'.>
-TIP_LINK = 'joint6_flange'
+TIP_LINK = 'tcp'
 ARM_JOINTS = (
     'joint2_to_joint1', 'joint3_to_joint2', 'joint4_to_joint3',
     'joint5_to_joint4', 'joint6_to_joint5', 'joint6output_to_joint6',
@@ -72,7 +76,7 @@ ARM_JOINTS = (
 # The one orientation every jog goal gets, as a quaternion (x, y, z, w) in g_base: 90 deg about y.
 # The jog zero is the NEAR_POSE of test_mission_chain.py, which plans and runs on the fake arm.
 ORIENTATION = (0.0, math.sqrt(0.5), 0.0, math.sqrt(0.5))
-ZERO = (0.16, -0.03, 0.22)  # metres, in g_base
+ZERO = (0.264, -0.022, 0.22)  # metres, in g_base
 CM = 0.01                   # what is typed is centimetres
 
 QUIT_WORDS = ('q', 'quit', 'exit')
@@ -82,7 +86,7 @@ ANSWER_TIMEOUT_S = 10.0  # wait for the mission to accept or refuse a goal, or f
 CANCEL_TIMEOUT_S = 5.0   # wait for the answer to a cancel, then for the result
 # Spin in short steps: Ctrl-C is raised in Python only when the wait returns.
 SPIN_STEP_S = 0.1
-# Faces and points are rounded to the nanometre, so 0.33 - 0.01 and 0.16 + 16 cm are both 0.32,
+# Faces and points are rounded to the nanometre, so 0.33 - 0.01 and 0.264 + 5.6 cm are both 0.32,
 # and a point typed on a face is on it, not 1e-17 m inside.
 DECIMALS = 9
 
@@ -93,8 +97,9 @@ CODE_NAMES = {
     GoToPose.Result.CANCELED: 'CANCELED',
     GoToPose.Result.STOPPED: 'STOPPED',
 }
-# After these the mission refuses new goals until /mission/reset.
-NEEDS_RESET = (GoToPose.Result.ERROR, GoToPose.Result.STOPPED)
+# After these the mission refuses new goals until /mission/reset. A client cancel leaves the
+# mission in STOPPED too, so CANCELED needs a reset before the next goal.
+NEEDS_RESET = (GoToPose.Result.ERROR, GoToPose.Result.CANCELED, GoToPose.Result.STOPPED)
 
 
 def scene_file():
