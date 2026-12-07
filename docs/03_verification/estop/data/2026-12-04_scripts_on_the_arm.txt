@@ -1,0 +1,170 @@
+== stop, trial 1
+11:35:56.439  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+11:35:56.439  waiting for: ros2 lifecycle set /safety_supervisor activate
+11:36:05.505  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+11:36:05.739  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+11:36:05.742  Case: stop command mid-motion.
+11:36:05.742  The move: J1 from +0.9 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 11:36:05.743  lines that came during the question, if any:
+11:36:06.355  move sent
+11:36:07.859  FAULT: /safety_supervisor/stop called
+11:36:07.868  supervisor: HALTING, reason STOP_SERVICE, fault code 0, hardware stopped no
+11:36:07.869  safety_supervisor: HALT (STOP_SERVICE).
+11:36:07.871  /safety_supervisor/stop: Halt started.
+11:36:07.977  supervisor: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+11:36:09.241  fault -> zero velocity: 316 ms
+11:36:09.241  fault -> error line: 10 ms: HALT (STOP_SERVICE).
+11:36:09.241  speed at the fault 5.2 deg/s, travel after it: 0.71 deg
+11:36:09.242  supervisor at the end: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+== move_group, trial 1
+11:37:52.806  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+11:37:52.806  waiting for: ros2 lifecycle set /safety_supervisor activate
+11:37:58.648  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+11:37:58.802  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+11:37:58.833  Case: move_group killed mid-motion.
+11:37:58.833  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 11:37:58.834  lines that came during the question, if any:
+11:37:59.369  move_group is pid 72
+11:37:59.385  move sent
+11:38:00.888  FAULT: kill -9 move_group
+11:38:01.890  1 s after the kill the arm moves at 6.5 deg/s: nothing stopped it
+11:38:01.890  FAULT: /safety_supervisor/stop called
+11:38:01.895  safety_supervisor: HALT (STOP_SERVICE).
+11:38:01.899  supervisor: HALTING, reason STOP_SERVICE, fault code 0, hardware stopped no
+11:38:01.902  /safety_supervisor/stop: Halt started.
+11:38:02.002  supervisor: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+11:38:03.268  fault -> zero velocity: 311 ms
+11:38:03.268  fault -> error line: 5 ms: HALT (STOP_SERVICE).
+11:38:03.269  speed at the fault 6.5 deg/s, travel after it: 0.61 deg
+11:38:03.269  supervisor at the end: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+11:38:03.269  move_group was killed. To come back: start move_group.launch.py again.
+== limit, trial 1
+11:39:35.074  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+11:39:35.075  waiting for: ros2 lifecycle set /safety_supervisor activate
+11:39:42.004  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+11:39:42.134  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+11:39:42.165  Case: bad data mid-motion, J1 = +173.0 deg (upper limit +168.0 deg).
+11:39:42.165  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 11:39:42.165  lines that came during the question, if any:
+11:39:43.302  forward_position_controller active in the place of arm_controller
+11:39:43.303  J1 moving by steps of 0.17 deg at 30 Hz
+11:39:44.824  FAULT: J1 = +173.0 deg (upper limit +168.0 deg) published
+11:39:44.833  controller_manager.hardware_component.system.positronic_arm: Command refused, arm halted: joint 'joint2_to_joint1' = 3.0194 rad (173.00 deg), above upper limit [-2.9321, 2.9321] rad.
+11:39:44.834  controller_manager: Deactivating following hardware components as their write cycle resulted in an error: [ positronic_arm ]
+11:39:44.836  controller_manager: Deactivating following controllers as their hardware components write cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller forward_position_controller ]
+11:39:44.838  controller_manager: Not acceptable command interfaces combination:
+11:39:44.840  controller_manager: Error while attempting mode switch when deactivating controllers in write cycle!
+11:39:45.058  safety_supervisor: No usable driver/fault_code on '/dynamic_joint_states' for 215 ms (limit 200 ms).
+11:39:45.059  safety_supervisor: HALT (FAULT_DATA_LOST).
+11:39:45.061  supervisor: HALTING, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+11:39:45.083  supervisor: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped yes
+11:39:46.333  fault -> last /joint_states: 7 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+11:39:46.333  fault -> error line: 9 ms: Command refused, arm halted: joint 'joint2_to_joint1' = 3.0194 rad (173.00 deg), above upper limit [-2.9321, 2.9321] rad.
+11:39:46.334  fault -> error line: 11 ms: Deactivating following hardware components as their write cycle resulted in an error: [ positronic_arm ]
+11:39:46.334  fault -> error line: 12 ms: Deactivating following controllers as their hardware components write cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller forward_position_controller ]
+11:39:46.334  fault -> error line: 14 ms: Not acceptable command interfaces combination:
+11:39:46.334  fault -> error line: 16 ms: Error while attempting mode switch when deactivating controllers in write cycle!
+11:39:46.334  fault -> error line: 234 ms: No usable driver/fault_code on '/dynamic_joint_states' for 215 ms (limit 200 ms).
+11:39:46.334  fault -> error line: 236 ms: HALT (FAULT_DATA_LOST).
+11:39:46.335  speed at the fault 4.7 deg/s, travel after it: 0.27 deg
+11:39:46.335  supervisor at the end: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped yes
+11:39:46.526  forward_position_controller unloaded
+== nan, trial 1
+11:41:16.939  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+11:41:16.939  waiting for: ros2 lifecycle set /safety_supervisor activate
+11:41:21.723  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+11:41:21.881  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+11:41:21.911  Case: bad data mid-motion, J1 = NaN.
+11:41:21.911  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 11:41:21.911  lines that came during the question, if any:
+11:41:22.779  forward_position_controller active in the place of arm_controller
+11:41:22.779  J1 moving by steps of 0.17 deg at 30 Hz
+11:41:24.298  FAULT: J1 = NaN published
+11:41:26.301  NaN -> dropped by forward_position_controller: 6 ms
+11:41:26.302  J1 ends -1.00 deg from the last good command, it was -1.53 deg at the NaN
+11:41:26.302  RESULT: held
+11:41:26.302  speed at the fault 5.8 deg/s, travel after it: 0.53 deg
+11:41:26.303  supervisor at the end: MONITORING, reason NONE, fault code 0, hardware stopped no
+11:41:26.479  arm_controller active in the place of forward_position_controller
+11:41:26.572  forward_position_controller unloaded
+== mission_node, trial 1
+11:42:56.887  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+11:42:56.888  waiting for: ros2 lifecycle set /safety_supervisor activate
+11:43:02.730  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+11:43:02.879  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+11:43:02.910  Case: mission_node killed mid-motion.
+11:43:02.910  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 11:43:02.910  lines that came during the question, if any:
+11:43:03.446  mission_node is pid 43
+11:43:03.457  move sent
+11:43:04.957  FAULT: kill -9 mission_node
+11:43:05.253  safety_supervisor: No mission heartbeat for 310 ms (limit 300 ms).
+11:43:05.261  supervisor: HALTING, reason HEARTBEAT_LOST, fault code 0, hardware stopped no
+11:43:05.262  safety_supervisor: HALT (HEARTBEAT_LOST).
+11:43:05.385  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+11:43:06.579  fault -> zero velocity: 553 ms
+11:43:06.580  fault -> error line: 296 ms: No mission heartbeat for 310 ms (limit 300 ms).
+11:43:06.580  fault -> error line: 304 ms: HALT (HEARTBEAT_LOST).
+11:43:06.580  speed at the fault 3.7 deg/s, travel after it: 2.11 deg
+11:43:06.580  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+11:43:06.580  mission_node was killed. To come back: start mission.launch.py again and activate the mission node, before the supervisor.
+== safety_supervisor, trial 1
+11:44:57.534  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+11:44:57.535  waiting for: ros2 lifecycle set /safety_supervisor activate
+11:45:02.077  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+11:45:02.234  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+11:45:02.264  Case: safety_supervisor killed mid-motion.
+11:45:02.264  The move: J1 from +0.8 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 11:45:02.264  lines that came during the question, if any:
+11:45:02.801  safety_supervisor is pid 55
+11:45:02.808  move sent
+11:45:04.309  FAULT: kill -9 safety_supervisor
+11:45:04.830  controller_manager.hardware_component.system.positronic_arm: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+11:45:04.831  controller_manager: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+11:45:04.835  controller_manager: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+11:45:04.838  controller_manager: Not acceptable command interfaces combination:
+11:45:04.840  controller_manager: Error while attempting mode switch when deactivating controllers in read cycle!
+11:45:06.309  fault -> last /joint_states: 488 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+11:45:06.309  fault -> error line: 521 ms: No heartbeat from the safety supervisor for over 500 ms (fault 4 latched). Arm halted, targets held. Start the supervisor again and activate it to resume.
+11:45:06.309  fault -> error line: 523 ms: Deactivating following hardware components as their read cycle resulted in an error: [ positronic_arm ]
+11:45:06.309  fault -> error line: 526 ms: Deactivating following controllers as their hardware components read cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller ]
+11:45:06.309  fault -> error line: 529 ms: Not acceptable command interfaces combination:
+11:45:06.310  fault -> error line: 531 ms: Error while attempting mode switch when deactivating controllers in read cycle!
+11:45:06.310  speed at the fault 5.1 deg/s, travel after it: 2.46 deg
+11:45:06.310  supervisor at the end: killed by this script
+11:45:06.310  safety_supervisor was killed. To come back: start the supervisor again and activate it.
+== drop_link (1), trial 1
+11:47:22.010  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+11:47:22.011  waiting for: ros2 lifecycle set /safety_supervisor activate
+11:47:29.094  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+11:47:29.218  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+11:47:29.247  Case: wlp2s0 down for 5 s mid-motion.
+11:47:29.248  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 11:47:29.248  lines that came during the question, if any:
+11:47:29.791  move sent
+11:47:31.295  FAULT: ip link set wlp2s0 down
+11:47:36.431  wlp2s0 up again
+11:48:06.432  nothing from the Jetson, or no halt, 30 s after the link came back
+11:48:06.432  nothing stopped the arm: the script stops it
+11:48:11.635  the cancel was NOT confirmed (no answer): watch the arm, use the plug if it moves
+11:48:16.636  /safety_supervisor/stop FAILED (no answer in 5 s): watch the arm, use the plug if it moves
+11:48:16.637  speed at the fault 5.8 deg/s, travel after it: 0.17 deg
+11:48:16.637  supervisor at the end: MONITORING, reason NONE, fault code 0, hardware stopped no
+== drop_link (2), trial 1
+12:01:53.205  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+12:01:53.206  waiting for: ros2 lifecycle set /safety_supervisor activate
+12:02:02.435  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+12:02:02.576  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+12:02:02.606  Case: wlp2s0 down for 5 s mid-motion.
+12:02:02.606  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 12:02:02.606  lines that came during the question, if any:
+12:02:03.124  move sent
+12:02:04.629  FAULT: ip link set wlp2s0 down
+12:02:09.805  wlp2s0 up again
+12:02:14.451  safety_supervisor: No mission heartbeat for 313 ms (limit 300 ms).
+12:02:14.453  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+12:02:14.454  cut -> supervisor STOPPED: 478 ms
+12:02:14.454  speed at the fault 3.3 deg/s, travel after it: 2.64 deg
+12:02:14.454  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+12:02:14.455  safety_supervisor: HALT (HEARTBEAT_LOST).
+12:02:14.662  the goal had already ended: nothing to cancel

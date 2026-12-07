@@ -1,0 +1,54 @@
+== trial 1
+16:15:13.511  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:15:13.511  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:15:15.240  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:15:15.388  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:15:15.422  Case: bad data mid-motion, J1 = NaN.
+16:15:15.422  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:15:15.422  lines that came during the question, if any:
+16:15:16.353  forward_position_controller active in the place of arm_controller
+16:15:16.353  J1 moving by steps of 0.17 deg at 30 Hz
+16:15:17.861  FAULT: J1 = NaN published
+16:15:19.895  NaN -> dropped by forward_position_controller: 4 ms
+16:15:19.895  J1 ends -0.88 deg from the last good command, it was -1.31 deg at the NaN
+16:15:19.895  result: held
+16:15:19.895  speed at the fault 6.7 deg/s, travel after it 0.43 deg
+16:15:19.895  supervisor at the end: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:15:19.950  arm_controller active in the place of forward_position_controller
+16:15:20.053  forward_position_controller unloaded
+== trial 2
+16:16:15.045  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:16:15.045  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:16:17.635  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:16:17.793  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:16:17.826  Case: bad data mid-motion, J1 = NaN.
+16:16:17.826  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:16:17.826  lines that came during the question, if any:
+16:16:18.656  forward_position_controller active in the place of arm_controller
+16:16:18.656  J1 moving by steps of 0.17 deg at 30 Hz
+16:16:20.165  FAULT: J1 = NaN published
+16:16:22.177  NaN -> dropped by forward_position_controller: 6 ms
+16:16:22.177  J1 ends -0.88 deg from the last good command, it was -1.49 deg at the NaN
+16:16:22.177  result: held
+16:16:22.177  speed at the fault 4.8 deg/s, travel after it 0.61 deg
+16:16:22.177  supervisor at the end: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:16:22.255  arm_controller active in the place of forward_position_controller
+16:16:22.459  forward_position_controller unloaded
+== trial 3
+16:17:15.884  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:17:15.884  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:17:17.636  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:17:17.808  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:17:17.840  Case: bad data mid-motion, J1 = NaN.
+16:17:17.840  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:17:17.840  lines that came during the question, if any:
+16:17:18.572  forward_position_controller active in the place of arm_controller
+16:17:18.572  J1 moving by steps of 0.17 deg at 30 Hz
+16:17:20.092  FAULT: J1 = NaN published
+16:17:22.119  NaN -> dropped by forward_position_controller: 6 ms
+16:17:22.119  J1 ends -0.96 deg from the last good command, it was -1.75 deg at the NaN
+16:17:22.119  result: held
+16:17:22.119  speed at the fault 3.9 deg/s, travel after it 0.79 deg
+16:17:22.119  supervisor at the end: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:17:22.273  arm_controller active in the place of forward_position_controller
+16:17:22.497  forward_position_controller unloaded
