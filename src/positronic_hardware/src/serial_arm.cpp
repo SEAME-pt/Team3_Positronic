@@ -465,9 +465,11 @@ void SerialArm::send_pending_request()
     }
   }
   if (pending == Pending::SERVO_GAINS) {
+    servo_gains_running_.store(true);
     servo_gains_result_ = check_servo_gains();
     Pending expected{pending};
     request_.compare_exchange_strong(expected, Pending::NONE);
+    servo_gains_running_.store(false);
     return;
   }
   const Request request{pending == Pending::HALT ? stop_request() : power_on_request()};
@@ -1063,10 +1065,17 @@ std::optional<std::uint8_t> SerialArm::read_servo_register(std::uint8_t joint, s
 
 ServoGainsResult SerialArm::apply_servo_gains(const ServoGainsTable & table)
 {
+  ServoGainsResult timeout{};
+  timeout.status = ServoGainsResult::Status::TIMEOUT;
+  if (servo_gains_running_.load()) {
+    return timeout;  // an earlier check, withdrawn on timeout, is still finishing its register
+  }
   servo_gains_table_ = table;  // before the request: the thread reads it once it sees SERVO_GAINS
   if (!request_and_wait(Pending::SERVO_GAINS, SERVO_GAINS_TIMEOUT)) {
-    ServoGainsResult timeout{};
-    timeout.status = ServoGainsResult::Status::TIMEOUT;
+    // Withdraw the request: the thread stops before the next register (INTERRUPTED) instead
+    // of writing EPROM after activation was refused, and a later call can't race it.
+    Pending expected{Pending::SERVO_GAINS};
+    request_.compare_exchange_strong(expected, Pending::NONE);
     return timeout;  // servo_gains_result_ isn't read: the thread may still be writing it
   }
   return servo_gains_result_;

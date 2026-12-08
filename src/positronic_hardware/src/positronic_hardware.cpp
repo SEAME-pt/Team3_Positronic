@@ -1067,9 +1067,16 @@ bool RobotSystem::servo_gains_allow_activation()
   const ServoGainsResult result{arm_->apply_servo_gains(servo_gains_)};
   using Status = ServoGainsResult::Status;
   if (result.status == Status::OK || result.status == Status::SKIPPED) {
-    RCLCPP_INFO(
-      get_logger(), "Servo gains: %d already set, %d written.", result.already_set, result.written);
-    return true;
+    if (result.status == Status::SKIPPED) {
+      RCLCPP_INFO(get_logger(), "Servo gains: not checked, this backend has no servos.");
+      return true;
+    }
+    if (result.status == Status::OK) {
+      RCLCPP_INFO(
+        get_logger(), "Servo gains: %d already set, %d written.", result.already_set,
+        result.written);
+      return true;
+    }
   }
   if (result.status == Status::TIMEOUT) {
     RCLCPP_ERROR(

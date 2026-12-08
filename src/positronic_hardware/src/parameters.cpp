@@ -345,7 +345,7 @@ std::string describe(const HardwareConfig & config)
        << config.tracking_error_ms << " ms, supervisor timeout " << config.supervisor_timeout_ms
        << " ms, load relief " << relief << ", send speed " << config.send_speed
        << ", serial thread priority " << config.serial_priority << ", servo_gains_file "
-       << config.servo_gains_file << ".";
+       << (config.servo_gains_file.empty() ? "none" : config.servo_gains_file) << ".";
   return line.str();
 }
 

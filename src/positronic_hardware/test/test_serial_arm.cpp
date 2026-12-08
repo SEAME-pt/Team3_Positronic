@@ -167,6 +167,13 @@
 //   effect seen on the arm, not a model of the Atom's internals). Check: the read-back goes out
 //   no sooner than the settle; with the settle, J1's three factory gains hold and the lock is
 //   closed; with no settle the fake reproduces the failure as a mismatch.
+// Follow-up prompt (#160, timeout):
+//   On TIMEOUT apply_servo_gains() now withdraws the request, and refuses a new call (TIMEOUT)
+//   while the withdrawn check is still finishing its register. With a settle that makes the
+//   check outlast SERVO_GAINS_TIMEOUT, check: the call returns TIMEOUT after the timeout and no
+//   write goes out after it (the register in flight wrote before it); a second call right after
+//   is refused at once and none of its values goes out; once the old check is done, the next
+//   call runs.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -3539,4 +3546,67 @@ TEST(SerialArmServoGains, AReadBackDuringTheStoreIsAMismatch)
   EXPECT_EQ(result.expected, 32);
   EXPECT_EQ(result.read, 15);
   EXPECT_EQ(port.register_value(1, 55), 0);
+}
+
+namespace
+{
+
+/// A settle long enough that the check can't end within SERVO_GAINS_TIMEOUT: every register is
+/// written, so a register takes a bit over 1.5 s and the 5 s timeout falls about 0.5 s into the
+/// fourth, with about 1 s of it left. The timed-out tests below act in that second, far from any
+/// register boundary, so a loaded runner can't move one across them.
+constexpr std::chrono::milliseconds SLOW_SETTLE{1500};
+/// Long enough for the register in flight at the timeout to end, with 0.5 s to spare.
+constexpr std::chrono::milliseconds AFTER_THE_REGISTER{2000};
+
+}  // namespace
+
+// A check that runs past SERVO_GAINS_TIMEOUT is withdrawn: apply_servo_gains() returns TIMEOUT,
+// and the thread finishes the register in flight and writes nothing more, instead of going on
+// writing EPROM after on_activate has refused.
+TEST(SerialArmServoGains, ATimedOutCheckIsWithdrawnAndStopsWriting)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable table{};
+  table.fill(ServoGains{1, 1, 1, 1, 1, 1});  // the transport holds 0 everywhere: 36 writes
+  SerialArm arm{std::move(transport), settle_timing(SLOW_SETTLE)};
+  wait_for_reply(arm);
+
+  const auto start{std::chrono::steady_clock::now()};
+  EXPECT_EQ(arm.apply_servo_gains(table).status, ServoGainsResult::Status::TIMEOUT);
+  EXPECT_GE(std::chrono::steady_clock::now() - start, SerialArm::SERVO_GAINS_TIMEOUT);
+  const std::size_t at_timeout{servo_data_frames(port.written(), SET_SERVO_DATA_ID).size()};
+
+  std::this_thread::sleep_for(AFTER_THE_REGISTER);
+  const std::size_t later{servo_data_frames(port.written(), SET_SERVO_DATA_ID).size()};
+  // The register in flight wrote about 0.5 s before the timeout and only waits its settle now;
+  // without the withdrawal the next write would go out at about 6 s, inside the wait.
+  EXPECT_EQ(later, at_timeout);
+  EXPECT_LT(later, 36U);
+}
+
+// A call while a withdrawn check is still finishing its register is refused at once, and its
+// table never reaches the servos; once the old check is done, the next call runs.
+TEST(SerialArmServoGains, ACallDuringAnUnfinishedCheckIsRefused)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable first{};
+  first.fill(ServoGains{1, 1, 1, 1, 1, 1});
+  ServoGainsTable second{};
+  second.fill(ServoGains{2, 2, 2, 2, 2, 2});
+  SerialArm arm{std::move(transport), settle_timing(SLOW_SETTLE)};
+  wait_for_reply(arm);
+
+  ASSERT_EQ(arm.apply_servo_gains(first).status, ServoGainsResult::Status::TIMEOUT);
+  const auto start{std::chrono::steady_clock::now()};
+  EXPECT_EQ(arm.apply_servo_gains(second).status, ServoGainsResult::Status::TIMEOUT);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, SLOW_SETTLE);  // no wait: refused
+
+  std::this_thread::sleep_for(AFTER_THE_REGISTER);
+  for (const auto & frame : servo_data_frames(port.written(), SET_SERVO_DATA_ID)) {
+    EXPECT_EQ(frame[6], 1) << "a value of the refused table went out";
+  }
+  EXPECT_EQ(arm.apply_servo_gains(ServoGainsTable{}).status, ServoGainsResult::Status::OK);
 }

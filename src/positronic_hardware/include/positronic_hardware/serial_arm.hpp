@@ -499,6 +499,10 @@ private:
   /// #160: what the check found. Written by the serial thread before it clears request_, read by
   /// apply_servo_gains() only after the wait succeeded. On a timeout it isn't read.
   ServoGainsResult servo_gains_result_{};
+  /// #160: true while the serial thread runs check_servo_gains(). A check withdrawn on timeout
+  /// may still finish its register; apply_servo_gains() refuses (TIMEOUT) until it is done, so a
+  /// new table is never written while the thread reads the old one.
+  std::atomic<bool> servo_gains_running_{false};
   // True from halt() until the thread has written the power on: it sends no target meanwhile,
   // so a command stored before the stop, or one that arrives while inactive, cannot go out after
   // it. halt() sets it before request_, so the turn that sends the stop already sees the hold;
