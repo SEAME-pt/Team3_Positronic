@@ -140,8 +140,7 @@ TEST(InstantFakeArm, GivesItsTemperaturesWithoutAReadingNumber)
   const positronic_hardware::TemperatureReading reading{
     arm.read_temperature_reading().value_or(positronic_hardware::TemperatureReading{99, {}})};
   EXPECT_EQ(reading.number, 0U);
-  EXPECT_EQ(
-    reading.celsius, arm.read_temperatures().value_or(positronic_hardware::ServoTemperatures{}));
+  EXPECT_EQ(reading.celsius, FakeArm::TEMPERATURES);
 }
 
 // Without a clock the arm reads the steady clock: it still works, it is only not testable.

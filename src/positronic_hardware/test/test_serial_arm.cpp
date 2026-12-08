@@ -1710,14 +1710,19 @@ TEST(SerialArmTemperature, CountsEachPlausibleReadingOnce)
   }));
   const std::uint64_t during{reading_number(arm)};
   EXPECT_LE(during - before, 1U);
-  // And never more readings than answered requests: none counted twice.
-  EXPECT_LE(during, frames_with_id(port.written(), TEMPS_ID).size());
 
-  // Good replies again: each one counts.
+  // Good replies again: each one counts, once. Idle, a reading is the reply to one request,
+  // so the number cannot run ahead of the requests written since (+1: the one written
+  // between set_temperatures and asked_from, answered after `from`).
   port.set_temperatures(COOL);
-  EXPECT_TRUE(wait_until([&arm, during]() {
-      return reading_number(arm) >= during + 2;
+  const std::uint64_t from{reading_number(arm)};
+  const std::size_t asked_from{frames_with_id(port.written(), TEMPS_ID).size()};
+  ASSERT_TRUE(wait_until([&arm, from]() {
+      return reading_number(arm) >= from + 5;
   }));
+  EXPECT_LE(
+    reading_number(arm) - from,
+    frames_with_id(port.written(), TEMPS_ID).size() - asked_from + 1);
 }
 
 TEST(SerialArmGripper, ReadsTheGripperWhileIdle)

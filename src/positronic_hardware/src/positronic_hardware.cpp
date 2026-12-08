@@ -575,7 +575,7 @@ return_type RobotSystem::read(const rclcpp::Time & /*time*/, const rclcpp::Durat
     control_time_ns_.fetch_add(period.nanoseconds());
   }
   update_states(period.seconds());
-  // For /diagnostics (thermal_park.py). Every cycle, so the copy is never older than the backend's.
+  // For /diagnostics (thermal_park.py): a copy every cycle the lock is free.
   if (const std::optional<TemperatureReading> latest{arm_->read_temperature_reading()}) {
     const std::unique_lock<std::mutex> lock{temperatures_mutex_, std::try_to_lock};
     if (lock.owns_lock()) {
@@ -999,9 +999,7 @@ void RobotSystem::diagnose(diagnostic_updater::DiagnosticStatusWrapper & status)
   }
   for (std::size_t joint{0}; joint < NUM_JOINTS; ++joint) {
     const int celsius{temperatures->celsius.at(joint)};
-    if (celsius > 0) {
-      status.add(std::string{TEMPERATURE_KEY_PREFIX} + info_.joints.at(joint).name, celsius);
-    }
+    status.add(std::string{TEMPERATURE_KEY_PREFIX} + info_.joints.at(joint).name, celsius);
   }
 }
 

@@ -27,8 +27,8 @@
 #
 # Follow-up prompt (#243):
 #   One false reading published in three messages must not park: three hot messages with
-#   the same temperature_reading over 2 s park nothing, two new hot readings hot_for_s apart
-#   park once.
+#   the same temperature_reading over 2 s park nothing, and the next new hot reading, past
+#   hot_for_s, parks once.
 
 """
 Drive the real ThermalPark node's callbacks, without spinning it.

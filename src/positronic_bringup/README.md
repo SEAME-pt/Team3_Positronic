@@ -189,7 +189,7 @@ temperatures on the same machine as the driver.
 - The false readings come from the servos. On 8 Dec 2026 a serial tap between the driver and
   the Atom saw jumps of one reading in the servos' status frames, with a valid checksum: J3 up
   to 150 degC while the arm moved, J1 up to 70 while moving and up to 48 at rest. The driver
-  drops a reading above 99 degC and takes the others, so a false 64 to 99 degC reaches
+  drops a reading above 99 degC and takes the others, so a false 63 to 99 degC reaches
   `/diagnostics`: the same day a false 90 degC on J3 (real 34), published in three messages,
   did not park the arm.
 - When one servo stays at `park_warn_c` (63 degC) in new readings for 1 s, it publishes one
