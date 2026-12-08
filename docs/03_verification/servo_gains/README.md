@@ -1,8 +1,8 @@
 # Servo gains: how they were chosen, and written by the driver (#160)
 
 How the gains were chosen on the real arm, and the evidence that the driver puts them in the
-servos at activate, leaves them alone once they are there, and refuses a bad gains file. All run
-on 7 December 2026.
+servos at activate, leaves them alone once they are there, and refuses a bad gains file. Run from
+1 to 7 December 2026.
 
 The driver side (file format, the check, the result statuses) is described in
 [`src/positronic_hardware/README.md`](../../../src/positronic_hardware/README.md#servo-gains-160).
@@ -192,7 +192,8 @@ from 39 to 42.
 
 ## First runs: no wait after a write (failed)
 
-The driver read back each register right after the write's ack.
+The driver read back each register right after the write's ack. These runs wrote the set chosen
+on 2 December (P 32 everywhere), like the run below.
 
 | Run | Driver log | Result |
 |---|---|---|
@@ -222,7 +223,7 @@ with
 |---|---|
 | Dump before | Identical to the factory dump `data/servo_params_20261201_122643.json`; lock 1 on every joint |
 | First launch | `Servo gains: 8 already set, 28 written.` Activated. 1.85 s from the activate line to the gains line |
-| Dump after | All 36 registers equal to `servo_gains.yaml`; lock 1 on every joint; no read-only register changed |
+| Dump after | All 36 registers equal to the 2 December set; lock 1 on every joint; no read-only register changed |
 | Power cycle, launch again | `Servo gains: 36 already set, 0 written.` Activated. 0.13 s from the activate line to the gains line |
 | Bad file (`joint_1` `p: 300`) | `servo_gains_file /tmp/bad_gains.yaml: joint_1: p is 300, must be 0-254` in `on_init`: the hardware is not initialized, no frame reaches the servos |
 
@@ -256,6 +257,11 @@ sed -i 's/p: 24, d: 20, i: 0/p: 300, d: 20, i: 0/' /tmp/bad_gains.yaml
 ros2 launch positronic_bringup driver.launch.py servo_gains_file:=/tmp/bad_gains.yaml \
   2>&1 | tee $L/driver_bad_file.log
 ```
+
+With the shipped 7 December set, the first launch after the `restore` should print
+`Servo gains: 15 already set, 21 written.`: the factory value already equals the chosen one for
+D and I on every joint, P on J2 and J3, and start_force on J5. The launch after the power cycle
+should print `36 already set, 0 written.`
 
 To go back to the factory gains for good, launch with `servo_gains_file:=` (empty: the driver
 reads no register) after the `restore`.

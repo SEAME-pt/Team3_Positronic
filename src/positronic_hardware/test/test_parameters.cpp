@@ -353,7 +353,7 @@ TEST(Parameters, TheInfoLineHasEveryValue)
     "Backend 'serial', port /dev/ttyTHS1 at 1000000 baud, velocity filter alpha 0.300, moving "
     "period 33 ms, echo timeout 60 ms, pose from poll on, servo temperature limit 65 degC, "
     "tracking error 8.0 deg for 300 ms, supervisor timeout 500 ms, load relief on, send speed 30, "
-    "serial thread priority 45, servo_gains_file .");
+    "serial thread priority 45, servo_gains_file none.");
 }
 
 // #160: the INFO line names the gains file the driver will write at activate.
