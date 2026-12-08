@@ -1721,8 +1721,7 @@ TEST(SerialArmTemperature, CountsEachPlausibleReadingOnce)
       return reading_number(arm) >= from + 5;
   }));
   EXPECT_LE(
-    reading_number(arm) - from,
-    frames_with_id(port.written(), TEMPS_ID).size() - asked_from + 1);
+    reading_number(arm) - from, frames_with_id(port.written(), TEMPS_ID).size() - asked_from + 1);
 }
 
 TEST(SerialArmGripper, ReadsTheGripperWhileIdle)
