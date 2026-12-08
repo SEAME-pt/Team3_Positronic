@@ -45,7 +45,7 @@ In brackets, the factory value. Why each one is below, in
 
 ## How the values were chosen
 
-Every run is `tools/path_step.py`: all six joints go from pose A to pose B in a straight joint line,
+In every run all six joints go from pose A to pose B in a straight joint line,
 in the time the joint that moves most needs at 15 deg/s, hold 5 to 15 s, and come
 back. The driver runs with `load_relief:=false`, the factory gains are written back between
 blocks, and every block starts with J2 to J6 at 42 degC or less. Per joint and leg (out, back),
@@ -66,7 +66,7 @@ stayed.
 ### Before any change: why J5 aborted goal 2 (1 to 3 December)
 
 **Breakaway** with the factory gains: how far the command was ahead of the joint when it first
-moved 0.18 deg. One joint at a time, 10 deg out and back, 3 runs, `tools/joint_step.py`, at the
+moved 0.18 deg. One joint at a time, 10 deg out and back, 3 runs, at the
 `ready` pose `0 -29 46 -17 0 0` (each joint, median out and back) and at pose 1 of #41 (J5):
 
 | Joint | 4.5 deg/s (scaling 0.3) | 15 deg/s (scaling 1.0) |
@@ -265,8 +265,5 @@ reads no register) after the `restore`.
 | File | What it is |
 |---|---|
 | `tools/servo_params.py` | Reads, writes, dumps and restores the gain registers through pymycobot, 50 ms between requests |
-| `tools/path_step.py` | Moves all six joints from pose A to pose B and back, and measures how each joint starts and settles (the runs below) |
-| `tools/joint_step.py` | One joint out and back (1 to 3 December); `path_step.py` uses its node and measures |
 | `data/servo_params_20261201_122643.json` | Factory gains, dumped on 1 December 2026 |
 | `data/servo_params_chosen_20261207.json` | The chosen set, dumped from the servos on 7 December 2026 |
-| `data/path_step_summary_20261207.csv` | One line per joint and leg of every run in the tables below |
