@@ -185,7 +185,9 @@ temperatures on the same machine as the driver.
   one comes, and a repeat does not count (`temperature_reading`, #243): one false reading
   published two or three times no longer parks the arm. The driver reads once a second at
   rest and with every send while moving, but with the gripper on the J4 frames often come
-  broken and a moving arm is read every 3 s: the park then needs two readings 3 s apart.
+  broken and a moving arm is read every 3 s: the park then needs two readings 3 s apart. If
+  new readings stop, it does not act on the last one: the driver halts a moving arm after 10 s
+  without a plausible reading.
 - The false readings come from the servos. On 8 Dec 2026 a serial tap between the driver and
   the Atom saw jumps of one reading in the servos' status frames, with a valid checksum: J3 up
   to 150 degC while the arm moved, J1 up to 70 while moving and up to 48 at rest. The driver
