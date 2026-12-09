@@ -355,7 +355,7 @@ std::optional<std::uint8_t> SerialArm::gripper_reply_out_of_range() const
   return static_cast<std::uint8_t>(value);
 }
 
-std::optional<ServoTemperatures> SerialArm::read_temperatures() const
+std::optional<TemperatureReading> SerialArm::read_temperature_reading() const
 {
   return *temperatures_.readFromRT();
 }
@@ -830,7 +830,8 @@ bool SerialArm::watch_temperatures(bool new_target)
 void SerialArm::take_temperatures(const ServoTemperatures & temperatures, Clock::time_point at)
 {
   if (plausible(temperatures)) {
-    temperatures_.writeFromNonRT(temperatures);
+    ++temperature_readings_;
+    temperatures_.writeFromNonRT(TemperatureReading{temperature_readings_, temperatures});
     temperature_watchdog_.on_reply(Clock::now());
   }
   if (overheated()) {

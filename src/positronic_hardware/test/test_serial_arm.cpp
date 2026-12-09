@@ -152,6 +152,10 @@
 //   A halt that lands during the fresh mode wait keeps the power off: no power_on frame, the
 //   stop goes out, power_on() is false. A power_on resent because the arm did not ack it sends
 //   its fresh mode once, and the next request its own.
+// Follow-up prompt (#243, the reading counter):
+//   The reading number goes up with each plausible reading only: replies of 0 and 200 degC
+//   move it by at most the one already on its way, good replies move it again, and an arm that
+//   never answers 0xE5 leaves it at 0.
 // Follow-up prompt (#160, servo gains):
 //   apply_servo_gains() against a transport that holds a register per servo: registers that
 //   already match are only read; one that differs is written and read back; a joint missing from
@@ -1453,6 +1457,14 @@ TemperatureGuard fast_guard()
 constexpr ServoTemperatures COOL{31, 33, 35, 30, 29, 28};
 constexpr ServoTemperatures J2_HOT{31, 66, 35, 30, 29, 28};
 
+/// The number of the newest reading, 0 before the first one (#243).
+std::uint64_t reading_number(const SerialArm & arm)
+{
+  const std::optional<positronic_hardware::TemperatureReading> reading{
+    arm.read_temperature_reading()};
+  return reading.has_value() ? reading->number : 0U;
+}
+
 /// A transport that answers each request like the arm: a get_angles with the recorded reply
 /// (servo noise included), a get_servo_temps with the temperatures the test sets, a stop or
 /// power_on with its ack (#103), anything else with nothing. Every frame written is kept, in
@@ -1807,8 +1819,44 @@ TEST(SerialArmTemperature, ReportsStaleWhenTheArmNeverAnswersTheTemperature)
   std::this_thread::sleep_for(std::chrono::milliseconds{500});
   EXPECT_TRUE(arm.has_sample());  // the pose still updates
   EXPECT_FALSE(arm.read_temperatures().has_value());
+  EXPECT_FALSE(arm.read_temperature_reading().has_value());  // no reply is no reading (#243)
   EXPECT_TRUE(arm.temperature_stale());
   EXPECT_FALSE(arm.overheat().has_value());
+}
+
+TEST(SerialArmTemperature, CountsEachPlausibleReadingOnce)
+{
+  // #243: /diagnostics repeats the last reading until a new one comes, and thermal_park.py
+  // tells a new reading from a repeat by this number.
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  const SerialArm arm{std::move(transport), SerialArm::Timing{}, fast_guard()};
+  ASSERT_TRUE(wait_until([&arm]() {
+      return reading_number(arm) >= 2;
+  }));
+
+  // Replies that are not temperatures are no reading: three more requests answered with them
+  // move the number by at most one, the request that was already on its way.
+  port.set_temperatures(ServoTemperatures{0, 200, 200, 200, 200, 200});
+  const std::uint64_t before{reading_number(arm)};
+  const std::size_t asked{frames_with_id(port.written(), TEMPS_ID).size()};
+  ASSERT_TRUE(wait_until([&port, asked]() {
+      return frames_with_id(port.written(), TEMPS_ID).size() >= asked + 3;
+  }));
+  const std::uint64_t during{reading_number(arm)};
+  EXPECT_LE(during - before, 1U);
+
+  // Good replies again: each one counts, once. Idle, a reading is the reply to one request,
+  // so the number cannot run ahead of the requests written since (+1: the one written
+  // between set_temperatures and asked_from, answered after `from`).
+  port.set_temperatures(COOL);
+  const std::uint64_t from{reading_number(arm)};
+  const std::size_t asked_from{frames_with_id(port.written(), TEMPS_ID).size()};
+  ASSERT_TRUE(wait_until([&arm, from]() {
+      return reading_number(arm) >= from + 5;
+  }));
+  EXPECT_LE(
+    reading_number(arm) - from, frames_with_id(port.written(), TEMPS_ID).size() - asked_from + 1);
 }
 
 TEST(SerialArmGripper, ReadsTheGripperWhileIdle)
@@ -2619,10 +2667,14 @@ TEST(SerialArmPollPose, TheTemperaturesComeFromThePollAndNothingIsAsked)
   guard.max_age = std::chrono::milliseconds{600};
   SerialArm arm{std::move(transport), POLL_TIMING, guard};
   static_cast<void>(wait_for_reply(arm));
+  const std::uint64_t before{reading_number(arm)};
 
   stream_targets(arm, std::chrono::milliseconds{1200});
   // Every send brought a whole poll, a reading every 33 ms, so the guard never had to ask.
   EXPECT_EQ(arm.read_temperatures(), std::optional<ServoTemperatures>{RECORDED_POLL_TEMPS});
+  // Each whole poll is a reading with its own number (#243): ~36 in 1.2 s, 10 leaves margin
+  // for a loaded machine.
+  EXPECT_GE(reading_number(arm), before + 10U);
   EXPECT_EQ(frames_with_id(between_sends(port.written()), TEMPS_ID).size(), 0U);
   EXPECT_FALSE(arm.temperature_stale());
   EXPECT_FALSE(arm.overheat().has_value());
