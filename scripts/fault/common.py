@@ -36,9 +36,9 @@ Times are arrival times on the machine the script runs on, so they include the n
 the script runs on the laptop. Run the scripts from /ws, in a terminal (the move waits for
 Enter): every line they say goes to the terminal and to log/fault_<case>_<date>.log with its
 time. Exit code 0 when the case passed, 1 when the run ended early, 2 when the case failed (the
-script had to stop the arm itself, the supervisor halted for another reason or without the
-hardware confirming it, or the NaN was not held): a series of runs must not go on after a 1
-or a 2.
+script had to stop the arm itself, the supervisor halted for another reason, the hardware did
+not confirm the halt or did when the driver was killed, or the NaN was not held): a series of
+runs must not go on after a 1 or a 2.
 
 "Zero velocity" is the velocity of /joint_states, which the driver filters: at 5 deg/s the
 filter adds about 30 to 200 ms to the time the arm really took to stop. The arithmetic is in
@@ -69,9 +69,9 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectoryPoint
-from trial import (arm_values, fastest_deg_s, JOINTS, limits_from_urdf, MOVE_DEG, move_fits,
-                   MOVE_S, MOVE_SPEED_DEG_S, out_and_back, outcome, pids_named, Sample,
-                   SILENT_S, travel_deg)
+from trial import (arm_values, fastest_deg_s, halt_problems, JOINTS, limits_from_urdf, MOVE_DEG,
+                   move_fits, MOVE_S, MOVE_SPEED_DEG_S, out_and_back, outcome, pids_named,
+                   Sample, SILENT_S, travel_deg)
 
 ACTION = '/arm_controller/follow_joint_trajectory'
 STOP = '/safety_supervisor/stop'
@@ -143,6 +143,8 @@ class FaultRun(Node):
         self.fault_at = math.inf
         # The case failed: the exit code says so.
         self.failed = False
+        # The driver was killed (#236): no stop can reach the arm and no halt can be confirmed.
+        self.driver_killed = False
         date = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
         os.makedirs('log', exist_ok=True)
         self.log = open(os.path.join('log', f'fault_{case}_{date}.log'), 'w')
@@ -338,25 +340,35 @@ class FaultRun(Node):
         """
         Nothing stopped the arm: cancel the goal and ask the supervisor to halt, now.
 
+        With the driver killed nothing in software can: the case fails and the plug is named.
         The stop also covers a command that is not a goal (bad_data.py): the halt deactivates
         every controller that writes to the arm.
         """
-        self.say('nothing stopped the arm: the script stops it')
         self.failed = True
+        if self.driver_killed:
+            self.say('nothing in software can stop the arm: pull the plug, the other person '
+                     'holds the arm as it drops')
+            return
+        self.say('nothing stopped the arm: the script stops it')
         self.cancel()
         self.request_stop()
 
     def check_halt(self, reason):
-        """Fail the case when the supervisor halted for another reason or without the hardware."""
+        """Fail the case unless the halt is for `reason`, confirmed as the case expects."""
         status = self.status
-        if status is not None and status.reason != reason:
+        problems = halt_problems(status.reason, reason, status.hardware_stopped,
+                                 not self.driver_killed)
+        if 'reason' in problems:
             self.say(f'halted for {REASONS.get(status.reason, status.reason)}, not for '
                      f'{REASONS[reason]}')
-            self.failed = True
-        if status is None or not status.hardware_stopped:
+        if 'hardware' in problems and self.driver_killed:
+            self.say('the hardware component confirmed a halt with the driver killed')
+        elif 'hardware' in problems:
             self.say('the hardware component did not confirm the halt: THE ARM MAY STILL MOVE, '
                      'use the plug if it does')
-            self.failed = True
+        elif self.driver_killed:
+            self.say('no confirmation from the hardware, as this case expects')
+        self.failed = self.failed or bool(problems)
 
     def report(self, reason=None, final=None):
         """
@@ -388,8 +400,9 @@ class FaultRun(Node):
         else:
             found = ('no /joint_states after the fault' if after_ms is None
                      else f'fault -> last /joint_states: {after_ms} ms')
-            self.say(f'{found}. The driver stopped publishing: the stop itself is not seen '
-                     'from ROS.')
+            why = ('no stop was sent' if self.driver_killed
+                   else 'the stop itself is not seen from ROS')
+            self.say(f'{found}. The driver stopped publishing: {why}.')
         if self.failed:
             self.say('RESULT: FAILED, see the lines above')
         for at, level, _, text in self.lines:
@@ -400,8 +413,9 @@ class FaultRun(Node):
     def end(self, final=None):
         """Print the speed at the fault, the travel after it and the supervisor's last state."""
         before, last = self.before(), self.samples[-1]
-        # No message after the fault: the travel was not seen, which is not zero.
-        travel = ('not seen' if last.at < self.fault_at
+        # No message after the fault: the travel was not seen, which is not zero. With the driver
+        # killed a message from before the kill can still arrive after it, so none counts.
+        travel = ('not seen' if last.at < self.fault_at or self.driver_killed
                   else f'{travel_deg(before.positions, last.positions):.2f} deg')
         self.say(f'speed at the fault {fastest_deg_s(before.velocities):.1f} deg/s, '
                  f'travel after it: {travel}')

@@ -43,9 +43,18 @@ data is fed. The stop must not depend on what was just broken.
 - The supervisor compares the stamps of the fault messages with its own clock. Both are the
   Jetson's clock, so no clock synchronisation is needed.
 - The Jetson builds and runs one more node. Its cost there (CPU, memory) is not measured yet.
-- **If the supervisor's process dies, nothing stops the arm.** The serial line is still
-  alive, so the driver's link timeout does not fire, and the hardware button (#27) was not
-  built. Until then: the power switch.
+- **If the supervisor's process dies, the driver stops the arm.** Its dead-man check (#136)
+  halts 500 ms after the supervisor's last heartbeat: 488 to 527 ms from the kill to its halt
+  line in 10 trials (`docs/03_verification/estop/`).
+- **If the driver's process dies, nothing in software stops the arm.** No stop frame is sent,
+  and the supervisor's halt requests go to a controller manager that is gone. With
+  `arm_controller` at 5 deg/s, the factory servo gains and the arm upright, J1 went on about 0.4
+  to 0.5 deg after its last status frame and stopped 0.8 to 0.9 deg short of the last target
+  the driver sent, never past it, in 3 trials (#236, `docs/03_verification/estop/`). Other gains
+  (#160) were not measured. A far target, from `forward_position_controller`, would be run to
+  its end (not measured). The over-temperature cut and the thermal park need the driver and stop
+  with it: nothing watches the servos' temperatures until the plug is pulled. Until #27: the
+  power plug.
 - A lost heartbeat cannot be told from a slow network: the timeout decides. It is 300 ms,
   chosen from measurements on the lab Wi-Fi (`docs/03_verification/heartbeat_link`): longest
   gap 157 ms in the campaign, and one of at least 204 ms with the real mission node. It assumes
@@ -54,8 +63,6 @@ data is fed. The stop must not depend on what was just broken.
 
 ## Revisit when
 
-- The driver gets a dead-man check of its own (#136, it stops when the supervisor goes silent):
-  then the supervisor dying is covered, and this ADR needs a line saying so.
 - The measurements on the arm (`docs/03_verification/safety_supervisor/`) show false halts or
   a halt slower than the criteria of #45.
 - Another machine joins the cell (M3, the car): who may stop whom has to be decided again.

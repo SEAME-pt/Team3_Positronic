@@ -188,3 +188,18 @@ def missing_routes(before: str, now: str) -> list[str]:
     def destinations(table):
         return {line.split()[0] for line in table.splitlines() if line.strip()}
     return sorted(destinations(before) - destinations(now))
+
+
+def halt_problems(reason: int, want_reason: int, stopped: bool, want_stopped: bool) -> list[str]:
+    """
+    Return what differs from the halt the case expects: 'reason', 'hardware', both or none.
+
+    `reason` and `stopped` are the supervisor's last REASON_ and hardware_stopped, `want_reason`
+    and `want_stopped` the case's (no confirmation when the driver was killed, #236).
+    """
+    problems = []
+    if reason != want_reason:
+        problems.append('reason')
+    if stopped != want_stopped:
+        problems.append('hardware')
+    return problems

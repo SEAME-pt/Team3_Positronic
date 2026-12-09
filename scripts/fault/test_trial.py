@@ -39,6 +39,9 @@
 #   another subnet.
 # Then, after the bot's review of 4 Dec 2026 evening: the driver's "Command refused" after the
 #   fault, exactly at it, before it, another line, no line.
+# Then, for #236: the halt each case expects, with the driver killed wanting no confirmation
+#   from the hardware: the halt as expected, the wrong reason with and without the hardware, a
+#   confirmation where none can come, none where one must, both wrong.
 
 """Unit tests of trial.py."""
 
@@ -296,3 +299,22 @@ def test_missing_routes(now, missing):
 def test_missing_routes_with_none_before():
     """Check that nothing is missing when there was nothing: drop_link.py refuses that before."""
     assert trial.missing_routes('', ROUTES) == []
+
+
+# Reasons of SafetyStatus.msg, as numbers: trial.py has no ROS.
+HEARTBEAT_LOST, FAULT_DATA_LOST = 2, 4
+
+
+@pytest.mark.parametrize('reason, want, stopped, want_stopped, problems', [
+    (HEARTBEAT_LOST, HEARTBEAT_LOST, True, True, []),
+    (FAULT_DATA_LOST, FAULT_DATA_LOST, False, False, []),
+    (FAULT_DATA_LOST, HEARTBEAT_LOST, True, True, ['reason']),
+    (HEARTBEAT_LOST, FAULT_DATA_LOST, False, False, ['reason']),
+    (FAULT_DATA_LOST, FAULT_DATA_LOST, True, False, ['hardware']),
+    (HEARTBEAT_LOST, HEARTBEAT_LOST, False, True, ['hardware']),
+    (HEARTBEAT_LOST, FAULT_DATA_LOST, True, False, ['reason', 'hardware']),
+    (FAULT_DATA_LOST, HEARTBEAT_LOST, False, True, ['reason', 'hardware']),
+])
+def test_halt_problems(reason, want, stopped, want_stopped, problems):
+    """Check the halt as expected, with and without the hardware, and each way it differs."""
+    assert trial.halt_problems(reason, want, stopped, want_stopped) == problems
