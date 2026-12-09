@@ -42,7 +42,7 @@ arm_controller:
         trajectory: 0.087
         goal: 0.070
       joint5_to_joint4:
-        trajectory: 0.087
+        trajectory: 0.122
         goal: 0.070
       joint6_to_joint5:
         trajectory: 0.087
