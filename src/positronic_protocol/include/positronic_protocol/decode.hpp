@@ -49,7 +49,7 @@ namespace positronic_protocol
 
 /// Finds the one-byte reply to `command` (`FE FE 03 CMD STATUS FA`) in `rx`.
 ///
-/// Used for power_on, power_off, send_angles and stop. `value` is the status byte
+/// Used for power_on, power_off, send_angles, stop, get/set_servo_data. `value` is the status byte
 /// (1 in every capture so far). Same search and `consumed` rules as decode_get_angles_reply().
 [[nodiscard]] Decoded<std::uint8_t> decode_ack(ByteView rx, CommandId command) noexcept;
 

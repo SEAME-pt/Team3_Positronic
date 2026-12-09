@@ -62,6 +62,8 @@ enum class CommandId : std::uint8_t
   GET_ANGLES = 0x20,          ///< Read the six joint angles.
   SEND_ANGLES = 0x22,         ///< Move the six joints to the given angles.
   STOP = 0x29,                ///< Stop the current motion.
+  SET_SERVO_DATA = 0x52,
+  GET_SERVO_DATA = 0x53,
   GET_GRIPPER_VALUE = 0x65,
   SET_GRIPPER_VALUE = 0x67,
   GET_SERVO_TEMPS = 0xE5,  ///< Read the six servo temperatures, degC.

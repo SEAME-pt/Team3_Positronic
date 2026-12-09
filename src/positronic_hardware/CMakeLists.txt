@@ -18,6 +18,7 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   positronic_protocol
   realtime_tools
   urdf
+  yaml-cpp
 )
 
 find_package(ament_cmake REQUIRED)
@@ -30,6 +31,7 @@ add_library(${PROJECT_NAME} SHARED
   src/parameters.cpp
   src/positronic_hardware.cpp
   src/serial_arm.cpp
+  src/servo_gains.cpp
 )
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
 target_include_directories(${PROJECT_NAME} PUBLIC
@@ -47,6 +49,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   positronic_protocol::positronic_protocol
   realtime_tools::realtime_tools
   urdf::urdf
+  yaml-cpp::yaml-cpp
 )
 
 # Registers positronic_hardware.xml with hardware_interface, so the
@@ -139,6 +142,11 @@ if(BUILD_TESTING)
   # The hardware parameters (#163): names, ranges, defaults and messages, without a ResourceManager.
   ament_add_gtest(test_parameters test/test_parameters.cpp)
   target_link_libraries(test_parameters ${PROJECT_NAME})
+  # The servo gains file (#160): every check of parse_servo_gains, and the shipped file itself.
+  ament_add_gtest(test_servo_gains test/test_servo_gains.cpp)
+  target_link_libraries(test_servo_gains ${PROJECT_NAME})
+  target_compile_definitions(test_servo_gains PRIVATE
+    SHIPPED_GAINS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../positronic_bringup/config/servo_gains.yaml")
   # #35 hardware check: built with the tests, run by hand on the Jetson, never by ctest. It
   # moves the real arm (see the header of the file).
   add_executable(hil_link_timeout test/hil_link_timeout.cpp)

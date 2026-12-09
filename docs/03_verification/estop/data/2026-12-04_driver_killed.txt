@@ -1,0 +1,90 @@
+== trial 1
+
+16:48:49.561  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:48:49.561  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:48:55.578  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:48:55.726  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:48:55.754  Case: ros2_control_node killed mid-motion.
+16:48:55.754  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:48:55.755  lines that came during the question, if any:
+16:48:56.291  ros2_control_node is pid 50
+16:48:56.298  move sent
+16:48:57.799  FAULT: kill -9 ros2_control_node
+16:48:57.800  nothing in software can stop the arm now: watch it, use the plug if it moves
+16:48:58.012  supervisor: HALTING, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:48:58.013  safety_supervisor: No usable driver/fault_code on '/dynamic_joint_states' for 218 ms (limit 200 ms).
+16:48:58.015  safety_supervisor: HALT (FAULT_DATA_LOST).
+16:48:58.531  safety_supervisor: No answer to HARDWARE_INACTIVE in 500 ms: going on without it.
+16:48:59.051  safety_supervisor: No answer to CANCEL_GOALS in 500 ms: going on without it.
+16:48:59.555  safety_supervisor: No answer to CONTROLLERS_OFF in 500 ms: going on without it.
+16:48:59.559  supervisor: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:48:59.559  no confirmation from the hardware, as this case expects: nothing in software stops the arm, it goes to the last target sent
+16:48:59.559  no /joint_states after the fault. The driver stopped publishing: the stop itself is not seen from ROS.
+16:48:59.559  fault -> error line: 214 ms: No usable driver/fault_code on '/dynamic_joint_states' for 218 ms (limit 200 ms).
+16:48:59.559  fault -> error line: 216 ms: HALT (FAULT_DATA_LOST).
+16:48:59.559  fault -> error line: 732 ms: No answer to HARDWARE_INACTIVE in 500 ms: going on without it.
+16:48:59.559  fault -> error line: 1252 ms: No answer to CANCEL_GOALS in 500 ms: going on without it.
+16:48:59.560  fault -> error line: 1756 ms: No answer to CONTROLLERS_OFF in 500 ms: going on without it.
+16:48:59.560  speed at the fault 3.9 deg/s, travel after it: not seen
+16:48:59.560  supervisor at the end: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:48:59.560  ros2_control_node was killed. To come back: start supervised.launch.py again and activate the supervisor.
+== trial 2
+
+16:50:00.942  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:50:00.943  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:50:06.146  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:50:06.291  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:50:06.321  Case: ros2_control_node killed mid-motion.
+16:50:06.321  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:50:06.321  lines that came during the question, if any:
+16:50:06.858  ros2_control_node is pid 49
+16:50:06.866  move sent
+16:50:08.370  FAULT: kill -9 ros2_control_node
+16:50:08.370  nothing in software can stop the arm now: watch it, use the plug if it moves
+16:50:08.559  safety_supervisor: No usable driver/fault_code on '/dynamic_joint_states' for 202 ms (limit 200 ms).
+16:50:08.562  supervisor: HALTING, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:50:08.563  safety_supervisor: HALT (FAULT_DATA_LOST).
+16:50:09.077  safety_supervisor: No answer to HARDWARE_INACTIVE in 500 ms: going on without it.
+16:50:09.598  safety_supervisor: No answer to CANCEL_GOALS in 500 ms: going on without it.
+16:50:10.118  safety_supervisor: No answer to CONTROLLERS_OFF in 500 ms: going on without it.
+16:50:10.121  supervisor: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:50:10.121  no confirmation from the hardware, as this case expects: nothing in software stops the arm, it goes to the last target sent
+16:50:10.122  no /joint_states after the fault. The driver stopped publishing: the stop itself is not seen from ROS.
+16:50:10.122  fault -> error line: 189 ms: No usable driver/fault_code on '/dynamic_joint_states' for 202 ms (limit 200 ms).
+16:50:10.122  fault -> error line: 194 ms: HALT (FAULT_DATA_LOST).
+16:50:10.122  fault -> error line: 708 ms: No answer to HARDWARE_INACTIVE in 500 ms: going on without it.
+16:50:10.122  fault -> error line: 1228 ms: No answer to CANCEL_GOALS in 500 ms: going on without it.
+16:50:10.123  fault -> error line: 1748 ms: No answer to CONTROLLERS_OFF in 500 ms: going on without it.
+16:50:10.123  speed at the fault 5.7 deg/s, travel after it: not seen
+16:50:10.123  supervisor at the end: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:50:10.123  ros2_control_node was killed. To come back: start supervised.launch.py again and activate the supervisor.
+== trial 3
+
+16:51:13.720  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:51:13.720  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:51:20.565  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:51:20.699  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:51:20.703  Case: ros2_control_node killed mid-motion.
+16:51:20.703  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:51:20.703  lines that came during the question, if any:
+16:51:21.234  ros2_control_node is pid 50
+16:51:21.241  move sent
+16:51:22.752  FAULT: kill -9 ros2_control_node
+16:51:22.753  nothing in software can stop the arm now: watch it, use the plug if it moves
+16:51:22.938  safety_supervisor: No usable driver/fault_code on '/dynamic_joint_states' for 200 ms (limit 200 ms).
+16:51:22.949  supervisor: HALTING, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:51:22.950  safety_supervisor: HALT (FAULT_DATA_LOST).
+16:51:23.454  safety_supervisor: No answer to HARDWARE_INACTIVE in 500 ms: going on without it.
+16:51:23.972  safety_supervisor: No answer to CANCEL_GOALS in 500 ms: going on without it.
+16:51:24.495  safety_supervisor: No answer to CONTROLLERS_OFF in 500 ms: going on without it.
+16:51:24.497  supervisor: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:51:24.498  no confirmation from the hardware, as this case expects: nothing in software stops the arm, it goes to the last target sent
+16:51:24.498  no /joint_states after the fault. The driver stopped publishing: the stop itself is not seen from ROS.
+16:51:24.498  fault -> error line: 186 ms: No usable driver/fault_code on '/dynamic_joint_states' for 200 ms (limit 200 ms).
+16:51:24.498  fault -> error line: 197 ms: HALT (FAULT_DATA_LOST).
+16:51:24.498  fault -> error line: 701 ms: No answer to HARDWARE_INACTIVE in 500 ms: going on without it.
+16:51:24.498  fault -> error line: 1220 ms: No answer to CANCEL_GOALS in 500 ms: going on without it.
+16:51:24.498  fault -> error line: 1743 ms: No answer to CONTROLLERS_OFF in 500 ms: going on without it.
+16:51:24.499  speed at the fault 4.0 deg/s, travel after it: not seen
+16:51:24.499  supervisor at the end: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:51:24.499  ros2_control_node was killed. To come back: start supervised.launch.py again and activate the supervisor.

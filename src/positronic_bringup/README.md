@@ -181,11 +181,23 @@ arm up (`supervised.launch.py` included) has it, with no terminal of its own, an
 temperatures on the same machine as the driver.
 
 - It reads the servo temperatures the driver publishes on `/diagnostics`
-  (`temperature_c/<joint>`, once a second).
-- When one servo stays at `park_warn_c` (63 degC) for 1 s, it publishes one trajectory on
-  `/arm_controller/joint_trajectory` to the rest pose, at 0.078 rad/s (0.3 of the working
-  limit of `arm_controller`). J1 and J6 stay where they are. **No collision check**: keep the
-  path to the rest pose clear.
+  (`temperature_c/<joint>`, once a second). The status repeats the last reading until a new
+  one comes, and a repeat does not count (`temperature_reading`, #243): one false reading
+  published two or three times no longer parks the arm. The driver reads once a second at
+  rest and with every send while moving, but with the gripper on the J4 frames often come
+  broken and a moving arm is read every 3 s: the park then needs two readings 3 s apart. If
+  new readings stop, it does not act on the last one: the driver halts a moving arm after 10 s
+  without a plausible reading.
+- The false readings come from the servos. On 8 Dec 2026 a serial tap between the driver and
+  the Atom saw jumps of one reading in the servos' status frames, with a valid checksum: J3 up
+  to 150 degC while the arm moved, J1 up to 70 while moving and up to 48 at rest. The driver
+  drops a reading above 99 degC and takes the others, so a false 63 to 99 degC reaches
+  `/diagnostics`: the same day a false 90 degC on J3 (real 34), published in three messages,
+  did not park the arm.
+- When one servo stays at `park_warn_c` (63 degC) in new readings for 1 s, it publishes one
+  trajectory on `/arm_controller/joint_trajectory` to the rest pose, at 0.078 rad/s (0.3 of
+  the working limit of `arm_controller`). J1 and J6 stay where they are. **No collision
+  check**: keep the path to the rest pose clear.
 - Once the arm is there (or after the move time plus 5 s), it calls `/safety_supervisor/stop`:
   the arm holds the pose and takes no goal until it is activated again, which the driver allows
   only under the cut minus 5 degC. With `driver.launch.py` alone there is no supervisor: the

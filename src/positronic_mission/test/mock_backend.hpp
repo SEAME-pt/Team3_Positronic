@@ -26,12 +26,16 @@
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <optional>
+#include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
 #include "positronic_mission/motion_backend.hpp"
+#include "positronic_mission/scene_check.hpp"
 
 namespace positronic_mission
 {
@@ -49,6 +53,15 @@ public:
   std::atomic<int> pose_calls{0};
   std::atomic<int> cartesian_calls{0};
   std::atomic<int> stops{0};
+  std::atomic<int> scene_queries{0};
+
+  // What world_object_ids() returns: the full scene by default, std::nullopt for "move_group
+  // did not answer" (#205)
+  void set_world_objects(std::optional<std::vector<std::string>> ids)
+  {
+    const std::lock_guard<std::mutex> lock(scene_mutex_);
+    world_objects_ = std::move(ids);
+  }
 
   // How the backend fails, for testing the node's catch blocks
   enum class ThrowMode
@@ -115,7 +128,16 @@ public:
     return ready_result.load();
   }
 
+  std::optional<std::vector<std::string>> world_object_ids() override
+  {
+    ++scene_queries;
+    const std::lock_guard<std::mutex> lock(scene_mutex_);
+    return world_objects_;
+  }
+
 private:
+  std::mutex scene_mutex_;
+  std::optional<std::vector<std::string>> world_objects_{default_scene_objects()};
   std::mutex pose_mutex_;
   geometry_msgs::msg::PoseStamped last_pose_;
   std::vector<geometry_msgs::msg::Pose> last_waypoint_;

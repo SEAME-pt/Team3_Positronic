@@ -115,18 +115,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/ci-image
 
-      # ament_uncrustify, cpplint, cppcheck, flake8, pep257, copyright (scripts/lint.sh).
+      # ament_uncrustify, cpplint, cppcheck, flake8, pep257, copyright, and make format must change
+      # nothing (#119, #234), all in scripts/lint.sh: the same check as make format-check locally.
       # FORCE_COLOR: the GitHub log shows colours, but -T gives the container no terminal.
       - name: Format check
         run: make RUN="docker compose run --rm -T -e FORCE_COLOR=1 dev" format-check
-
-      # make format must change nothing. The check above runs only uncrustify, which also accepts
-      # code that clang-format would rewrite, so without this step `make format` keeps rewriting
-      # files nobody touched (#119). On failure: the files, then the diff to apply.
-      - name: Format is idempotent
-        run: |
-          make RUN="$RUN_DEV" format
-          git diff --stat --exit-code || { git diff; exit 1; }
 
       # The unit tests of scripts/ (coverage gate, test summary, tidy selection). No build, no ROS.
       - name: Script tests

@@ -98,16 +98,17 @@ struct Order
 /// - A halt never stops half way: a step that failed does not hold back the next one.
 /// - A resume step that failed turns the resume into a halt.
 /// - Only resume() leaves STOPPED: the arm stays stopped until a person asks.
+/// - After a halt on a dead link, resume() is refused until the driver is restarted (#202).
 ///
 /// Not thread-safe on purpose: the supervisor runs every callback on one thread.
 class SupervisorLogic
 {
 public:
   /// A person activated the supervisor. Starts the resume and returns its first step. Refused
-  /// (an order with Step::NONE) unless the mode is STOPPED.
+  /// (an order with Step::NONE) unless the mode is STOPPED, and while waits_for_driver_restart().
   [[nodiscard]] Order resume()
   {
-    if (mode_ != Mode::STOPPED) {
+    if (mode_ != Mode::STOPPED || restart_needed_) {
       return {};
     }
     mode_ = Mode::RESUMING;
@@ -157,6 +158,30 @@ public:
         break;
     }
     return {};
+  }
+
+  /// The halt found the hardware component UNCONFIGURED (or FINALIZED): its stop did not reach
+  /// the arm, and the controller manager keeps the command controllers active, because it
+  /// cannot switch them while the component is neither INACTIVE nor ACTIVE. A resume would
+  /// configure and activate the component under them, and they would write their old target
+  /// (#202). Only a driver restart brings both back inactive, so resume() is refused until
+  /// driver_restarted(). A halt does not clear it.
+  void need_driver_restart()
+  {
+    restart_needed_ = true;
+  }
+
+  /// The node saw the hardware component INACTIVE and no command controller ACTIVE: the
+  /// driver was restarted, and the next resume() is allowed again.
+  void driver_restarted()
+  {
+    restart_needed_ = false;
+  }
+
+  /// True from need_driver_restart() until driver_restarted().
+  [[nodiscard]] bool waits_for_driver_restart() const
+  {
+    return restart_needed_;
   }
 
   /// True when `ticket` names the request in flight. The node asks before it acts on an
@@ -212,6 +237,7 @@ private:
   /// Counts every request ever started; 0 is "no request", so the first ticket is 1.
   std::uint64_t ticket_{0};
   bool hardware_stopped_{false};
+  bool restart_needed_{false};
 };
 
 /// Names for the log. A value outside the enum gives "UNKNOWN".

@@ -19,6 +19,12 @@ services:
     environment:
       DISPLAY: ${DISPLAY:-}
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-17} # Same ID on every machine (see docker/jetson/positronic-driver.service).
+      # CycloneDDS on every machine (#142). Rollback: RMW_IMPLEMENTATION=rmw_fastrtps_cpp in .env.
+      RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}
+      CYCLONEDDS_URI: file:///ws/docker/cyclonedds.xml
+      # This machine's network interface, from .env (see .env.example). Empty: wlan0, which a
+      # laptop doesn't have, so ROS 2 nodes fail at start-up instead of silently seeing nothing.
+      POSITRONIC_DDS_INTERFACE: ${POSITRONIC_DDS_INTERFACE:-}
       ARM_IP: ${ARM_IP:-}
       ARM_PORT: ${ARM_PORT:-22}
     stdin_open: true

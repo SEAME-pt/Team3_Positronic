@@ -1,0 +1,93 @@
+== trial 1
+16:11:29.920  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:11:29.920  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:11:33.881  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:11:34.006  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:11:34.038  Case: bad data mid-motion, J1 = +173.0 deg (upper limit +168.0 deg).
+16:11:34.038  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:11:34.038  lines that came during the question, if any:
+16:11:34.872  forward_position_controller active in the place of arm_controller
+16:11:34.872  J1 moving by steps of 0.17 deg at 30 Hz
+16:11:36.403  FAULT: J1 = +173.0 deg published
+16:11:36.441  controller_manager.hardware_component.system.positronic_arm: Command refused, arm halted: joint 'joint2_to_joint1' = 3.0194 rad (173.00 deg), above upper limit [-2.9321, 2.9321] rad.
+16:11:36.442  controller_manager: Deactivating following hardware components as their write cycle resulted in an error: [ positronic_arm ]
+16:11:36.442  controller_manager: Deactivating following controllers as their hardware components write cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller forward_position_controller ]
+16:11:36.443  controller_manager: Not acceptable command interfaces combination:
+16:11:36.443  controller_manager: Error while attempting mode switch when deactivating controllers in write cycle!
+16:11:36.671  safety_supervisor: No usable driver/fault_code on '/dynamic_joint_states' for 218 ms (limit 200 ms).
+16:11:36.672  safety_supervisor: HALT (FAULT_DATA_LOST).
+16:11:36.672  supervisor: HALTING, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:11:36.695  supervisor: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped yes
+16:11:37.957  fault -> last /joint_states: 38 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:11:37.957  fault -> error line: 38 ms: Command refused, arm halted: joint 'joint2_to_joint1' = 3.0194 rad (173.00 deg), above upper limit [-2.9321, 2.9321] rad.
+16:11:37.957  fault -> error line: 39 ms: Deactivating following hardware components as their write cycle resulted in an error: [ positronic_arm ]
+16:11:37.957  fault -> error line: 39 ms: Deactivating following controllers as their hardware components write cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller forward_position_controller ]
+16:11:37.957  fault -> error line: 40 ms: Not acceptable command interfaces combination:
+16:11:37.957  fault -> error line: 40 ms: Error while attempting mode switch when deactivating controllers in write cycle!
+16:11:37.957  fault -> error line: 267 ms: No usable driver/fault_code on '/dynamic_joint_states' for 218 ms (limit 200 ms).
+16:11:37.957  fault -> error line: 268 ms: HALT (FAULT_DATA_LOST).
+16:11:37.957  speed at the fault 5.4 deg/s, travel after it 0.18 deg
+16:11:37.957  supervisor at the end: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped yes
+16:11:38.075  forward_position_controller unloaded
+== trial 2
+16:12:37.268  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:12:37.268  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:12:40.923  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:12:41.078  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:12:41.105  Case: bad data mid-motion, J1 = +173.0 deg (upper limit +168.0 deg).
+16:12:41.105  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:12:41.105  lines that came during the question, if any:
+16:12:42.038  forward_position_controller active in the place of arm_controller
+16:12:42.038  J1 moving by steps of 0.17 deg at 30 Hz
+16:12:43.569  FAULT: J1 = +173.0 deg published
+16:12:43.605  controller_manager.hardware_component.system.positronic_arm: Command refused, arm halted: joint 'joint2_to_joint1' = 3.0194 rad (173.00 deg), above upper limit [-2.9321, 2.9321] rad.
+16:12:43.607  controller_manager: Deactivating following hardware components as their write cycle resulted in an error: [ positronic_arm ]
+16:12:43.607  controller_manager: Deactivating following controllers as their hardware components write cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller forward_position_controller ]
+16:12:43.608  controller_manager: Not acceptable command interfaces combination:
+16:12:43.608  controller_manager: Error while attempting mode switch when deactivating controllers in write cycle!
+16:12:43.831  safety_supervisor: No usable driver/fault_code on '/dynamic_joint_states' for 208 ms (limit 200 ms).
+16:12:43.832  supervisor: HALTING, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:12:43.832  safety_supervisor: HALT (FAULT_DATA_LOST).
+16:12:43.852  supervisor: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped yes
+16:12:45.122  fault -> last /joint_states: 37 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:12:45.122  fault -> error line: 36 ms: Command refused, arm halted: joint 'joint2_to_joint1' = 3.0194 rad (173.00 deg), above upper limit [-2.9321, 2.9321] rad.
+16:12:45.122  fault -> error line: 37 ms: Deactivating following hardware components as their write cycle resulted in an error: [ positronic_arm ]
+16:12:45.122  fault -> error line: 38 ms: Deactivating following controllers as their hardware components write cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller forward_position_controller ]
+16:12:45.122  fault -> error line: 38 ms: Not acceptable command interfaces combination:
+16:12:45.122  fault -> error line: 39 ms: Error while attempting mode switch when deactivating controllers in write cycle!
+16:12:45.122  fault -> error line: 262 ms: No usable driver/fault_code on '/dynamic_joint_states' for 208 ms (limit 200 ms).
+16:12:45.122  fault -> error line: 263 ms: HALT (FAULT_DATA_LOST).
+16:12:45.122  speed at the fault 4.0 deg/s, travel after it 0.36 deg
+16:12:45.122  supervisor at the end: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped yes
+16:12:45.314  forward_position_controller unloaded
+== trial 3
+16:13:41.450  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:13:41.451  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:13:45.186  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:13:45.342  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:13:45.373  Case: bad data mid-motion, J1 = +173.0 deg (upper limit +168.0 deg).
+16:13:45.373  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:13:45.373  lines that came during the question, if any:
+16:13:46.206  forward_position_controller active in the place of arm_controller
+16:13:46.206  J1 moving by steps of 0.17 deg at 30 Hz
+16:13:47.738  FAULT: J1 = +173.0 deg published
+16:13:47.774  controller_manager.hardware_component.system.positronic_arm: Command refused, arm halted: joint 'joint2_to_joint1' = 3.0194 rad (173.00 deg), above upper limit [-2.9321, 2.9321] rad.
+16:13:47.775  controller_manager: Deactivating following hardware components as their write cycle resulted in an error: [ positronic_arm ]
+16:13:47.776  controller_manager: Deactivating following controllers as their hardware components write cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller forward_position_controller ]
+16:13:47.776  controller_manager: Not acceptable command interfaces combination:
+16:13:47.776  controller_manager: Error while attempting mode switch when deactivating controllers in write cycle!
+16:13:48.006  safety_supervisor: No usable driver/fault_code on '/dynamic_joint_states' for 217 ms (limit 200 ms).
+16:13:48.007  safety_supervisor: HALT (FAULT_DATA_LOST).
+16:13:48.007  supervisor: HALTING, reason FAULT_DATA_LOST, fault code 0, hardware stopped no
+16:13:48.029  supervisor: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped yes
+16:13:49.290  fault -> last /joint_states: 35 ms. The driver stopped publishing: the stop itself is not seen from ROS.
+16:13:49.290  fault -> error line: 36 ms: Command refused, arm halted: joint 'joint2_to_joint1' = 3.0194 rad (173.00 deg), above upper limit [-2.9321, 2.9321] rad.
+16:13:49.290  fault -> error line: 37 ms: Deactivating following hardware components as their write cycle resulted in an error: [ positronic_arm ]
+16:13:49.290  fault -> error line: 38 ms: Deactivating following controllers as their hardware components write cycle resulted in an error: [ joint_state_broadcaster gripper_action_controller arm_controller forward_position_controller ]
+16:13:49.290  fault -> error line: 38 ms: Not acceptable command interfaces combination:
+16:13:49.290  fault -> error line: 38 ms: Error while attempting mode switch when deactivating controllers in write cycle!
+16:13:49.290  fault -> error line: 268 ms: No usable driver/fault_code on '/dynamic_joint_states' for 217 ms (limit 200 ms).
+16:13:49.290  fault -> error line: 269 ms: HALT (FAULT_DATA_LOST).
+16:13:49.291  speed at the fault 3.7 deg/s, travel after it 0.44 deg
+16:13:49.291  supervisor at the end: STOPPED, reason FAULT_DATA_LOST, fault code 0, hardware stopped yes
+16:13:49.513  forward_position_controller unloaded

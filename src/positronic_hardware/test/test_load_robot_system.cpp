@@ -148,6 +148,13 @@
 //   send_speed loads at 50 and is refused at 0, 101, a fraction and NaN.
 // Follow-up prompt (#186):
 //   serial_priority loads at 40 and is refused at 50, -1 and NaN.
+// Follow-up prompt (#243):
+//   The status also carries "temperature_reading", the number of the reading the temperatures
+//   come from: present and above 0 once the pseudo-terminal arm answered.
+// Follow-up prompt (#160, servo gains):
+//   With servo_gains_file set, activate writes the gains that differ before the power_on and
+//   reads them back; on an arm whose servos already hold them it writes nothing. A servo that
+//   answers 255 refuses the activate, with no power_on. Without the file no register is read.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -162,9 +169,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -511,6 +520,37 @@ public:
     return count_frames(7, 0x67);
   }
 
+  /// #160: the value servo `joint` holds in register `address` (0 until set or written).
+  void set_register(std::uint8_t joint, std::uint8_t address, std::uint8_t value)
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    registers_[{joint, address}] = value;
+  }
+
+  std::uint8_t register_value(std::uint8_t joint, std::uint8_t address)
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return registers_[{joint, address}];
+  }
+
+  /// #160: the servo that answers 255 to every read (0: none).
+  void set_silent_servo(std::uint8_t joint)
+  {
+    silent_servo_.store(joint);
+  }
+
+  /// #160: how many get_servo_data (FE FE 04 53 ...) and set_servo_data (FE FE 05 52 ...) frames
+  /// arrived.
+  std::size_t received_servo_reads()
+  {
+    return count_frames(7, 0x53);
+  }
+
+  std::size_t received_servo_writes()
+  {
+    return count_frames(8, 0x52);
+  }
+
   /// Every byte the driver wrote to the arm so far.
   std::vector<std::uint8_t> received()
   {
@@ -575,6 +615,26 @@ private:
       }
       return;
     }
+    if (id == 0x53 && frame.size() == 7) {
+      // #160: get_servo_data, the register's value, or 255 from the silent servo.
+      const bool silent{frame[4] == silent_servo_.load()};
+      std::uint8_t value{255};
+      if (!silent) {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        value = registers_[{frame[4], frame[5]}];
+      }
+      put(controller, {0xFE, 0xFE, 0x03, 0x53, value, 0xFA});
+      return;
+    }
+    if (id == 0x52 && frame.size() == 8) {
+      // #160: set_servo_data, kept and acked.
+      {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        registers_[{frame[4], frame[5]}] = frame[6];
+      }
+      put(controller, {0xFE, 0xFE, 0x03, 0x52, 0x01, 0xFA});
+      return;
+    }
     if (id == 0x20) {
       put(controller, poll);
       put(controller, {RECORDED_REPLY.begin(), RECORDED_REPLY.end()});
@@ -620,6 +680,8 @@ private:
   std::atomic<bool> powered_off_{false};
   std::atomic<std::uint8_t> celsius_{30};
   std::atomic<int> gripper_{-1};
+  std::map<std::pair<std::uint8_t, std::uint8_t>, std::uint8_t> registers_;
+  std::atomic<std::uint8_t> silent_servo_{0};
   std::atomic<bool> stop_{false};
   std::atomic<bool> ack_requests_{true};
   std::atomic<std::chrono::milliseconds> ack_delay_{std::chrono::milliseconds{0}};
@@ -758,7 +820,8 @@ protected:
   /// (that is configure). The controller side is in controller_, for a ReplyingArm to answer
   /// on, or for a test to close. False when the terminal could not be opened or the plugin did
   /// not load.
-  [[nodiscard]] bool load_on_pseudo_terminal(const rclcpp::Executor::SharedPtr & executor = nullptr)
+  [[nodiscard]] bool load_on_pseudo_terminal(
+    const rclcpp::Executor::SharedPtr & executor = nullptr, std::string_view extra_parameters = {})
   {
     std::array<char, 128> port{};
     controller_ = open_pseudo_terminal(port);
@@ -766,7 +829,9 @@ protected:
       return false;
     }
     load(
-      urdf_with(all_good_joints(), param("backend", "serial") + param("port", port.data())),
+      urdf_with(
+        all_good_joints(),
+        param("backend", "serial") + param("port", port.data()) + std::string{extra_parameters}),
       executor);
     return loaded_;
   }
@@ -1516,6 +1581,101 @@ TEST_F(LoadRobotSystem, ActivateRefusesAnArmThatDoesNotReportItsTemperature)
   arm->set_answer_temperatures(false);
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+namespace
+{
+
+/// #160: a servo_gains_file with joint_5 only, P 32 D 8 I 2 start_force 25 dead zones 3, in the
+/// temp directory. Returns its path.
+std::string write_gains_file()
+{
+  const std::filesystem::path path{
+    std::filesystem::temp_directory_path() / "positronic_test_load_servo_gains.yaml"};
+  std::ofstream file{path};
+  file << "joint_5: {p: 32, d: 8, i: 2, start_force: 25, dead_zone_cw: 3, dead_zone_ccw: 3}\n";
+  return path.string();
+}
+
+/// joint_5's registers in that file, address and value.
+const std::vector<std::pair<std::uint8_t, std::uint8_t>> JOINT_5_GAINS{{21, 32}, {22, 8}, {23, 2},
+  {24, 25}, {26, 3}, {27, 3}};
+
+}  // namespace
+
+// #160: the servos hold factory values (0 here): activate writes the file's gains, confirms them,
+// and only then powers the servos on.
+TEST_F(LoadRobotSystem, ActivateWritesTheServoGainsBeforeThePowerOn)
+{
+  ASSERT_TRUE(load_on_pseudo_terminal(nullptr, param("servo_gains_file", write_gains_file())));
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  EXPECT_EQ(activate(), hardware_interface::return_type::OK);
+  EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  for (const auto & [address, value] : JOINT_5_GAINS) {
+    EXPECT_EQ(arm->register_value(5, address), value) << "r" << int{address};
+  }
+  EXPECT_EQ(arm->received_servo_writes(), JOINT_5_GAINS.size());
+  // Every write is on the wire before the power_on.
+  const std::vector<std::uint8_t> bytes{arm->received()};
+  const std::size_t power_on{find_request(bytes, 0x10)};
+  ASSERT_LT(power_on, bytes.size());
+  const std::array<std::uint8_t, 4> write_start{0xFE, 0xFE, 0x05, 0x52};
+  const auto first_after{std::search(
+    std::next(bytes.begin(), static_cast<std::ptrdiff_t>(power_on)), bytes.end(),
+    write_start.begin(), write_start.end())};
+  EXPECT_EQ(first_after, bytes.end());
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+// #160: the servos already hold the gains: they are read, nothing is written.
+TEST_F(LoadRobotSystem, ActivateWritesNothingWhenTheServosAlreadyHoldTheGains)
+{
+  ASSERT_TRUE(load_on_pseudo_terminal(nullptr, param("servo_gains_file", write_gains_file())));
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  for (const auto & [address, value] : JOINT_5_GAINS) {
+    arm->set_register(5, address, value);
+  }
+  EXPECT_EQ(activate(), hardware_interface::return_type::OK);
+  EXPECT_EQ(arm->received_servo_reads(), JOINT_5_GAINS.size());
+  EXPECT_EQ(arm->received_servo_writes(), 0U);
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+// #160: a servo that does not answer its gains: the arm would run on unknown tuning, so it is not
+// activated and the servos get no torque.
+TEST_F(LoadRobotSystem, ActivateRefusesWhenAServoDoesNotAnswerItsGains)
+{
+  ASSERT_TRUE(load_on_pseudo_terminal(nullptr, param("servo_gains_file", write_gains_file())));
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  arm->set_silent_servo(5);
+  EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
+  EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  EXPECT_EQ(arm->received_requests(0x10), 0U);  // no power_on
+  EXPECT_EQ(arm->received_servo_writes(), 0U);
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+// #160: an empty servo_gains_file (the default) turns the check off: no register is read.
+TEST_F(LoadRobotSystem, ActivateReadsNoRegisterWithoutAGainsFile)
+{
+  ASSERT_TRUE(load_on_pseudo_terminal());
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  EXPECT_EQ(activate(), hardware_interface::return_type::OK);
+  EXPECT_EQ(arm->received_servo_reads(), 0U);
+  EXPECT_EQ(arm->received_servo_writes(), 0U);
 
   resource_manager_.reset();
   arm.reset();
@@ -2378,6 +2538,16 @@ TEST_F(FaultDiagnostics, ALinkTimeoutIsOnDiagnosticsAtOnceAndActivateBringsOkBac
       })};
     ASSERT_NE(found, values.end()) << joint;
     EXPECT_EQ(found->value, "30") << joint;
+  }
+  // And the number of the reading they come from, for thermal_park.py (#243).
+  {
+    const auto & values{statuses_.back().values};
+    const auto found{
+      std::find_if(values.begin(), values.end(), [](const diagnostic_msgs::msg::KeyValue & value) {
+          return value.key == "temperature_reading";
+      })};
+    ASSERT_NE(found, values.end());
+    EXPECT_GT(std::stoull(found->value), 0U);
   }
 
   // The arm answers again and a person reactivates at once: activate waits for a fresh reply

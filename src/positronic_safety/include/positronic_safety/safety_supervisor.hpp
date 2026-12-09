@@ -34,6 +34,7 @@
 
 #include "control_msgs/action/follow_joint_trajectory.hpp"
 #include "control_msgs/msg/dynamic_joint_state.hpp"
+#include "controller_manager_msgs/msg/controller_manager_activity.hpp"
 #include "controller_manager_msgs/srv/set_hardware_component_state.hpp"
 #include "controller_manager_msgs/srv/switch_controller.hpp"
 #include "diagnostic_msgs/msg/diagnostic_array.hpp"
@@ -84,8 +85,9 @@ public:
   /// whether they are there.
   CallbackReturn on_configure(const rclcpp_lifecycle::State & previous_state) override;
 
-  /// Starts the resume. Refused while a halt is still running, without a mission heartbeat,
-  /// or without the controller manager.
+  /// Starts the resume. Refused while a halt is still running, after a halt on a dead link
+  /// until the driver is restarted (#202), without a mission heartbeat, or without the
+  /// controller manager.
   CallbackReturn on_activate(const rclcpp_lifecycle::State & previous_state) override;
 
   /// Runs the halt, unless the supervisor is deactivating itself at the end of one.
@@ -106,6 +108,7 @@ public:
 
 private:
   using Clock = DeadlineWatchdog::Clock;
+  using ControllerManagerActivity = controller_manager_msgs::msg::ControllerManagerActivity;
   using DynamicJointState = control_msgs::msg::DynamicJointState;
   using DiagnosticArray = diagnostic_msgs::msg::DiagnosticArray;
   using FollowJointTrajectory = control_msgs::action::FollowJointTrajectory;
@@ -157,6 +160,13 @@ private:
   /// A /diagnostics message: logs the driver's fault reason once, when it comes (#121). It
   /// comes within 50 ms of the code, before or after it, so it has a line of its own.
   void on_diagnostics(const DiagnosticArray & message);
+
+  /// The controller manager's ~/activity, latched and sent at every change of a hardware
+  /// component or controller state (#202). The hardware component UNCONFIGURED or FINALIZED
+  /// with a controller of controllers_to_stop ACTIVE: no resume until the driver is restarted,
+  /// as after a halt on a dead link. Then the component INACTIVE and none of them ACTIVE: the
+  /// driver was restarted, and a resume is allowed again.
+  void on_activity(const ControllerManagerActivity & message);
 
   /// The timer: gives up on a request that was not answered, then checks the heartbeat and
   /// the fault data.
@@ -220,6 +230,7 @@ private:
   rclcpp::Subscription<Heartbeat>::SharedPtr heartbeat_subscription_;
   rclcpp::Subscription<DynamicJointState>::SharedPtr fault_subscription_;
   rclcpp::Subscription<DiagnosticArray>::SharedPtr diagnostics_subscription_;
+  rclcpp::Subscription<ControllerManagerActivity>::SharedPtr activity_subscription_;
   /// The driver's reason last logged, "" without a fault: the status comes once a second.
   std::string driver_reason_;
   /// A plain publisher, not a lifecycle one: the status must also go out while INACTIVE.
