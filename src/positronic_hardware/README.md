@@ -362,8 +362,9 @@ A joint left out of the file is not touched. An unknown joint or key, a missing 
 of range or not a whole number, broken YAML or a missing file makes `on_init` fail with the
 reason (`parse_servo_gains()`).
 
-**The check.** In `on_activate`, after the temperatures and before `power_on`, so the servos have
-no torque and no target while it runs. `apply_servo_gains()` hands it to the serial thread and
+**The check.** In `on_activate`, after the temperatures and before `power_on`, so no target goes
+out while it runs. The servos have torque only after a deactivate (a stop holds the pose); a
+register that differs then changes how that joint holds at once. `apply_servo_gains()` hands it to the serial thread and
 waits up to `SERVO_GAINS_TIMEOUT` (5 s). For each register of each joint in the file, the thread
 reads it (`get_servo_data`, 3 tries; 255 is the Atom's "the servo did not answer"); a value equal
 to the file's is left alone, any other is written (`set_servo_data`, acknowledged) and read back
