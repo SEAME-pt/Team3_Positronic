@@ -68,7 +68,7 @@ def test_every_trajectory_tolerance_is_under_the_driver_check():
     joints = [name for name, value in constraints.items() if isinstance(value, dict)]
     assert len(joints) == 6
     for joint in joints:
-        assert 0.0 < constraints[joint]['trajectory'] <= math.radians(7.0) + 1e-3, joint
+        assert 0.0 < constraints[joint]['trajectory'] <= math.radians(7.0), joint
 
 
 def load_config():
