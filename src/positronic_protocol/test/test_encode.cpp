@@ -27,6 +27,10 @@
 // Follow-up prompt (servo over-temperature):
 //   get_servo_temps (0xE5) encodes to FE FE 02 E5 FA. Not in the 2026-10-16 capture: the
 //   bytes are the ones pymycobot 4.0.4 sends.
+// Follow-up prompt (#160, servo gains):
+//   get_servo_data and set_servo_data encode to the TX bytes of the 2026-12-05 capture. Joints
+//   1 and 6 pass and 0 and 7 are refused; a read takes any address; a write only the gain
+//   registers 21-24, 26 and 27; values 0-254, dead zones 0-16, each limit and one past it.
 
 #include <gtest/gtest.h>
 
@@ -219,4 +223,90 @@ TEST(EncodeGripper, SetGripperValueSpeedLimits)
   EXPECT_TRUE(pp::encode_set_gripper_value(50, pp::MAX_SPEED).has_value());
   EXPECT_FALSE(pp::encode_set_gripper_value(50, 0).has_value());
   EXPECT_FALSE(pp::encode_set_gripper_value(50, pp::MAX_SPEED + 1).has_value());
+}
+
+// get/set_servo_data (#160): the frames must be the TX bytes of
+// test/data/frames_servo_data_20261205_115157.txt.
+
+TEST(EncodeServoData, GetServoDataFrame)
+{
+  // get_servo_data_j5_r21 in the capture.
+  const auto frame{pp::encode_get_servo_data(5, 21)};
+  ASSERT_TRUE(frame.has_value());
+  EXPECT_EQ(to_hex(bytes_of(frame.value_or(pp::Frame{}))), "fe fe 04 53 05 15 fa");
+}
+
+TEST(EncodeServoData, GetServoDataJointLimits)
+{
+  EXPECT_TRUE(pp::encode_get_servo_data(1, 21).has_value());
+  EXPECT_TRUE(pp::encode_get_servo_data(6, 21).has_value());
+  EXPECT_FALSE(pp::encode_get_servo_data(0, 21).has_value());
+  EXPECT_FALSE(pp::encode_get_servo_data(7, 21).has_value());
+  EXPECT_FALSE(pp::encode_get_servo_data(255, 21).has_value());
+}
+
+TEST(EncodeServoData, GetServoDataAnyAddress)
+{
+  // A read changes nothing, so any address may be read: 3 is the firmware version, 25 is read
+  // only, and 99 is not in the servo's table (the capture reads all three).
+  for (const std::uint8_t address : {0, 3, 25, 99, 255}) {
+    const auto frame{pp::encode_get_servo_data(1, address)};
+    ASSERT_TRUE(frame.has_value()) << "address " << int{address};
+    const Bytes bytes{bytes_of(frame.value_or(pp::Frame{}))};
+    EXPECT_EQ(bytes.at(5), address) << "address " << int{address};
+  }
+}
+
+TEST(EncodeServoData, SetServoDataFrame)
+{
+  // set_servo_data_j5_r21_same_25 in the capture: J5 P written with 25 (0x19).
+  const auto frame{pp::encode_set_servo_data(5, 21, 25)};
+  ASSERT_TRUE(frame.has_value());
+  EXPECT_EQ(to_hex(bytes_of(frame.value_or(pp::Frame{}))), "fe fe 05 52 05 15 19 fa");
+}
+
+TEST(EncodeServoData, SetServoDataJointLimits)
+{
+  EXPECT_TRUE(pp::encode_set_servo_data(1, 21, 10).has_value());
+  EXPECT_TRUE(pp::encode_set_servo_data(6, 21, 10).has_value());
+  EXPECT_FALSE(pp::encode_set_servo_data(0, 21, 10).has_value());
+  EXPECT_FALSE(pp::encode_set_servo_data(7, 21, 10).has_value());
+  EXPECT_FALSE(pp::encode_set_servo_data(255, 21, 10).has_value());
+}
+
+TEST(EncodeServoData, SetServoDataAddresses)
+{
+  // Only the gain registers may be written: P, D, I, start force and the two dead zones.
+  for (const std::uint8_t address : {21, 22, 23, 24, 26, 27}) {
+    EXPECT_TRUE(pp::encode_set_servo_data(1, address, 10).has_value()) << int{address};
+  }
+  // 25 (integral limit), 3 (firmware) and 55 (EPROM lock) are read only here; 20 and 28 are
+  // just outside the gain registers.
+  for (const std::uint8_t address : {0, 3, 20, 25, 28, 55, 255}) {
+    EXPECT_FALSE(pp::encode_set_servo_data(1, address, 10).has_value()) << int{address};
+  }
+}
+
+TEST(EncodeServoData, SetServoDataValueLimits)
+{
+  // P, D, I and start force: 0 to 254.
+  for (const std::uint8_t address : {21, 22, 23, 24}) {
+    EXPECT_TRUE(pp::encode_set_servo_data(1, address, 0).has_value()) << int{address};
+    EXPECT_TRUE(pp::encode_set_servo_data(1, address, 254).has_value()) << int{address};
+    EXPECT_FALSE(pp::encode_set_servo_data(1, address, 255).has_value()) << int{address};
+  }
+  // Dead zones: 0 to 16 steps.
+  for (const std::uint8_t address : {26, 27}) {
+    EXPECT_TRUE(pp::encode_set_servo_data(1, address, 0).has_value()) << int{address};
+    EXPECT_TRUE(pp::encode_set_servo_data(1, address, 16).has_value()) << int{address};
+    EXPECT_FALSE(pp::encode_set_servo_data(1, address, 17).has_value()) << int{address};
+    EXPECT_FALSE(pp::encode_set_servo_data(1, address, 255).has_value()) << int{address};
+  }
+}
+
+TEST(EncodeServoData, SetServoDataCarriesTheValue)
+{
+  const auto frame{pp::encode_set_servo_data(3, 26, 16)};
+  ASSERT_TRUE(frame.has_value());
+  EXPECT_EQ(to_hex(bytes_of(frame.value_or(pp::Frame{}))), "fe fe 05 52 03 1a 10 fa");
 }

@@ -156,6 +156,28 @@
 //   The reading number goes up with each plausible reading only: replies of 0 and 200 degC
 //   move it by at most the one already on its way, good replies move it again, and an arm that
 //   never answers 0xE5 leaves it at 0.
+// Follow-up prompt (#160, servo gains):
+//   apply_servo_gains() against a transport that holds a register per servo: registers that
+//   already match are only read; one that differs is written and read back; a joint missing from
+//   the table is never touched; an empty table sends nothing. A servo that answers 255, an Atom
+//   that never replies, a write without its ack and a write that does not stick each fail with
+//   the joint and register, and nothing after them is sent. A halt during the check interrupts
+//   it and the stop still goes out; the arm powers on after a check.
+// Follow-up prompt (#160, write settle):
+//   On the arm, with the read-back sent right after a write's ack, a write was lost: J1's I
+//   stayed 0 and its lock was left at 0 (7 Dec 2026). With a 50 ms wait after each write, 28
+//   writes all held. The thread now waits servo_write_settle after each write. Give the fake
+//   Atom a window after the ack in which a frame loses the write and leaves the lock open (the
+//   effect seen on the arm, not a model of the Atom's internals). Check: the read-back goes out
+//   no sooner than the settle; with the settle, J1's three factory gains hold and the lock is
+//   closed; with no settle the fake reproduces the failure as a mismatch.
+// Follow-up prompt (#160, timeout):
+//   On TIMEOUT apply_servo_gains() now withdraws the request, and refuses a new call (TIMEOUT)
+//   while the withdrawn check is still finishing its register. With a settle that makes the
+//   check outlast SERVO_GAINS_TIMEOUT, check: the call returns TIMEOUT after the timeout and no
+//   write goes out after it (the register in flight wrote before it); a second call right after
+//   is refused at once and none of its values goes out; once the old check is done, the next
+//   call runs.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -172,6 +194,7 @@
 #include <cstdlib>
 #include <future>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -196,6 +219,9 @@ using positronic_hardware::NUM_JOINTS;
 using positronic_hardware::PosixSerialPort;
 using positronic_hardware::SerialArm;
 using positronic_hardware::SerialTransport;
+using positronic_hardware::ServoGains;
+using positronic_hardware::ServoGainsResult;
+using positronic_hardware::ServoGainsTable;
 
 constexpr std::uint8_t STOP_ID{static_cast<std::uint8_t>(positronic_protocol::CommandId::STOP)};
 constexpr std::uint8_t FRESH_MODE_ID{
@@ -214,6 +240,10 @@ constexpr std::uint8_t SET_GRIPPER_ID{
   static_cast<std::uint8_t>(positronic_protocol::CommandId::SET_GRIPPER_VALUE)};
 /// What the replayed arm answers to get_gripper_value when set_answer_gripper(true).
 constexpr std::uint8_t GRIPPER_REPLY_VALUE{50};
+constexpr std::uint8_t GET_SERVO_DATA_ID{
+  static_cast<std::uint8_t>(positronic_protocol::CommandId::GET_SERVO_DATA)};
+constexpr std::uint8_t SET_SERVO_DATA_ID{
+  static_cast<std::uint8_t>(positronic_protocol::CommandId::SET_SERVO_DATA)};
 
 /// The Atom's sync-write to the six servos, recorded on the arm on 13 Nov 2026 right after a
 /// send_angles: `FF FF FE 34 83 29 07` + per servo (id, acc, goal, time, speed) + checksum. It
@@ -273,6 +303,19 @@ public:
     if (!queued_.empty() && queued_.front().silences && now < queued_.front().due) {
       ++written_while_busy_;
     }
+    // #160: a set_servo_data within its window after the ack. A frame inside the window loses
+    // the write and leaves the EPROM lock (register 55) open, the effect seen on J1 on 7 Dec 2026
+    // without a wait; a frame after it finds the value written and the lock closed. Settled
+    // first, so a read-back sees the result.
+    if (storing_.has_value()) {
+      if (now >= storing_->due) {
+        registers_[{storing_->joint, storing_->address}] = storing_->value;
+        registers_[{storing_->joint, 55}] = 1;
+      } else {
+        registers_[{storing_->joint, 55}] = 0;
+      }
+      storing_.reset();
+    }
     if (count == 5) {
       const std::uint8_t id{*std::next(data, 3)};
       if (id == STOP_ID || id == POWER_ON_ID || id == POWER_OFF_ID) {
@@ -301,6 +344,31 @@ public:
       // #133: set_fresh_mode. Whether the Atom acks it is open; ack_fresh_mode_ picks.
       if (ack_fresh_mode_.load()) {
         queued_.push_back({now, {0xFE, 0xFE, 0x03, FRESH_MODE_ID, 0x01, 0xFA}, true});
+      }
+    } else if (count == 7 && *std::next(data, 3) == GET_SERVO_DATA_ID) {
+      // #160: get_servo_data, answered at once with the register, or 255 from a silent servo.
+      const std::uint8_t joint{*std::next(data, 4)};
+      const std::uint8_t address{*std::next(data, 5)};
+      if (answer_servo_data_.load()) {
+        const bool silent{joint == silent_servo_.load()};
+        const std::uint8_t value{silent ? std::uint8_t{255} : registers_[{joint, address}]};
+        queued_.push_back(
+          {now + servo_data_delay_.load(),
+            {0xFE, 0xFE, 0x03, GET_SERVO_DATA_ID, value, 0xFA},
+            true});
+      }
+    } else if (count == 8 && *std::next(data, 3) == SET_SERVO_DATA_ID) {
+      // #160: set_servo_data, acked with 1; the register keeps the value unless writes_stick_ is
+      // off (a servo that takes the frame and keeps its old value).
+      if (ack_servo_writes_.load()) {
+        const std::chrono::milliseconds busy{servo_write_busy_.load()};
+        if (servo_writes_stick_.load() && busy.count() > 0) {
+          storing_ =
+            Storing{*std::next(data, 4), *std::next(data, 5), *std::next(data, 6), now + busy};
+        } else if (servo_writes_stick_.load()) {
+          registers_[{*std::next(data, 4), *std::next(data, 5)}] = *std::next(data, 6);
+        }
+        queued_.push_back({now, {0xFE, 0xFE, 0x03, SET_SERVO_DATA_ID, 0x01, 0xFA}, true});
       }
     } else if (count == 18 && *std::next(data, 3) == 0x22) {
       // A send_angles: the ack at once, the sync-write to the servos ~20 ms later, with the
@@ -421,6 +489,57 @@ public:
     return written_;
   }
 
+  /// #160: the value servo `joint` holds in register `address` (0 until set).
+  void set_register(std::uint8_t joint, std::uint8_t address, std::uint8_t value)
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    registers_[{joint, address}] = value;
+  }
+
+  std::uint8_t register_value(std::uint8_t joint, std::uint8_t address)
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return registers_[{joint, address}];
+  }
+
+  /// #160: the servo that answers 255 to every read, as the Atom does for a servo that is not
+  /// there (0: none).
+  void set_silent_servo(std::uint8_t joint)
+  {
+    silent_servo_.store(joint);
+  }
+
+  /// #160: how long a get_servo_data reply takes, the line silent until then (default 0).
+  void set_servo_data_delay(std::chrono::milliseconds delay)
+  {
+    servo_data_delay_.store(delay);
+  }
+
+  /// #160: an Atom that never replies to get_servo_data (default: it does).
+  void set_answer_servo_data(bool answer)
+  {
+    answer_servo_data_.store(answer);
+  }
+
+  /// #160: an Atom that never acks set_servo_data (default: it does).
+  void set_ack_servo_writes(bool ack)
+  {
+    ack_servo_writes_.store(ack);
+  }
+
+  /// #160: a servo that acks the write and keeps its old value (default: it takes it).
+  void set_servo_writes_stick(bool stick)
+  {
+    servo_writes_stick_.store(stick);
+  }
+
+  /// #160: the window after a set_servo_data ack in which a frame loses the write and leaves the
+  /// lock open (default 0: the write holds at once).
+  void set_servo_write_busy(std::chrono::milliseconds busy)
+  {
+    servo_write_busy_.store(busy);
+  }
+
   /// A silent arm: read() hands out nothing until set_silent(false).
   void set_silent(bool silent)
   {
@@ -476,6 +595,22 @@ private:
   std::atomic<std::chrono::milliseconds> ack_delay_{std::chrono::milliseconds{0}};
   std::atomic<std::chrono::milliseconds> angles_delay_{std::chrono::milliseconds{0}};
   std::atomic<bool> answer_gripper_{false};
+  std::map<std::pair<std::uint8_t, std::uint8_t>, std::uint8_t> registers_;
+  std::atomic<std::uint8_t> silent_servo_{0};
+  std::atomic<bool> answer_servo_data_{true};
+  std::atomic<bool> ack_servo_writes_{true};
+  std::atomic<bool> servo_writes_stick_{true};
+  std::atomic<std::chrono::milliseconds> servo_data_delay_{std::chrono::milliseconds{0}};
+  std::atomic<std::chrono::milliseconds> servo_write_busy_{std::chrono::milliseconds{0}};
+  /// A set_servo_data whose window after the ack ends at `due`.
+  struct Storing
+  {
+    std::uint8_t joint;
+    std::uint8_t address;
+    std::uint8_t value;
+    std::chrono::steady_clock::time_point due;
+  };
+  std::optional<Storing> storing_;
   /// A frame the arm will put on the line at `due`. `silences`: nothing else until then.
   struct Queued
   {
@@ -3093,4 +3228,454 @@ TEST(SerialArmScheduling, ARefusalIsRecordedAndChangesNothingElse)
   EXPECT_EQ(scheduling.error, EINVAL);
   arm.write_angles(JointPositions{0.1, 0.0, 0.0, 0.0, 0.0, 0.0});
   EXPECT_EQ(wait_for_sends(port, 1).size(), 1u);
+}
+
+namespace
+{
+
+/// A tuned set, J1 to J6: the one chosen on 2 Dec 2026 (the shipped file holds a later one;
+/// these tests need any set that differs from the factory one).
+ServoGainsTable chosen_gains()
+{
+  return {ServoGains{32, 4, 16, 0, 3, 3}, ServoGains{32, 4, 16, 20, 1, 1},
+    ServoGains{32, 4, 16, 20, 1, 1}, ServoGains{32, 8, 2, 20, 1, 1},
+    ServoGains{32, 8, 2, 25, 3, 3}, ServoGains{32, 8, 4, 0, 1, 1}};
+}
+
+/// Register address and value of each gain of `gains`, in the order the check goes through them.
+std::array<std::pair<std::uint8_t, std::uint8_t>, 6> registers_of(const ServoGains & gains)
+{
+  return {
+    {{21, gains.p},
+      {22, gains.d},
+      {23, gains.i},
+      {24, gains.start_force},
+      {26, gains.dead_zone_cw},
+      {27, gains.dead_zone_ccw}}};
+}
+
+/// Puts every gain of `table` in the transport's registers: the servos already tuned.
+void preload(ReplayTransport & port, const ServoGainsTable & table)
+{
+  for (std::size_t index{0}; index < table.size(); ++index) {
+    if (table.at(index).has_value()) {
+      for (const auto & [address, value] : registers_of(table.at(index).value_or(ServoGains{}))) {
+        port.set_register(static_cast<std::uint8_t>(index + 1), address, value);
+      }
+    }
+  }
+}
+
+/// The get_servo_data (7 bytes) or set_servo_data (8 bytes) frames among `frames`.
+std::vector<std::vector<std::uint8_t>> servo_data_frames(
+  const std::vector<std::vector<std::uint8_t>> & frames, std::uint8_t id)
+{
+  const std::size_t size{id == GET_SERVO_DATA_ID ? 7U : 8U};
+  std::vector<std::vector<std::uint8_t>> found{};
+  for (const auto & frame : frames) {
+    if (frame.size() == size && frame[0] == 0xFE && frame[1] == 0xFE && frame[3] == id) {
+      found.push_back(frame);
+    }
+  }
+  return found;
+}
+
+}  // namespace
+
+// The arm on the bench after the first launch: every register already holds its gain. Each is
+// read once and nothing is written, so the EPROM is not worn on every activate.
+TEST(SerialArmServoGains, RegistersThatAlreadyMatchAreOnlyRead)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 36);
+  EXPECT_EQ(result.written, 0);
+  EXPECT_EQ(servo_data_frames(port.written(), GET_SERVO_DATA_ID).size(), 36U);
+  EXPECT_TRUE(servo_data_frames(port.written(), SET_SERVO_DATA_ID).empty());
+}
+
+// One register off: it alone is written, and read back right after its write.
+TEST(SerialArmServoGains, ARegisterThatDiffersIsWrittenAndReadBack)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  port.set_register(5, 24, 0);  // J5 start_force at its factory 0, the chosen set wants 25
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 35);
+  EXPECT_EQ(result.written, 1);
+  EXPECT_EQ(port.register_value(5, 24), 25);
+
+  const std::vector<std::uint8_t> write{0xFE, 0xFE, 0x05, 0x52, 0x05, 0x18, 0x19, 0xFA};
+  const std::vector<std::uint8_t> read{0xFE, 0xFE, 0x04, 0x53, 0x05, 0x18, 0xFA};
+  const auto frames{port.written()};
+  const auto at{std::find(frames.begin(), frames.end(), write)};
+  ASSERT_NE(at, frames.end());
+  EXPECT_EQ(std::count(frames.begin(), frames.end(), write), 1);
+  ASSERT_NE(std::next(at), frames.end());
+  EXPECT_EQ(*std::next(at), read);  // the read-back, nothing between
+  EXPECT_EQ(*std::prev(at), read);  // and the read that found it off
+}
+
+// Factory gains everywhere (0 in this transport): all 36 are written and confirmed.
+TEST(SerialArmServoGains, EveryRegisterIsWrittenWhenNoneMatches)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable table{};
+  table.fill(ServoGains{1, 1, 1, 1, 1, 1});
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(table)};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 0);
+  EXPECT_EQ(result.written, 36);
+  EXPECT_EQ(servo_data_frames(port.written(), SET_SERVO_DATA_ID).size(), 36U);
+  EXPECT_EQ(servo_data_frames(port.written(), GET_SERVO_DATA_ID).size(), 72U);
+  for (std::uint8_t joint{1}; joint <= 6; ++joint) {
+    for (const std::uint8_t address : {21, 22, 23, 24, 26, 27}) {
+      EXPECT_EQ(port.register_value(joint, address), 1)
+        << "J" << int{joint} << " r" << int{address};
+    }
+  }
+}
+
+// A joint the file leaves out keeps whatever its servo holds: no frame names it.
+TEST(SerialArmServoGains, AJointMissingFromTheTableIsNeverTouched)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable table{};
+  table.at(4) = ServoGains{32, 8, 2, 25, 3, 3};  // joint_5 only
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(table)};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set + result.written, 6);
+  const auto reads{servo_data_frames(port.written(), GET_SERVO_DATA_ID)};
+  const auto writes{servo_data_frames(port.written(), SET_SERVO_DATA_ID)};
+  EXPECT_FALSE(reads.empty());
+  for (const auto & frame : reads) {
+    EXPECT_EQ(frame.at(4), 5);
+  }
+  for (const auto & frame : writes) {
+    EXPECT_EQ(frame.at(4), 5);
+  }
+}
+
+TEST(SerialArmServoGains, AnEmptyTableSendsNothing)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(ServoGainsTable{})};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 0);
+  EXPECT_EQ(result.written, 0);
+  EXPECT_TRUE(servo_data_frames(port.written(), GET_SERVO_DATA_ID).empty());
+}
+
+// 255 is the Atom's "the servo did not answer": three tries, then NO_ANSWER at that servo's first
+// register, and nothing after it is read or written.
+TEST(SerialArmServoGains, AServoThatAnswers255IsNoAnswerAfterThreeTries)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  port.set_silent_servo(3);
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::NO_ANSWER);
+  EXPECT_EQ(result.joint, 3U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(result.already_set, 12);  // J1 and J2
+  const auto reads{servo_data_frames(port.written(), GET_SERVO_DATA_ID)};
+  ASSERT_EQ(reads.size(), 12U + 3U);
+  for (std::size_t i{12}; i < reads.size(); ++i) {
+    EXPECT_EQ(reads.at(i), (std::vector<std::uint8_t>{0xFE, 0xFE, 0x04, 0x53, 0x03, 0x15, 0xFA}));
+  }
+  EXPECT_TRUE(servo_data_frames(port.written(), SET_SERVO_DATA_ID).empty());
+}
+
+// No reply at all: each try waits REQUEST_REPLY_TIMEOUT, three of them, and the check fails at
+// the first register.
+TEST(SerialArmServoGains, AnAtomThatNeverRepliesIsNoAnswer)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  port.set_answer_servo_data(false);
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::NO_ANSWER);
+  EXPECT_EQ(result.joint, 1U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(servo_data_frames(port.written(), GET_SERVO_DATA_ID).size(), 3U);
+}
+
+// A write the Atom does not ack: NO_ANSWER at that register, and no read-back.
+TEST(SerialArmServoGains, AWriteWithoutItsAckIsNoAnswer)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  port.set_ack_servo_writes(false);
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::NO_ANSWER);
+  EXPECT_EQ(result.joint, 1U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(result.written, 0);
+  EXPECT_EQ(servo_data_frames(port.written(), SET_SERVO_DATA_ID).size(), 1U);
+  EXPECT_EQ(servo_data_frames(port.written(), GET_SERVO_DATA_ID).size(), 1U);
+}
+
+// The servo acks the write but keeps its old value: MISMATCH, with what was read back.
+TEST(SerialArmServoGains, AWriteThatDoesNotStickIsAMismatch)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  port.set_register(1, 21, 10);
+  port.set_servo_writes_stick(false);
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::MISMATCH);
+  EXPECT_EQ(result.joint, 1U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(result.expected, 32);
+  EXPECT_EQ(result.read, 10);
+  EXPECT_EQ(result.written, 0);
+  EXPECT_EQ(servo_data_frames(port.written(), SET_SERVO_DATA_ID).size(), 1U);
+}
+
+// A halt that lands mid-check wins: the check stops, the stop goes out and is acked.
+TEST(SerialArmServoGains, AHaltDuringTheCheckInterruptsIt)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  // 20 ms a read: the 36 reads take ~720 ms, the halt comes after 100 ms. The margin is ~600 ms,
+  // far more than a loaded runner adds.
+  port.set_servo_data_delay(std::chrono::milliseconds{20});
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  auto check{std::async(std::launch::async, [&arm]() {
+        return arm.apply_servo_gains(chosen_gains());
+  })};
+  std::this_thread::sleep_for(std::chrono::milliseconds{100});
+  EXPECT_TRUE(arm.halt());
+  const ServoGainsResult result{check.get()};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::INTERRUPTED);
+  EXPECT_LT(result.already_set, 36);
+  EXPECT_EQ(frames_with_id(port.written(), STOP_ID).size(), 1U);
+}
+
+// The check leaves the thread as it found it: the power_on after it goes out and is acked.
+TEST(SerialArmServoGains, TheArmPowersOnAfterTheCheck)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  EXPECT_EQ(arm.apply_servo_gains(chosen_gains()).status, ServoGainsResult::Status::OK);
+  EXPECT_TRUE(arm.power_on());
+  EXPECT_EQ(frames_with_id(port.written(), POWER_ON_ID).size(), 1U);
+}
+
+namespace
+{
+
+/// J1's factory gains (dump of 1 Dec 2026): P, D and I differ from the chosen set, the rest
+/// matches. The first launch on 7 Dec, with no wait, lost the third of these writes.
+constexpr ServoGains J1_FACTORY{15, 20, 0, 0, 3, 3};
+
+/// The fake Atom's window after a write's ack, and the settle the thread waits after it. The
+/// settle is above the window, as servo_write_settle (50 ms) was enough on the arm; sleep_for
+/// never wakes early, so the tests that pass with it don't depend on the scheduler.
+constexpr std::chrono::milliseconds SERVO_WRITE_BUSY{20};
+constexpr std::chrono::milliseconds SERVO_WRITE_SETTLE{40};
+
+SerialArm::Timing settle_timing(std::chrono::milliseconds settle)
+{
+  SerialArm::Timing timing{};
+  timing.servo_write_settle = settle;
+  return timing;
+}
+
+}  // namespace
+
+// The read-back of a write goes out no sooner than servo_write_settle after its ack: a frame
+// right after the ack lost the write on the arm.
+TEST(SerialArmServoGains, TheReadBackWaitsTheWriteSettle)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  port.set_register(5, 24, 0);  // J5 start_force, the only register to write
+  SerialArm arm{std::move(transport), settle_timing(SERVO_WRITE_SETTLE)};
+  wait_for_reply(arm);
+
+  ASSERT_EQ(arm.apply_servo_gains(chosen_gains()).status, ServoGainsResult::Status::OK);
+
+  const std::vector<std::uint8_t> write{0xFE, 0xFE, 0x05, 0x52, 0x05, 0x18, 0x19, 0xFA};
+  const auto frames{port.written()};
+  const auto times{port.written_at()};
+  const auto at{std::find(frames.begin(), frames.end(), write)};
+  ASSERT_NE(at, frames.end());
+  const auto index{static_cast<std::size_t>(std::distance(frames.begin(), at))};
+  ASSERT_LT(index + 1, times.size());
+  EXPECT_GE(times.at(index + 1) - times.at(index), SERVO_WRITE_SETTLE);
+}
+
+// J1 at its factory gains, on a fake Atom with a window after each ack: with the settle, every
+// write holds and is confirmed, and the lock is closed again.
+TEST(SerialArmServoGains, AWriteIsStoredWhenTheThreadWaitsTheSettle)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  for (const auto & [address, value] : registers_of(J1_FACTORY)) {
+    port.set_register(1, address, value);
+  }
+  port.set_register(1, 55, 1);
+  port.set_servo_write_busy(SERVO_WRITE_BUSY);
+  SerialArm arm{std::move(transport), settle_timing(SERVO_WRITE_SETTLE)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 33);
+  EXPECT_EQ(result.written, 3);
+  EXPECT_EQ(port.register_value(1, 21), 32);
+  EXPECT_EQ(port.register_value(1, 22), 4);
+  EXPECT_EQ(port.register_value(1, 23), 16);
+  EXPECT_EQ(port.register_value(1, 55), 1);
+}
+
+// The 7 Dec 2026 failure, to show the fake reproduces it: with no settle the read-back lands in
+// the window, the write is lost, the lock is left open and the check stops with a mismatch.
+// The window is long here so the read-back, sent within a millisecond of the ack, lands in it
+// even on a loaded runner.
+TEST(SerialArmServoGains, AReadBackDuringTheStoreIsAMismatch)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  for (const auto & [address, value] : registers_of(J1_FACTORY)) {
+    port.set_register(1, address, value);
+  }
+  port.set_register(1, 55, 1);
+  port.set_servo_write_busy(std::chrono::milliseconds{500});
+  SerialArm arm{std::move(transport), settle_timing(std::chrono::milliseconds{0})};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::MISMATCH);
+  EXPECT_EQ(result.joint, 1U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(result.expected, 32);
+  EXPECT_EQ(result.read, 15);
+  EXPECT_EQ(port.register_value(1, 55), 0);
+}
+
+namespace
+{
+
+/// A settle long enough that the check can't end within SERVO_GAINS_TIMEOUT: every register is
+/// written, so a register takes a bit over 1.5 s and the 5 s timeout falls about 0.5 s into the
+/// fourth, with about 1 s of it left. The timed-out tests below act in that second, far from any
+/// register boundary, so a loaded runner can't move one across them.
+constexpr std::chrono::milliseconds SLOW_SETTLE{1500};
+/// Long enough for the register in flight at the timeout to end, with 0.5 s to spare.
+constexpr std::chrono::milliseconds AFTER_THE_REGISTER{2000};
+
+}  // namespace
+
+// A check that runs past SERVO_GAINS_TIMEOUT is withdrawn: apply_servo_gains() returns TIMEOUT,
+// and the thread finishes the register in flight and writes nothing more, instead of going on
+// writing EPROM after on_activate has refused.
+TEST(SerialArmServoGains, ATimedOutCheckIsWithdrawnAndStopsWriting)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable table{};
+  table.fill(ServoGains{1, 1, 1, 1, 1, 1});  // the transport holds 0 everywhere: 36 writes
+  SerialArm arm{std::move(transport), settle_timing(SLOW_SETTLE)};
+  wait_for_reply(arm);
+
+  const auto start{std::chrono::steady_clock::now()};
+  EXPECT_EQ(arm.apply_servo_gains(table).status, ServoGainsResult::Status::TIMEOUT);
+  EXPECT_GE(std::chrono::steady_clock::now() - start, SerialArm::SERVO_GAINS_TIMEOUT);
+  const std::size_t at_timeout{servo_data_frames(port.written(), SET_SERVO_DATA_ID).size()};
+
+  std::this_thread::sleep_for(AFTER_THE_REGISTER);
+  const std::size_t later{servo_data_frames(port.written(), SET_SERVO_DATA_ID).size()};
+  // The register in flight wrote about 0.5 s before the timeout and only waits its settle now;
+  // without the withdrawal the next write would go out at about 6 s, inside the wait.
+  EXPECT_EQ(later, at_timeout);
+  EXPECT_LT(later, 36U);
+}
+
+// A call while a withdrawn check is still finishing its register is refused at once, and its
+// table never reaches the servos; once the old check is done, the next call runs.
+TEST(SerialArmServoGains, ACallDuringAnUnfinishedCheckIsRefused)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable first{};
+  first.fill(ServoGains{1, 1, 1, 1, 1, 1});
+  ServoGainsTable second{};
+  second.fill(ServoGains{2, 2, 2, 2, 2, 2});
+  SerialArm arm{std::move(transport), settle_timing(SLOW_SETTLE)};
+  wait_for_reply(arm);
+
+  ASSERT_EQ(arm.apply_servo_gains(first).status, ServoGainsResult::Status::TIMEOUT);
+  const auto start{std::chrono::steady_clock::now()};
+  EXPECT_EQ(arm.apply_servo_gains(second).status, ServoGainsResult::Status::TIMEOUT);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, SLOW_SETTLE);  // no wait: refused
+
+  std::this_thread::sleep_for(AFTER_THE_REGISTER);
+  for (const auto & frame : servo_data_frames(port.written(), SET_SERVO_DATA_ID)) {
+    EXPECT_EQ(frame[6], 1) << "a value of the refused table went out";
+  }
+  EXPECT_EQ(arm.apply_servo_gains(ServoGainsTable{}).status, ServoGainsResult::Status::OK);
+}
+
+// A halt that lands while a timed-out check is still finishing its register is not lost: the
+// thread leaves the HALT pending and the stop goes out.
+TEST(SerialArmServoGains, AHaltAfterATimeoutStillGoesOut)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable table{};
+  table.fill(ServoGains{1, 1, 1, 1, 1, 1});  // the transport holds 0 everywhere: 36 writes
+  SerialArm arm{std::move(transport), settle_timing(SLOW_SETTLE)};
+  wait_for_reply(arm);
+
+  ASSERT_EQ(arm.apply_servo_gains(table).status, ServoGainsResult::Status::TIMEOUT);
+  arm.request_halt();  // inside the register in flight: about 1 s of its settle is left
+  std::this_thread::sleep_for(AFTER_THE_REGISTER);
+  EXPECT_EQ(frames_with_id(port.written(), STOP_ID).size(), 1U);
 }

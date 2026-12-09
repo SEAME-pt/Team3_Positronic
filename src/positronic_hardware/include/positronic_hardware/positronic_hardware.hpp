@@ -45,6 +45,7 @@
 #include "positronic_hardware/link_watchdog.hpp"
 #include "positronic_hardware/parameters.hpp"
 #include "positronic_hardware/serial_arm.hpp"
+#include "positronic_hardware/servo_gains.hpp"
 #include "positronic_hardware/servo_temperature.hpp"
 #include "positronic_hardware/tracking_check.hpp"
 #include "positronic_hardware/velocity_estimator.hpp"
@@ -155,6 +156,14 @@ private:
   /// the reason logged, when activation must not go on.
   bool temperatures_allow_activation();
 
+  // #160: the servo gains are checked and set before the servos get torque. A gain that can't
+  // be read or doesn't stick means the arm would run on unknown tuning: not activated.
+  bool servo_gains_allow_activation();
+
+  /// #160: parses servo_gains_file into servo_gains_. True when the file is empty (check off) or
+  /// accepted; false, with the reason logged, when it is refused.
+  bool load_servo_gains();
+
   /// read()'s temperature check. ERROR, with one log line, when the serial thread has cut the
   /// arm for an overheat (after latching FaultCode::OVERHEAT), or when the component is active
   /// and the temperatures went stale.
@@ -260,6 +269,8 @@ private:
   std::unique_ptr<diagnostic_updater::Updater> diagnostics_;
   /// Publishes a new fault at once instead of at the next once-a-second status.
   rclcpp::TimerBase::SharedPtr fault_watch_;
+  // Table with the new PID values
+  ServoGainsTable servo_gains_{};
 };
 
 }  // namespace positronic_hardware
