@@ -238,6 +238,11 @@ CallbackReturn RobotSystem::on_init(
     return CallbackReturn::ERROR;
   }
 
+  // Check if the file is valid, only if we receive a file parameter
+  if (!load_servo_gains()) {
+    return CallbackReturn::ERROR;
+  }
+
   start_diagnostics(info.name);
 
   if (!start_supervisor_check()) {
@@ -500,6 +505,10 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
   // The over-temperature guard must be able to see before the servos get torque, and a hot arm
   // is not powered on at all.
   if (!temperatures_allow_activation()) {
+    return CallbackReturn::ERROR;
+  }
+
+  if (!servo_gains_allow_activation()) {
     return CallbackReturn::ERROR;
   }
 
@@ -1047,6 +1056,57 @@ void RobotSystem::set_pose_age(std::optional<std::chrono::steady_clock::duration
   }
   // wait_until_set = false, as for the joints: never block on a controller reading the handle.
   std::ignore = set_state(pose_age_handle_, age_s, false);
+}
+
+bool RobotSystem::servo_gains_allow_activation()
+{
+  if (config_.servo_gains_file.empty()) {
+    return true;  // #160 off: no file, no register read
+  }
+
+  const ServoGainsResult result{arm_->apply_servo_gains(servo_gains_)};
+  using Status = ServoGainsResult::Status;
+  if (result.status == Status::OK || result.status == Status::SKIPPED) {
+    if (result.status == Status::SKIPPED) {
+      RCLCPP_INFO(get_logger(), "Servo gains: not checked, this backend has no servos.");
+      return true;
+    }
+    if (result.status == Status::OK) {
+      RCLCPP_INFO(
+        get_logger(), "Servo gains: %d already set, %d written.", result.already_set,
+        result.written);
+      return true;
+    }
+  }
+  if (result.status == Status::TIMEOUT) {
+    RCLCPP_ERROR(
+      get_logger(), "Servo gains not checked within %d ms; not activating.",
+      static_cast<int>(ArmBackend::SERVO_GAINS_TIMEOUT.count()));
+  } else if (result.status == Status::MISMATCH) {
+    RCLCPP_ERROR(
+      get_logger(), "Servo gains: joint %zu register %d is %d after writing %d; not activating.",
+      result.joint, result.address, result.read, result.expected);
+  } else {  // NO_ANSWER, INTERRUPTED
+    RCLCPP_ERROR(
+      get_logger(), "Servo gains: joint %zu register %d %s; not activating.", result.joint,
+      result.address,
+      result.status == Status::NO_ANSWER ? "did not answer" : "check interrupted by a halt");
+  }
+  return false;
+}
+
+bool RobotSystem::load_servo_gains()
+{
+  if (config_.servo_gains_file.empty()) {
+    return true;
+  }
+  std::string error{};
+  if (!parse_servo_gains(config_.servo_gains_file, servo_gains_, error)) {
+    RCLCPP_ERROR(
+      get_logger(), "servo_gains_file %s: %s", config_.servo_gains_file.c_str(), error.c_str());
+    return false;
+  }
+  return true;
 }
 
 }  // namespace positronic_hardware

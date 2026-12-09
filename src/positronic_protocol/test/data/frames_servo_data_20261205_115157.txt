@@ -1,0 +1,350 @@
+# pymycobot 4.0.4b5
+# date: 2026-12-05T11:52:00+0000  operator: Vinicius  arm: MyCobot280JN
+# port: /dev/ttyTHS1  baud: 1000000  python: 3.8.10
+# script: scripts/capture_frames/capture_servo_data.py  sha256: 26722ac3f7b996e415945f43283d46e3ab065b0e6505491f90ebd1051760a9b2
+# registers: 3 21 22 23 24 26 27  bad register: 99  write: J5 r21
+# TXT/RXT: bursts of bytes, ms after the first TX of the section
+# (or after the section start when nothing was sent)
+
+## get_servo_data_j1_r3
+TX fe fe 04 53 01 03 fa
+RX ff ff 01 04 02 03 01 f4 ff ff 01 03 00 09 f2 fe fe 03 53 09 fa
+RESULT 9
+TXT +0.000 fe fe 04 53 01 03 fa
+RXT +17.264 ff ff 01 04 02 03 01 f4 ff ff 01 03 00 09 f2 fe fe 03 53 09 fa
+
+## get_servo_data_j1_r21
+TX fe fe 04 53 01 15 fa
+RX ff ff 01 04 02 15 01 e2 ff ff 01 03 00 0f ec fe fe 03 53 0f fa
+RESULT 15
+TXT +0.000 fe fe 04 53 01 15 fa
+RXT +3.097 ff
+RXT +4.105 ff 01 04 02 15 01 e2 ff ff 01 03 00 0f ec fe fe 03 53 0f fa
+
+## get_servo_data_j1_r22
+TX fe fe 04 53 01 16 fa
+RX ff ff 01 04 02 16 01 e1 ff ff 01 03 00 14 e7 fe fe 03 53 14 fa
+RESULT 20
+TXT +0.000 fe fe 04 53 01 16 fa
+RXT +2.621 ff ff 01 04 02 16 01 e1 ff ff 01 03 00 14 e7 fe fe 03 53 14 fa
+
+## get_servo_data_j1_r23
+TX fe fe 04 53 01 17 fa
+RX ff ff 01 04 02 17 01 e0 ff ff 01 03 00 00 fb fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 01 17 fa
+RXT +3.583 ff ff 01 04 02 17
+RXT +7.319 01 e0 ff ff 01 03 00 00 fb fe fe 03 53 00 fa
+
+## get_servo_data_j1_r24
+TX fe fe 04 53 01 18 fa
+RX ff ff 01 04 02 18 01 df ff ff 01 03 00 00 fb fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 01 18 fa
+RXT +3.419 ff ff 01 04 02 18 01 df ff ff 01 03 00 00 fb fe fe 03 53 00 fa
+
+## get_servo_data_j1_r26
+TX fe fe 04 53 01 1a fa
+RX ff ff 01 04 02 1a 01 dd ff ff 01 03 00 03 f8 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 01 1a fa
+RXT +2.864 ff ff 01 04 02 1a 01 dd ff ff 01 03 00 03 f8 fe fe 03 53 03 fa
+
+## get_servo_data_j1_r27
+TX fe fe 04 53 01 1b fa
+RX ff ff 01 04 02 1b 01 dc ff ff 01 03 00 03 f8 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 01 1b fa
+RXT +4.120 ff ff 01 04 02 1b
+RXT +7.818 01 dc ff ff 01 03 00 03 f8 fe fe 03 53 03 fa
+
+## get_servo_data_j2_r3
+TX fe fe 04 53 02 03 fa
+RX ff ff 02 04 02 03 01 f3 ff ff 02 03 00 09 f1 fe fe 03 53 09 fa
+RESULT 9
+TXT +0.000 fe fe 04 53 02 03 fa
+RXT +2.739 ff ff 02 04 02 03 01 f3 ff ff 02 03 00 09 f1 fe fe 03 53 09 fa
+
+## get_servo_data_j2_r21
+TX fe fe 04 53 02 15 fa
+RX ff ff 02 04 02 15 01 e1 ff ff 02 03 00 20 da fe fe 03 53 20 fa
+RESULT 32
+TXT +0.000 fe fe 04 53 02 15 fa
+RXT +3.773 ff ff 02 04 02 15 01 e1 ff ff 02 03 00 20 da fe fe 03 53 20 fa
+
+## get_servo_data_j2_r22
+TX fe fe 04 53 02 16 fa
+RX ff ff 02 04 02 16 01 e0 ff ff 02 03 00 08 f2 fe fe 03 53 08 fa
+RESULT 8
+TXT +0.000 fe fe 04 53 02 16 fa
+RXT +2.641 ff ff 02 04 02 16 01 e0 ff ff 02 03 00 08 f2 fe fe 03 53 08 fa
+
+## get_servo_data_j2_r23
+TX fe fe 04 53 02 17 fa
+RX ff ff 02 04 02 17 01 df ff ff 02 03 00 00 fa fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 02 17 fa
+RXT +1.991 ff ff 02 04 02 17 01 df ff ff 02 03 00 00 fa fe fe 03 53 00 fa
+
+## get_servo_data_j2_r24
+TX fe fe 04 53 02 18 fa
+RX ff ff 02 04 02 18 01 de ff ff 02 03 00 00 fa fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 02 18 fa
+RXT +2.643 ff
+RXT +3.869 ff 02 04 02 18 01 de ff ff 02 03 00 00 fa fe fe 03 53 00 fa
+
+## get_servo_data_j2_r26
+TX fe fe 04 53 02 1a fa
+RX ff ff 02 04 02 1a 01 dc ff ff 02 03 00 03 f7 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 02 1a fa
+RXT +3.704 ff ff 02 04 02 1a
+RXT +7.433 01 dc ff ff 02 03 00 03 f7 fe fe 03 53 03 fa
+
+## get_servo_data_j2_r27
+TX fe fe 04 53 02 1b fa
+RX ff ff 02 04 02 1b 01 db ff ff 02 03 00 03 f7 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 02 1b fa
+RXT +2.611 ff
+RXT +3.646 ff 02 04 02 1b 01 db ff ff 02 03 00 03 f7 fe fe 03 53 03 fa
+
+## get_servo_data_j3_r3
+TX fe fe 04 53 03 03 fa
+RX ff ff 03 04 02 03 01 f2 ff ff 03 03 00 09 f0 fe fe 03 53 09 fa
+RESULT 9
+TXT +0.000 fe fe 04 53 03 03 fa
+RXT +2.281 ff ff 03 04 02 03 01 f2 ff ff 03 03 00 09 f0 fe fe 03 53 09 fa
+
+## get_servo_data_j3_r21
+TX fe fe 04 53 03 15 fa
+RX ff ff 03 04 02 15 01 e0 ff ff 03 03 00 20 d9 fe fe 03 53 20 fa
+RESULT 32
+TXT +0.000 fe fe 04 53 03 15 fa
+RXT +3.093 ff ff
+RXT +4.857 03 04 02 15 01 e0 ff ff 03 03 00 20 d9 fe fe 03 53 20 fa
+
+## get_servo_data_j3_r22
+TX fe fe 04 53 03 16 fa
+RX ff ff 03 04 02 16 01 df ff ff 03 03 00 08 f1 fe fe 03 53 08 fa
+RESULT 8
+TXT +0.000 fe fe 04 53 03 16 fa
+RXT +4.423 ff ff 03 04 02 16 01 df ff ff 03 03 00 08 f1 fe fe 03 53 08 fa
+
+## get_servo_data_j3_r23
+TX fe fe 04 53 03 17 fa
+RX ff ff 03 04 02 17 01 de ff ff 03 03 00 00 f9 fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 03 17 fa
+RXT +2.933 ff ff 03 04 02
+RXT +6.735 17 01 de ff ff 03 03 00 00 f9 fe fe 03 53 00 fa
+
+## get_servo_data_j3_r24
+TX fe fe 04 53 03 18 fa
+RX ff ff 03 04 02 18 01 dd ff ff 03 03 00 00 f9 fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 03 18 fa
+RXT +3.761 ff ff 03 04 02 18 01 dd ff ff 03 03 00 00 f9 fe fe 03 53 00 fa
+
+## get_servo_data_j3_r26
+TX fe fe 04 53 03 1a fa
+RX ff ff 03 04 02 1a 01 db ff ff 03 03 00 03 f6 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 03 1a fa
+RXT +3.924 ff ff 03 04 02 1a 01 db ff ff 03 03 00 03 f6 fe fe 03 53 03 fa
+
+## get_servo_data_j3_r27
+TX fe fe 04 53 03 1b fa
+RX ff ff 03 04 02 1b 01 da ff ff 03 03 00 03 f6 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 03 1b fa
+RXT +3.438 ff ff
+RXT +5.075 03 04 02 1b 01 da ff ff 03 03 00 03 f6 fe fe 03 53 03 fa
+
+## get_servo_data_j4_r3
+TX fe fe 04 53 04 03 fa
+RX ff ff 04 04 02 03 01 f1 ff ff 04 03 00 09 ef fe fe 03 53 09 fa
+RESULT 9
+TXT +0.000 fe fe 04 53 04 03 fa
+RXT +3.440 ff ff 04 04 02 03 01 f1 ff ff 04 03 00 09 ef fe fe 03 53 09 fa
+
+## get_servo_data_j4_r21
+TX fe fe 04 53 04 15 fa
+RX ff ff 04 04 02 15 01 df ff ff 04 03 00 19 df fe fe 03 53 19 fa
+RESULT 25
+TXT +0.000 fe fe 04 53 04 15 fa
+RXT +5.003 ff ff 04 04 02 15
+RXT +8.698 01 df ff ff 04 03 00 19 df fe fe 03 53 19 fa
+
+## get_servo_data_j4_r22
+TX fe fe 04 53 04 16 fa
+RX ff ff 04 04 02 16 01 de ff ff 04 03 00 19 df fe fe 03 53 19 fa
+RESULT 25
+TXT +0.000 fe fe 04 53 04 16 fa
+RXT +3.484 ff ff 04 04 02 16 01 de ff ff 04 03 00 19 df fe fe 03 53 19 fa
+
+## get_servo_data_j4_r23
+TX fe fe 04 53 04 17 fa
+RX ff ff 04 04 02 17 01 dd ff ff 04 03 00 00 f8 fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 04 17 fa
+RXT +2.896 ff ff 04 04 02 17 01 dd ff ff 04 03 00 00 f8 fe fe 03 53 00 fa
+
+## get_servo_data_j4_r24
+TX fe fe 04 53 04 18 fa
+RX ff ff 04 04 02 18 01 dc ff ff 04 03 00 00 f8 fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 04 18 fa
+RXT +2.661 ff ff 04 04 02 18 01 dc ff ff 04 03 00 00 f8 fe fe 03 53 00 fa
+
+## get_servo_data_j4_r26
+TX fe fe 04 53 04 1a fa
+RX ff ff 04 04 02 1a 01 da ff ff 04 03 00 03 f5 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 04 1a fa
+RXT +3.949 ff ff 04 04 02 1a 01 da ff ff 04 03 00 03
+RXT +11.719 f5 fe fe 03 53 03 fa
+
+## get_servo_data_j4_r27
+TX fe fe 04 53 04 1b fa
+RX ff ff 04 04 02 1b 01 d9 ff ff 04 03 00 03 f5 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 04 1b fa
+RXT +3.825 ff ff 04 04
+RXT +6.557 02 1b 01 d9 ff ff 04 03 00 03 f5 fe fe 03 53 03 fa
+
+## get_servo_data_j5_r3
+TX fe fe 04 53 05 03 fa
+RX ff ff 05 04 02 03 01 f0 ff ff 05 03 00 09 ee fe fe 03 53 09 fa
+RESULT 9
+TXT +0.000 fe fe 04 53 05 03 fa
+RXT +3.213 ff ff 05 04 02 03 01 f0 ff ff 05 03 00 09 ee fe fe 03 53 09 fa
+
+## get_servo_data_j5_r21
+TX fe fe 04 53 05 15 fa
+RX ff ff 05 04 02 15 01 de ff ff 05 03 00 19 de fe fe 03 53 19 fa
+RESULT 25
+TXT +0.000 fe fe 04 53 05 15 fa
+RXT +3.391 ff ff
+RXT +5.077 05 04 02 15 01 de ff ff 05 03 00 19 de fe fe 03 53 19 fa
+
+## get_servo_data_j5_r22
+TX fe fe 04 53 05 16 fa
+RX ff ff 05 04 02 16 01 dd ff ff 05 03 00 19 de fe fe 03 53 19 fa
+RESULT 25
+TXT +0.000 fe fe 04 53 05 16 fa
+RXT +2.292 ff ff 05 04 02 16 01 dd ff ff 05 03 00 19 de fe fe 03 53 19 fa
+
+## get_servo_data_j5_r23
+TX fe fe 04 53 05 17 fa
+RX ff ff 05 04 02 17 01 dc ff ff 05 03 00 00 f7 fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 05 17 fa
+RXT +2.032 ff ff 05 04 02 17 01 dc ff ff 05 03 00 00 f7 fe fe 03 53 00 fa
+
+## get_servo_data_j5_r24
+TX fe fe 04 53 05 18 fa
+RX ff ff 05 04 02 18 01 db ff ff 05 03 00 00 f7 fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 05 18 fa
+RXT +4.160 ff ff 05 04 02 18
+RXT +7.850 01 db ff ff 05 03 00 00 f7 fe fe 03 53 00 fa
+
+## get_servo_data_j5_r26
+TX fe fe 04 53 05 1a fa
+RX ff ff 05 04 02 1a 01 d9 ff ff 05 03 00 03 f4 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 05 1a fa
+RXT +3.200 ff ff 05 04 02 1a 01 d9 ff ff 05 03 00 03 f4 fe fe 03 53 03 fa
+
+## get_servo_data_j5_r27
+TX fe fe 04 53 05 1b fa
+RX ff ff 05 04 02 1b 01 d8 ff ff 05 03 00 03 f4 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 05 1b fa
+RXT +3.119 ff ff
+RXT +4.739 05 04 02 1b 01 d8 ff ff 05 03 00 03 f4 fe fe 03 53 03 fa
+
+## get_servo_data_j6_r3
+TX fe fe 04 53 06 03 fa
+RX ff ff 06 04 02 03 01 ef ff ff 06 03 00 09 ed fe fe 03 53 09 fa
+RESULT 9
+TXT +0.000 fe fe 04 53 06 03 fa
+RXT +2.373 ff
+RXT +3.384 ff 06 04 02 03 01 ef ff ff 06 03 00 09 ed fe fe 03 53 09 fa
+
+## get_servo_data_j6_r21
+TX fe fe 04 53 06 15 fa
+RX ff ff 06 04 02 15 01 dd ff ff 06 03 00 19 dd fe fe 03 53 19 fa
+RESULT 25
+TXT +0.000 fe fe 04 53 06 15 fa
+RXT +4.803 ff ff 06 04 02 15
+RXT +8.797 01 dd ff ff 06 03 00 19 dd fe fe 03 53 19 fa
+
+## get_servo_data_j6_r22
+TX fe fe 04 53 06 16 fa
+RX ff ff 06 04 02 16 01 dc ff ff 06 03 00 19 dd fe fe 03 53 19 fa
+RESULT 25
+TXT +0.000 fe fe 04 53 06 16 fa
+RXT +3.009 ff
+RXT +4.079 ff 06 04 02 16 01 dc ff ff 06 03 00 19 dd fe fe 03 53 19 fa
+
+## get_servo_data_j6_r23
+TX fe fe 04 53 06 17 fa
+RX ff ff 06 04 02 17 01 db ff ff 06 03 00 00 f6 fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 06 17 fa
+RXT +2.319 ff ff 06 04 02 17 01 db ff ff 06 03 00 00 f6 fe fe 03 53 00 fa
+
+## get_servo_data_j6_r24
+TX fe fe 04 53 06 18 fa
+RX ff ff 06 04 02 18 01 da ff ff 06 03 00 00 f6 fe fe 03 53 00 fa
+RESULT 0
+TXT +0.000 fe fe 04 53 06 18 fa
+RXT +3.022 ff ff 06 04 02 18 01 da ff ff 06 03 00 00 f6 fe fe 03 53 00 fa
+
+## get_servo_data_j6_r26
+TX fe fe 04 53 06 1a fa
+RX ff ff 06 04 02 1a 01 d8 ff ff 06 03 00 03 f3 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 06 1a fa
+RXT +3.723 ff ff 06 04 02 1a 01 d8 ff ff 06 03 00 03 f3 fe fe 03 53 03 fa
+
+## get_servo_data_j6_r27
+TX fe fe 04 53 06 1b fa
+RX ff ff 06 04 02 1b 01 d7 ff ff 06 03 00 03 f3 fe fe 03 53 03 fa
+RESULT 3
+TXT +0.000 fe fe 04 53 06 1b fa
+RXT +3.431 ff ff 06 04 02 1b 01 d7 ff ff 06 03 00 03 f3 fe fe 03 53 03 fa
+
+## get_servo_data_j1_r99_not_in_table
+TX fe fe 04 53 01 63 fa
+RX ff ff 01 04 02 63 01 94 ff ff 01 04 02 63 01 94 ff ff 01 04 02 63 01 94 ff ff 01 04 02 63 01 94 fe fe 03 53 ff fa
+RESULT 255
+TXT +0.000 fe fe 04 53 01 63 fa
+RXT +3.370 ff ff
+RXT +5.076 01 04 02 63 01 94 ff ff 01 04 02 63 01 94 ff ff 01 04 02 63 01 94 ff ff 01 04 02 63 01 94 fe fe 03 53 ff fa
+
+## get_servo_data_j5_r21_before_write
+TX fe fe 04 53 05 15 fa
+RX ff ff 05 04 02 15 01 de ff ff 05 03 00 19 de fe fe 03 53 19 fa
+RESULT 25
+TXT +0.000 fe fe 04 53 05 15 fa
+RXT +2.454 ff ff 05 04 02 15 01 de ff ff 05 03 00 19 de fe fe 03 53 19 fa
+
+## set_servo_data_j5_r21_same_25
+TX fe fe 05 52 05 15 19 fa
+RX ff ff 05 04 03 37 00 bc ff ff 05 02 00 f8 ff ff 05 04 03 15 19 c5 ff ff 05 02 00 f8 ff ff 05 04 03 37 01 bb ff ff 05 02 00 f8 fe fe 03 52 01 fa
+RESULT None (async)
+TXT +0.000 fe fe 05 52 05 15 19 fa
+RXT +2.557 ff ff 05 04 03 37 00 bc ff ff 05 02 00 f8 ff ff 05 04 03 15 19 c5 ff ff 05 02 00 f8 ff ff 05 04 03 37 01 bb ff ff 05 02 00 f8 fe fe 03 52 01 fa
+
+## get_servo_data_j5_r21_after_write
+TX fe fe 04 53 05 15 fa
+RX ff ff 05 04 02 15 01 de ff ff 05 03 00 19 de fe fe 03 53 19 fa
+RESULT 25
+TXT +0.000 fe fe 04 53 05 15 fa
+RXT +2.546 ff
+RXT +3.677 ff 05 04 02 15 01 de ff ff 05 03 00 19 de fe fe 03 53 19 fa
+
