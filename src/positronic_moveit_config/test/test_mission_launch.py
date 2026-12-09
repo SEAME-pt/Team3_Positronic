@@ -32,6 +32,8 @@
 #   installed yaml (the one the launch reads), and say why the private attribute is safe.
 # Follow-up prompt (#205):
 #   The node gets required_scene_objects: the ids of the installed planning_scene.yaml, in order.
+# Follow-up prompt (#232):
+#   The scaling goes to 1.0 for velocity and acceleration: check both.
 
 """
 Check the parameters mission.launch.py gives the mission node.
@@ -106,9 +108,10 @@ def test_mission_node_gets_all_of_joint_limits_yaml(mission_parameters, joint_li
         assert mission_parameters[key] == value, key
 
 
-def test_mission_node_velocity_scaling_is_0_3(mission_parameters):
-    """Check the value the arm was run with on 27 Nov (#214), so a change to it is seen here."""
-    assert mission_parameters[f'{PLANNING}.default_velocity_scaling_factor'] == 0.3
+def test_mission_node_scaling_is_1_0(mission_parameters):
+    """Check the scaling the arm was measured with in #232, so a change to it is seen here."""
+    assert mission_parameters[f'{PLANNING}.default_velocity_scaling_factor'] == 1.0
+    assert mission_parameters[f'{PLANNING}.default_acceleration_scaling_factor'] == 1.0
 
 
 def test_mission_node_requires_the_objects_of_planning_scene_yaml(mission_parameters):
