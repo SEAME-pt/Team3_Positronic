@@ -25,6 +25,10 @@ Everything `move_group.launch.py` loads into MoveIt for the myCobot 280 JN. The 
 | `moveit_controllers.yaml` | Controller mapping | Maps `arm_controller` to `FollowJointTrajectory` and `gripper_action_controller` to a `GripperCommand` action. |
 | `moveit.rviz` | RViz2 layout | Opens the grid, the robot model, the TF frames and the MotionPlanning panel. |
 | `planning_scene.yaml` | Workcell obstacles | Defines the bench, four walls and roof in `g_base`, matching `positronic_bringup/worlds/workcell.sdf`. Loaded by `scripts/planning_scene.py`. |
+| `pilz_cartesian_limits.yaml` | Pilz pipeline | Pilz limits to determine how fast the gripper can move. Only LIN and CIRC uses them, PTP ignores them. |
+| `pilz_industrial_motion_planner_planning.yaml` | Pilz pipeline | Copy of the default file given by the ros2 directory. Determines how pilz planning works. |
+
+
 
 <!-- nav:auto -->
 <p align="left">
