@@ -295,8 +295,9 @@ public:
   [[nodiscard]] std::optional<std::uint8_t> gripper_reply_out_of_range() const override;
 
   /// The newest plausible temperatures, from the poll's status frames or from get_servo_temps,
-  /// or nullopt before the first one.
-  [[nodiscard]] std::optional<ServoTemperatures> read_temperatures() const override;
+  /// with their number, which goes up by one with each plausible reading; nullopt before the
+  /// first one.
+  [[nodiscard]] std::optional<TemperatureReading> read_temperature_reading() const override;
 
   /// Set by the thread when it cut the arm: stop, then power off, sent by the thread itself in
   /// the turn that completed the trip. The power off goes out again every guard period after
@@ -510,8 +511,11 @@ private:
   std::atomic<bool> halted_{false};
   // The newest plausible temperatures. Written by the poll thread with every whole poll, or once
   // a period at rest, read by the plugin (on_activate). nullopt until the first plausible reading.
-  mutable realtime_tools::RealtimeBuffer<std::optional<ServoTemperatures>> temperatures_{
+  // The number goes in the same value, so it never travels with another reading (#243).
+  mutable realtime_tools::RealtimeBuffer<std::optional<TemperatureReading>> temperatures_{
     std::nullopt};
+  // The number of the last plausible reading. Serial thread only.
+  std::uint64_t temperature_readings_{0};
   // Time since the last plausible temperature, the way watchdog_ counts the last pose.
   LinkWatchdog temperature_watchdog_;
   // The overheat cut: -1 until the thread cuts the arm, then the joint (0 = J1). The reading is

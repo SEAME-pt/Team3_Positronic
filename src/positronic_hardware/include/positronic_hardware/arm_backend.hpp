@@ -41,6 +41,15 @@ using JointPositions = std::array<double, NUM_JOINTS>;
 /// The six servo temperatures in degC, J1 first, as the arm reports them (one byte each).
 using ServoTemperatures = std::array<std::uint8_t, NUM_JOINTS>;
 
+/// One temperature reading with its number, so a reader can tell a new reading from a repeat
+/// (#243).
+struct TemperatureReading
+{
+  /// Counts the plausible readings from 1. 0: a backend that does not count (the fake arm).
+  std::uint64_t number{0};
+  ServoTemperatures celsius{};
+};
+
 inline constexpr std::uint8_t GRIPPER_CLOSED_VALUE{0};
 inline constexpr std::uint8_t GRIPPER_OPEN_VALUE{100};
 
@@ -208,9 +217,19 @@ public:
   /// loop.
   [[nodiscard]] virtual bool link_timed_out() const = 0;
 
-  /// The newest plausible temperatures of the six servos, or nullopt before the first one.
-  /// Non-blocking, safe from the control loop.
-  [[nodiscard]] virtual std::optional<ServoTemperatures> read_temperatures() const = 0;
+  /// The newest plausible temperatures of the six servos with the number of their reading, or
+  /// nullopt before the first one. Non-blocking, safe from the control loop.
+  [[nodiscard]] virtual std::optional<TemperatureReading> read_temperature_reading() const = 0;
+
+  /// The same temperatures without the number.
+  [[nodiscard]] std::optional<ServoTemperatures> read_temperatures() const
+  {
+    const std::optional<TemperatureReading> reading{read_temperature_reading()};
+    if (!reading.has_value()) {
+      return std::nullopt;
+    }
+    return reading->celsius;
+  }
 
   /// Set once a servo has reached the backend's temperature limit. By then the backend has
   /// already stopped the arm and powered its servos off, on its own, without waiting for the

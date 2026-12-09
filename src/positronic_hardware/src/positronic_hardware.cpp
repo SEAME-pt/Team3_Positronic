@@ -584,10 +584,11 @@ return_type RobotSystem::read(const rclcpp::Time & /*time*/, const rclcpp::Durat
     control_time_ns_.fetch_add(period.nanoseconds());
   }
   update_states(period.seconds());
-  // For /diagnostics (thermal_park.py). Every cycle, so the copy is never older than the backend's.
-  if (const std::optional<ServoTemperatures> latest{arm_->read_temperatures()}) {
-    for (std::size_t joint{0}; joint < NUM_JOINTS; ++joint) {
-      temperatures_c_.at(joint).store(latest->at(joint));
+  // For /diagnostics (thermal_park.py): a copy every cycle the lock is free.
+  if (const std::optional<TemperatureReading> latest{arm_->read_temperature_reading()}) {
+    const std::unique_lock<std::mutex> lock{temperatures_mutex_, std::try_to_lock};
+    if (lock.owns_lock()) {
+      temperatures_ = latest;
     }
   }
   // First, before the link check: the power off of an overheat cut silences the arm, so a link
@@ -994,11 +995,20 @@ void RobotSystem::diagnose(diagnostic_updater::DiagnosticStatusWrapper & status)
     level = diagnostic_msgs::msg::DiagnosticStatus::OK;
   }
   status.summary(level, std::string{describe_fault(diagnosed_)});
+  std::optional<TemperatureReading> temperatures{};
+  {
+    const std::lock_guard<std::mutex> lock{temperatures_mutex_};
+    temperatures = temperatures_;
+  }
+  if (!temperatures.has_value()) {
+    return;  // no reading yet
+  }
+  if (temperatures->number > 0) {
+    status.add(std::string{TEMPERATURE_READING_KEY}, temperatures->number);
+  }
   for (std::size_t joint{0}; joint < NUM_JOINTS; ++joint) {
-    const int celsius{temperatures_c_.at(joint).load()};
-    if (celsius > 0) {
-      status.add(std::string{TEMPERATURE_KEY_PREFIX} + info_.joints.at(joint).name, celsius);
-    }
+    const int celsius{temperatures->celsius.at(joint)};
+    status.add(std::string{TEMPERATURE_KEY_PREFIX} + info_.joints.at(joint).name, celsius);
   }
 }
 
