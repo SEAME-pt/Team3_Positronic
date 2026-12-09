@@ -3610,3 +3610,20 @@ TEST(SerialArmServoGains, ACallDuringAnUnfinishedCheckIsRefused)
   }
   EXPECT_EQ(arm.apply_servo_gains(ServoGainsTable{}).status, ServoGainsResult::Status::OK);
 }
+
+// A halt that lands while a timed-out check is still finishing its register is not lost: the
+// thread leaves the HALT pending and the stop goes out.
+TEST(SerialArmServoGains, AHaltAfterATimeoutStillGoesOut)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable table{};
+  table.fill(ServoGains{1, 1, 1, 1, 1, 1});  // the transport holds 0 everywhere: 36 writes
+  SerialArm arm{std::move(transport), settle_timing(SLOW_SETTLE)};
+  wait_for_reply(arm);
+
+  ASSERT_EQ(arm.apply_servo_gains(table).status, ServoGainsResult::Status::TIMEOUT);
+  arm.request_halt();  // inside the register in flight: about 1 s of its settle is left
+  std::this_thread::sleep_for(AFTER_THE_REGISTER);
+  EXPECT_EQ(frames_with_id(port.written(), STOP_ID).size(), 1U);
+}
