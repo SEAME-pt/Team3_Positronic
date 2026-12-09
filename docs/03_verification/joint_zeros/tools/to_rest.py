@@ -48,4 +48,4 @@ while time.time() < deadline:
 time.sleep(2.0)
 print('rest :', mc.get_angles())
 mc._serial_port.close()
-print('serial closed')
+print('serial closed, servos left on: remember to release them (hold the arm first)')
