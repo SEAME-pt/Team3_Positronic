@@ -27,8 +27,9 @@ writes six of them per joint; the others are read here only, to see that nothing
 | 34, 35, 36 | protection torque, protection time, overload torque | | no |
 | 55 | lock: 0 = EPROM open, 1 = locked | | no (the Atom sets it around each write) |
 
-The values the driver writes are `src/positronic_bringup/config/servo_gains.yaml`, the set chosen
-on 7 December 2026 (`data/servo_params_chosen_20261207.json`), next to the factory values
+The values the driver writes are `src/positronic_bringup/config/servo_gains.yaml`: the set chosen
+on 7 December 2026 (`data/servo_params_chosen_20261207.json`) with the start force of J4 and J5
+raised by #232, next to the factory values
 (`data/servo_params_20261201_122643.json`):
 
 | Joint | P | D | I | start_force | dead_zone_cw | dead_zone_ccw |
@@ -36,12 +37,14 @@ on 7 December 2026 (`data/servo_params_chosen_20261207.json`), next to the facto
 | J1 | 24 (15) | 20 (20) | 0 (0) | 20 (0) | 1 (3) | 1 (3) |
 | J2 | 32 (32) | 8 (8) | 0 (0) | 20 (0) | 1 (3) | 1 (3) |
 | J3 | 32 (32) | 8 (8) | 0 (0) | 20 (0) | 1 (3) | 1 (3) |
-| J4 | 28 (25) | 25 (25) | 0 (0) | 10 (0) | 1 (3) | 1 (3) |
-| J5 | 28 (25) | 25 (25) | 0 (0) | 0 (0) | 1 (3) | 1 (3) |
+| J4 | 28 (25) | 25 (25) | 0 (0) | 20 (0) | 1 (3) | 1 (3) |
+| J5 | 28 (25) | 25 (25) | 0 (0) | 10 (0) | 1 (3) | 1 (3) |
 | J6 | 28 (25) | 25 (25) | 0 (0) | 20 (0) | 1 (3) | 1 (3) |
 
 In brackets, the factory value. Why each one is below, in
-[How the values were chosen](#how-the-values-were-chosen).
+[How the values were chosen](#how-the-values-were-chosen). The start force of J4 (10 on 7 December)
+and J5 (0) was raised to 20 and 10 by #232, with a load in the gripper:
+[`moveit_speed`](../moveit_speed/README.md).
 
 ## How the values were chosen
 
@@ -166,7 +169,7 @@ What each block decided:
 | Register | Chosen | Why |
 |---|---|---|
 | P | 24/32/32/28/28/28 | Halfway between factory and 32. It beats the factory on J1, J4 and J6 (peak lag of J1 3.55 to 2.66 deg). P 32 gains only 0.1 to 0.26 deg more on J1 and J4, and the arm shakes and is louder with it (seen at the arm, side by side on goal 2). J2 and J3 are 32 from the factory |
-| start_force | 20/20/20/10/0/20 | 20 beats 10 on J1, J2 and J6. On J4, 10 lowers the rest error (1.42 to 1.33 out, 1.02 to 0.85 back). On J5 no gain was measured and it heats: +11 degC in a block at 20, +8 at 10, +4 at 0 |
+| start_force | 20/20/20/10/0/20 (#232: 20/20/20/20/10/20) | 20 beats 10 on J1, J2 and J6. On J4, 10 lowers the rest error (1.42 to 1.33 out, 1.02 to 0.85 back). On J5 no gain was measured and it heats: +11 degC in a block at 20, +8 at 10, +4 at 0. #232 raised J4 to 20 and J5 to 10 for MoveIt goals at 15 deg/s ([`moveit_speed`](../moveit_speed/README.md)) |
 | dead zone | 1 everywhere | The largest gain of all: the rest error drops on every joint. On J5, moving, 1 against 3: rest 1.47 / 0.96 against 1.65 / 1.23, and the same heat (39 to 47 degC, both from 39) |
 | D | factory | 4/4/4/8/8/8 changes nothing beyond one or two encoder steps, either way (also on MID to B) |
 | I | 0 | see above |
@@ -258,9 +261,9 @@ ros2 launch positronic_bringup driver.launch.py servo_gains_file:=/tmp/bad_gains
   2>&1 | tee $L/driver_bad_file.log
 ```
 
-With the shipped 7 December set, the first launch after the `restore` should print
-`Servo gains: 15 already set, 21 written.`: the factory value already equals the chosen one for
-D and I on every joint, P on J2 and J3, and start_force on J5. The launch after the power cycle
+With the shipped set, the first launch after the `restore` should print
+`Servo gains: 14 already set, 22 written.`: the factory value already equals the chosen one for
+D and I on every joint, and P on J2 and J3. The launch after the power cycle
 should print `36 already set, 0 written.`
 
 To go back to the factory gains for good, launch with `servo_gains_file:=` (empty: the driver
