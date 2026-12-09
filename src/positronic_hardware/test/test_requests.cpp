@@ -28,11 +28,17 @@
 // Follow-up prompt (#133, review):
 //   set_fresh_mode_request() is fresh mode 1 (FE FE 03 16 01 FA) and waits for its ack like the
 //   power_on; its command byte is 0x16.
+// Follow-up prompt (#160, servo gains):
+//   get_servo_data_request() reads one register (FE FE 04 53 j a FA) and waits for a reply;
+//   set_servo_data_request() writes one (FE FE 05 52 j a v FA) and waits for its ack. Both give
+//   nullopt when the encoder refuses: joint 0 or 7, and for the write a read-only register, 255,
+//   or a dead zone over 16.
 
 #include <gtest/gtest.h>
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "positronic_hardware/requests.hpp"
@@ -44,12 +50,14 @@ namespace
 
 using positronic_hardware::ACK_TIMEOUT;
 using positronic_hardware::Expect;
+using positronic_hardware::get_servo_data_request;
 using positronic_hardware::get_servo_temps_request;
 using positronic_hardware::power_off_request;
 using positronic_hardware::power_on_request;
 using positronic_hardware::Request;
 using positronic_hardware::REQUEST_REPLY_TIMEOUT;
 using positronic_hardware::set_fresh_mode_request;
+using positronic_hardware::set_servo_data_request;
 using positronic_hardware::stop_request;
 using positronic_protocol::CommandId;
 
@@ -124,6 +132,10 @@ TEST(Requests, TheCommandIsTheFourthByteOfEveryFrame)
   EXPECT_EQ(command_byte(power_off_request()), CommandId::POWER_OFF);
   EXPECT_EQ(command_byte(set_fresh_mode_request()), CommandId::SET_FRESH_MODE);
   EXPECT_EQ(command_byte(get_servo_temps_request()), CommandId::GET_SERVO_TEMPS);
+  EXPECT_EQ(
+    command_byte(get_servo_data_request(1, 21).value_or(Request{})), CommandId::GET_SERVO_DATA);
+  EXPECT_EQ(
+    command_byte(set_servo_data_request(1, 21, 32).value_or(Request{})), CommandId::SET_SERVO_DATA);
 }
 
 // 80 ms sits above the 60 ms power_on ack measured on the arm and under the 200 ms link watchdog.
@@ -131,4 +143,60 @@ TEST(Requests, TheAckTimeoutSitsBetweenTheArmAndTheWatchdog)
 {
   EXPECT_GT(ACK_TIMEOUT, std::chrono::milliseconds{60});
   EXPECT_LT(ACK_TIMEOUT, std::chrono::milliseconds{200});
+}
+
+// #160: the read waits for a reply (the byte is the register's value, not an ack status: with
+// Expect::ACK perform() would refuse anything but 1).
+TEST(Requests, GetServoDataReadsOneRegisterAndWaitsForAReply)
+{
+  const std::optional<Request> request{get_servo_data_request(5, 21)};
+  ASSERT_TRUE(request.has_value());
+  const Request value{request.value_or(Request{})};
+  EXPECT_EQ(value.command, CommandId::GET_SERVO_DATA);
+  EXPECT_EQ(
+    bytes_of(value.frame), (std::vector<std::uint8_t>{0xFE, 0xFE, 0x04, 0x53, 0x05, 0x15, 0xFA}));
+  EXPECT_EQ(value.expect, Expect::REPLY);
+  EXPECT_EQ(value.timeout, REQUEST_REPLY_TIMEOUT);
+}
+
+TEST(Requests, GetServoDataTakesJointsOneToSix)
+{
+  EXPECT_TRUE(get_servo_data_request(1, 21).has_value());
+  EXPECT_TRUE(get_servo_data_request(6, 27).has_value());
+  EXPECT_FALSE(get_servo_data_request(0, 21).has_value());
+  EXPECT_FALSE(get_servo_data_request(7, 21).has_value());
+}
+
+// #160: the write is acked FE FE 03 52 01 FA, so it waits for the ack like the power_on.
+TEST(Requests, SetServoDataWritesOneRegisterAndWaitsForItsAck)
+{
+  const std::optional<Request> request{set_servo_data_request(5, 24, 25)};
+  ASSERT_TRUE(request.has_value());
+  const Request value{request.value_or(Request{})};
+  EXPECT_EQ(value.command, CommandId::SET_SERVO_DATA);
+  EXPECT_EQ(
+    bytes_of(value.frame),
+    (std::vector<std::uint8_t>{0xFE, 0xFE, 0x05, 0x52, 0x05, 0x18, 0x19, 0xFA}));
+  EXPECT_EQ(value.expect, Expect::ACK);
+  EXPECT_EQ(value.timeout, ACK_TIMEOUT);
+}
+
+// A value the encoder refuses gives no request at all, never an empty frame on the wire.
+TEST(Requests, SetServoDataRefusesWhatTheEncoderRefuses)
+{
+  EXPECT_FALSE(set_servo_data_request(0, 21, 32).has_value());
+  EXPECT_FALSE(set_servo_data_request(7, 21, 32).has_value());
+  EXPECT_FALSE(set_servo_data_request(1, 25, 0).has_value());  // read-only register
+  EXPECT_FALSE(set_servo_data_request(1, 55, 0).has_value());  // the EPROM lock
+  EXPECT_FALSE(set_servo_data_request(1, 21, 255).has_value());
+  EXPECT_FALSE(set_servo_data_request(1, 26, 17).has_value());
+  EXPECT_FALSE(set_servo_data_request(1, 27, 17).has_value());
+}
+
+TEST(Requests, SetServoDataTakesTheEdgesOfEachRange)
+{
+  EXPECT_TRUE(set_servo_data_request(1, 21, 0).has_value());
+  EXPECT_TRUE(set_servo_data_request(6, 24, 254).has_value());
+  EXPECT_TRUE(set_servo_data_request(1, 26, 16).has_value());
+  EXPECT_TRUE(set_servo_data_request(1, 27, 16).has_value());
 }
