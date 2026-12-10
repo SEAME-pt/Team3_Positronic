@@ -192,7 +192,7 @@ data/2026-12-09_gazebo.csv`:
 | | |
 |---|---|
 | Date, who | 2026-12-09, Leandro|
-| Velocity scaling | 0.3 (`default_velocity_scaling_factor`, not changed) |
+| Velocity scaling | 0.3 (`default_velocity_scaling_factor` at the time of the run. It is 1.0 on dev since #247) |
 | Runner | `run_goals.py --platform gazebo`, `--settle 3 --average 1` |
 | Interface, domain | CycloneDDS on `lo` (`POSITRONIC_DDS_INTERFACE=lo`), `ROS_DOMAIN_ID=42`: isolated from the arm |
 | CSV | [`data/2026-12-09_gazebo.csv`](data/2026-12-09_gazebo.csv) |
