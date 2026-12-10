@@ -227,9 +227,9 @@ def run(args):
             if result != RESULT_OK:
                 append_row(args.out, make_row(goal.id, args.platform, result, stamp=stamp))
                 print(f'{goal.id}: {result}, written.')
-                if result in needs_reset:
-                    print('The mission refuses new goals until /mission/reset. Check the arm, '
-                          'reset, and go on with --only.')
+                if result not in goes_on:
+                    print(f'{result}: the run stops here. Check the arm, reset the mission '
+                          'if it is STOPPED or in ERROR, and go on with --only.')
                     return 1
                 continue
             spin_for(args.settle)
