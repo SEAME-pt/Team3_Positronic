@@ -54,6 +54,16 @@ namespace positronic_protocol
 
 [[nodiscard]] Frame encode_get_gripper_value() noexcept;
 
+/// get_servo_data: FE FE 04 53 <joint> <address> FA. nullopt unless joint is 1-6
+[[nodiscard]] std::optional<Frame> encode_get_servo_data(
+  std::uint8_t joint, std::uint8_t address) noexcept;
+
+/// set_servo_data: FE FE 05 52 <joint> <address> <value> FA.
+/// nullopt unless joint is 1-6 or address is not 21, 22, 23, 24, 26, 27
+/// nullopt also if value is not 0-254 or 0-16 if adress is 26 or 27
+[[nodiscard]] std::optional<Frame> encode_set_servo_data(
+  std::uint8_t joint, std::uint8_t address, std::uint8_t value) noexcept;
+
 [[nodiscard]] std::optional<Frame> encode_set_gripper_value(
   std::uint8_t value, std::uint8_t speed) noexcept;
 

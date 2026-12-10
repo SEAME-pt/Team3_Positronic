@@ -20,7 +20,7 @@
 
 
 """
-Faults 2 and 5 of #52: a node killed (kill -9) while the arm moves.
+Faults 2 and 5 of #52, and the driver of #236: a node killed (kill -9) while the arm moves.
 
     python3 scripts/fault/kill_node.py NODE
 
@@ -42,6 +42,10 @@ safety_supervisor  (Jetson) The driver gets no heartbeat for supervisor_timeout_
                    halts the arm and latches fault 4 (#136). Its controllers go down with it,
                    so /joint_states stops: the time printed is to the driver's fault line and
                    to the last /joint_states, not to zero velocity.
+ros2_control_node  (Jetson) The driver (#236). Nothing is left to send a stop. The supervisor
+                   halts on FAULT_DATA_LOST, but the hardware never confirms it: the case
+                   expects that. The arm goes on to the last target sent. /joint_states stops
+                   with the driver: where the arm ended is read with pymycobot after the run.
 
 At the end the script says how to bring the node back.
 """
@@ -60,22 +64,35 @@ BACK = {
                     'supervisor',
     'move_group': 'start move_group.launch.py again',
     'safety_supervisor': 'start the supervisor again and activate it',
+    'ros2_control_node': 'stop supervised.launch.py (Ctrl+C: its supervisor still runs), start '
+                         'it again and activate the supervisor',
 }
 # What the supervisor must halt for. A killed supervisor halts nothing: the driver does.
 REASON = {'mission_node': SafetyStatus.REASON_HEARTBEAT_LOST,
-          'move_group': SafetyStatus.REASON_STOP_SERVICE}
+          'move_group': SafetyStatus.REASON_STOP_SERVICE,
+          'ros2_control_node': SafetyStatus.REASON_FAULT_DATA_LOST}
 
 
 def run(node: FaultRun, name: str) -> None:
     """Move J1, kill `name` on the way and report how the arm stopped."""
     node.wait_monitoring()
-    node.confirm(f'Case: {name} killed mid-motion.')
+    plug = (' Nothing in software stops the arm after the kill: one person at the plug, one '
+            'ready to hold the arm when the plug is pulled, hands off while it moves.'
+            if name == 'ros2_control_node' else '')
+    node.confirm(f'Case: {name} killed mid-motion.{plug}')
     # Looked up last: the node may have been started again while the script waited.
     pid = pid_of(name)
     node.say(f'{name} is pid {pid}')
     node.start_move(STOP_AFTER_S if name == 'move_group' else 0.0)
     node.fault(f'kill -9 {name}')
     os.kill(pid, signal.SIGKILL)
+    if name == 'ros2_control_node':
+        # The goal died with arm_controller: a cancel at the end would wait WAIT_S for no
+        # answer. The warning comes now.
+        node.sending = None
+        node.driver_killed = True
+        node.say('nothing in software can stop the arm now: if it still moves after a second, '
+                 'pull the plug, the other person holds the arm as it drops')
     if name == 'move_group':
         node.spin(STOP_AFTER_S)
         speed = fastest_deg_s(node.samples[-1].velocities)

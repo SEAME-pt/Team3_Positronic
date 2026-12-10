@@ -21,7 +21,7 @@
 | Option | Action | Connection | Type | Works if the Jetson is frozen |
 | :--- | :--- | :--- | :--- | :---: |
 | **1 · Power cut** | Removes motor power | In series on the positive power line | Category 0 | Yes |
-| **2 · Serial TX cut** | Stops commands reaching the motors | On the internal serial TX wire | Category 0 | Yes |
+| **2 · Serial TX cut** | Stops new commands: the motors finish the last one | On the internal serial TX wire | not a stop: power stays on | Yes |
 | **3 · Jetson power/reset** | Powers off or reboots the computer | Carrier button header | Category 0 | Yes |
 | **4 · GPIO button** | Software stop | Base 40-pin header (e.g. GPIO 26, NC to GND) | software-monitored | No |
 | **5 · Wrist button** | Software stop | Atom button (GPIO 39, read over serial) | software-monitored | No |
@@ -56,7 +56,10 @@ A normally-closed switch in the internal serial TX wire.
 - Closed: commands flow to the motors.
 - Pressed: no new position commands reach the motors.
 
-The motors hold their last position with torque until a watchdog trips or the power is cycled.
+The motors go on towards the last goal they were sent and hold where they stop, with torque,
+until the power is cycled. Servo 1 did this with the driver killed, when no frame reached the
+Atom, and stopped 0.8 to 0.9 deg short of its goal (#236, `../../03_verification/estop/README.md`).
+A far goal would be run to its end (not measured), and the cut itself was not tried.
 
 <p align="center">
   <img src="../../assets/hardware/base_internal_04_servo_cable.png" width="440" alt="Servo cable inside the base">

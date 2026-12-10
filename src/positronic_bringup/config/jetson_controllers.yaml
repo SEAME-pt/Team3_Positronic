@@ -61,9 +61,10 @@ arm_controller:
       # every update. The error grows with speed: 2.7 to 3.1 deg at 10 deg/s, 4.5 to 4.9 at
       # 20 deg/s on the base, and the wrist servos take 0.2 s to start moving. With 5 deg (0.087)
       # 20 deg/s is the most the base passes, 22.5 aborts, and the wrist passes 17.5 and aborts 20.
-      # 15 deg/s is the working limit for planned trajectories. `goal` is the error allowed at
-      # the end, after goal_time: at rest a joint sits 0.5 to 1.5 deg off its command, 2.7 at most
-      # on joint 4 under the gripper's weight, so 4 deg (0.070) leaves 1.3 deg over the worst seen.
+      # 15 deg/s is the working limit for planned trajectories, and joint 4 gets 7 deg with a
+      # load (#232, below). `goal` is the error allowed at the end, after goal_time: at rest a
+      # joint sits 0.5 to 1.5 deg off its command, 2.7 at most on joint 4 under the gripper's
+      # weight, so 4 deg (0.070) leaves 1.3 deg over the worst seen.
       joint2_to_joint1:
         trajectory: 0.087
         goal: 0.070
@@ -73,8 +74,10 @@ arm_controller:
       joint4_to_joint3:
         trajectory: 0.087
         goal: 0.070
+      # Joint 4 lags most on the way up with a load: at 15 deg/s with an object of 49.6 g its
+      # peak was 5.79 deg (#232), so 7 deg (0.122), 1 deg under the driver's 8 deg check.
       joint5_to_joint4:
-        trajectory: 0.087
+        trajectory: 0.122
         goal: 0.070
       joint6_to_joint5:
         trajectory: 0.087
