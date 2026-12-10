@@ -125,7 +125,7 @@ def run(args):
         GoToPose.Result.CANCELED: 'CANCELED',
         GoToPose.Result.STOPPED: 'STOPPED',
     }
-    needs_reset = ('ERROR', 'CANCELED', 'STOPPED')
+    goes_on = ('REJECTED', 'NOT_ACCEPTED')  # refused before any move
 
     start, goals = load_goals(args.goals)
     goals = select(goals, args.only)
