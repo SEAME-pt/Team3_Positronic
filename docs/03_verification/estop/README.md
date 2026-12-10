@@ -320,10 +320,6 @@ Between the trials the arm went to the rest pose. The hottest servo was at 42 to
 - Halt decided is taken on the laptop when the log line arrives on `/rosout`, so it includes the
   trip over the Wi-Fi. On the Jetson, `halt_latency.py` puts the two mission node halts 317 and
   309 ms after the last heartbeat, for a timeout of 300.
-- The first try of the stop case stopped before the fault: the laptop's containers had no
-  `RMW_IMPLEMENTATION`, so they ran Fast DDS next to CycloneDDS on the Jetson. The topics
-  passed, `ros2 lifecycle set /safety_supervisor activate` got no answer. With CycloneDDS on the
-  laptop too it ran. Both machines must run the same RMW.
 
 ## How a trial runs
 
