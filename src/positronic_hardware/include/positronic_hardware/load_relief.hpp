@@ -82,6 +82,12 @@ public:
     reset();
   }
 
+  /// The URDF limits given at construction (#206: SerialArm checks get_angles replies with them).
+  [[nodiscard]] const PositionLimits & range() const noexcept
+  {
+    return range_;
+  }
+
   /// One poll after a send: its `frames` and the time, against the command of the last wire(),
   /// the one that send carried. Returns the relief or the refusal to log, if any: one per call,
   /// the joints after it skip this poll as if their frames were missing. Not called while the
