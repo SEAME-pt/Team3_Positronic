@@ -178,6 +178,17 @@
 //   write goes out after it (the register in flight wrote before it); a second call right after
 //   is refused at once and none of its values goes out; once the old check is done, the next
 //   call runs.
+// Follow-up prompt (#206):
+//   A get_angles reply now goes through a range check (URDF limits + POSE_LIMIT_MARGIN_RAD) and
+//   the poll's jump check (MAX_POLL_JUMP_RAD) before it is published; a refused reply is no
+//   reply, and AGREEING_REPLIES replies that agree take a jump. Let ScriptedArm hand out scripted
+//   replies and check: out of range and a jump are not published; the last centidegree inside
+//   limit + margin is, the next one is not (both ends); a step of 2979 centidegrees is published
+//   and 2980 is not; the first reply gets the range check only and one out of range leaves no
+//   sample; a jump that stays is taken after AGREEING_REPLIES, a shorter one is not; refusals
+//   that never agree end in the link timeout; after a halt a far pose is taken after
+//   AGREEING_REPLIES and power_on works; refused_replies() counts every refusal. The limits come
+//   with the relief, as the plugin builds it; the default's all-zero limits check no range.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -1481,8 +1492,12 @@ public:
       if (!answer_angles_) {
         return true;  // a lost reply (#120): the request went out, nothing comes back
       }
-      for (const auto & burst : recorded_bursts()) {
-        pending_.insert(pending_.end(), burst.begin(), burst.end());
+      if (const std::vector<std::uint8_t> * reply{next_angles_reply()}) {
+        pending_.insert(pending_.end(), reply->begin(), reply->end());
+      } else {
+        for (const auto & burst : recorded_bursts()) {
+          pending_.insert(pending_.end(), burst.begin(), burst.end());
+        }
       }
       angles_pending_ = true;
     } else if (id == TEMPS_ID && answer_temperatures_) {
@@ -1518,6 +1533,25 @@ public:
       written_at_handed_ = written_.size();
     }
     return n;
+  }
+
+  /// #206: the get_angles replies to hand out instead of the recorded one: each of `once` in
+  /// order, then `repeat` round and round. Both empty: the recorded reply again (the default).
+  /// Can change while the thread runs; the next request starts the new list.
+  void set_angles_replies(
+    std::vector<std::vector<std::uint8_t>> once, std::vector<std::vector<std::uint8_t>> repeat)
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    replies_once_ = std::move(once);
+    replies_repeat_ = std::move(repeat);
+    next_reply_ = 0;
+  }
+
+  /// How many get_angles replies read() has handed out whole (#206).
+  std::size_t replies_handed()
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return angles_handed_.size();
   }
 
   /// An arm whose get_angles replies are lost while `answer` is false (default: it answers).
@@ -1572,7 +1606,26 @@ private:
   std::vector<std::chrono::steady_clock::time_point> angles_handed_;
   std::size_t written_at_handed_{0};
   std::uint8_t gripper_{100};
+  std::vector<std::vector<std::uint8_t>> replies_once_;
+  std::vector<std::vector<std::uint8_t>> replies_repeat_;
+  std::size_t next_reply_{0};
   std::mutex mutex_;
+
+  /// The scripted reply for this get_angles, nullptr for the recorded one. Called with mutex_.
+  const std::vector<std::uint8_t> * next_angles_reply()
+  {
+    if (replies_once_.empty() && replies_repeat_.empty()) {
+      return nullptr;
+    }
+    const std::size_t n{next_reply_++};
+    if (n < replies_once_.size()) {
+      return &replies_once_.at(n);
+    }
+    if (replies_repeat_.empty()) {
+      return &replies_once_.back();
+    }
+    return &replies_repeat_.at((n - replies_once_.size()) % replies_repeat_.size());
+  }
 };
 
 /// The 5-byte request id of `frame`, or 0 for any other frame (send_angles).
@@ -3678,4 +3731,297 @@ TEST(SerialArmServoGains, AHaltAfterATimeoutStillGoesOut)
   arm.request_halt();  // inside the register in flight: about 1 s of its settle is left
   std::this_thread::sleep_for(AFTER_THE_REGISTER);
   EXPECT_EQ(frames_with_id(port.written(), STOP_ID).size(), 1U);
+}
+
+// #206: a get_angles reply goes through a range and a jump check before it is published. The
+// replies are scripted, six centidegrees each, as the arm sends them (no checksum).
+namespace
+{
+using positronic_hardware::LoadReliefCheck;
+using positronic_hardware::LoadReliefLimits;
+using positronic_hardware::PositionLimits;
+using Centi = std::array<std::int16_t, NUM_JOINTS>;
+
+// The URDF limits (mycobot_280_jn_gripper_camera.urdf), in radians. Test data only.
+constexpr PositionLimits ARM_LIMITS{{
+  {-2.9321, 2.9321},
+  {-2.4434, 2.4434},
+  {-2.6179, 2.6179},
+  {-2.6179, 2.6179},
+  {-2.7052, 2.7925},
+  {-3.14159, 3.14159},
+}};
+
+// A pose and poses one joint away from it. J3 +-40 deg is a jump (0.70 rad) inside its limits.
+constexpr Centi POSE_A{-8, -17, -61, -123, 43, 61};
+constexpr Centi POSE_UP{-8, -17, 3939, -123, 43, 61};
+constexpr Centi POSE_DOWN{-8, -17, -4061, -123, 43, 61};
+// J1 at 170.86 deg (2.98207 rad), the last centidegree inside 2.9321 + 0.05; one more is past it.
+constexpr std::int16_t J1_LAST_INSIDE{17086};
+
+/// A get_angles reply: FE FE 0E 20, six big-endian centidegrees, FA.
+std::vector<std::uint8_t> angles_reply(const Centi & angles)
+{
+  std::vector<std::uint8_t> reply{0xFE, 0xFE, 0x0E, 0x20};
+  for (const std::int16_t value : angles) {
+    const auto raw{static_cast<std::uint16_t>(value)};
+    reply.push_back(static_cast<std::uint8_t>(raw >> 8U));
+    reply.push_back(static_cast<std::uint8_t>(raw & 0xFFU));
+  }
+  reply.push_back(0xFA);
+  return reply;
+}
+
+JointPositions radians(const Centi & angles)
+{
+  JointPositions pose{};
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    pose.at(i) = positronic_protocol::to_radians(angles.at(i));
+  }
+  return pose;
+}
+
+void expect_pose(const JointPositions & actual, const Centi & expected)
+{
+  const JointPositions want{radians(expected)};
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    EXPECT_NEAR(actual.at(i), want.at(i), 1e-9) << "joint " << i;
+  }
+}
+
+/// A SerialArm on `port` that checks its replies against ARM_LIMITS, as the plugin builds it.
+std::unique_ptr<SerialArm> checked_arm(std::unique_ptr<ScriptedArm> port)
+{
+  // The relief off, its limits on: as the plugin builds it with load_relief false.
+  return std::make_unique<SerialArm>(
+    std::move(port), SerialArm::Timing{}, fast_guard(), false,
+    LoadReliefCheck{LoadReliefLimits{false}, ARM_LIMITS});
+}
+
+/// Waits until the thread has decided on `count` replies: it asks the next get_angles only after
+/// it published or refused the last one. Not last_reply_published(): a refused reply is followed
+/// by nothing else, so the next request and its instant reply can always come between two checks.
+bool wait_for_replies(ScriptedArm & port, std::size_t count)
+{
+  return wait_until([&port, count]() {
+             const auto frames{port.written()};
+             const auto asked{
+               std::count_if(frames.begin(), frames.end(),
+               [](const std::vector<std::uint8_t> & frame) {
+                 return request_id(frame) == GET_ANGLES_ID;
+      })};
+             return static_cast<std::size_t>(asked) > count;
+  });
+}
+}  // namespace
+
+TEST(SerialArmReplyCheck, WithoutValidLimitsOnlyTheJumpIsChecked)
+{
+  // The default relief has all-zero limits: no range, so J1 at 175 deg is published.
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi outside{POSE_A};
+  outside[0] = 17500;
+  port.set_angles_replies({}, {angles_reply(outside)});
+  const SerialArm arm{std::move(transport), SerialArm::Timing{}, fast_guard()};
+
+  ASSERT_TRUE(wait_for_replies(port, 2));
+  expect_pose(arm.read_angles(), outside);
+  EXPECT_EQ(arm.refused_replies(), 0U);
+}
+
+TEST(SerialArmReplyCheck, AJointOutsideItsLimitIsNotPublished)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi outside{POSE_A};
+  outside[0] = 17500;  // J1 175 deg, the limit is 168 deg
+  port.set_angles_replies({angles_reply(POSE_A), angles_reply(outside)}, {angles_reply(POSE_A)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 4));
+  expect_pose(arm->read_angles(), POSE_A);
+  EXPECT_EQ(arm->refused_replies(), 1U);
+}
+
+TEST(SerialArmReplyCheck, AJumpIsNotPublished)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  port.set_angles_replies({angles_reply(POSE_A), angles_reply(POSE_UP)}, {angles_reply(POSE_A)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 4));
+  expect_pose(arm->read_angles(), POSE_A);
+  EXPECT_EQ(arm->refused_replies(), 1U);
+}
+
+TEST(SerialArmReplyCheck, TheLastCentidegreeInsideLimitPlusMarginIsPublished)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi edge{POSE_A};
+  edge[0] = J1_LAST_INSIDE;
+  // Past the URDF limit, inside the margin: the arm stopping a little past it is not corrupt.
+  ASSERT_GT(radians(edge)[0], ARM_LIMITS[0].upper);
+  ASSERT_LE(radians(edge)[0], ARM_LIMITS[0].upper + SerialArm::POSE_LIMIT_MARGIN_RAD);
+  port.set_angles_replies({}, {angles_reply(edge)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 2));
+  ASSERT_TRUE(arm->has_sample());
+  expect_pose(arm->read_angles(), edge);
+  EXPECT_EQ(arm->refused_replies(), 0U);
+}
+
+TEST(SerialArmReplyCheck, OneCentidegreePastLimitPlusMarginIsRefused)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi past{POSE_A};
+  past[0] = J1_LAST_INSIDE + 1;
+  ASSERT_GT(radians(past)[0], ARM_LIMITS[0].upper + SerialArm::POSE_LIMIT_MARGIN_RAD);
+  // The same past the lower end, on J5 whose limits are not symmetric.
+  Centi past_lower{POSE_A};
+  past_lower[4] = -15787;  // -157.87 deg = -2.75530 rad, below -2.7052 - 0.05
+  ASSERT_LT(radians(past_lower)[4], ARM_LIMITS[4].lower - SerialArm::POSE_LIMIT_MARGIN_RAD);
+  port.set_angles_replies({}, {angles_reply(past), angles_reply(past_lower)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 4));
+  EXPECT_FALSE(arm->has_sample());  // nothing published, not even agreeing replies
+  EXPECT_GE(arm->refused_replies(), 4U);
+}
+
+TEST(SerialArmReplyCheck, AStepOf2979CentidegreesIsPublished)
+{
+  // 29.79 deg = 0.51993 rad, the last centidegree within MAX_POLL_JUMP_RAD (0.52 is not on the
+  // wire: the exact edge is tested on pose_within_step).
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi step{POSE_A};
+  step[2] = static_cast<std::int16_t>(POSE_A[2] + 2979);
+  port.set_angles_replies({angles_reply(POSE_A)}, {angles_reply(step)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 2));
+  expect_pose(arm->read_angles(), step);
+  EXPECT_EQ(arm->refused_replies(), 0U);
+}
+
+TEST(SerialArmReplyCheck, AStepOf2980CentidegreesIsRefused)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi step{POSE_A};
+  step[2] = static_cast<std::int16_t>(POSE_A[2] + 2980);
+  port.set_angles_replies({angles_reply(POSE_A), angles_reply(step)}, {angles_reply(POSE_A)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 4));
+  expect_pose(arm->read_angles(), POSE_A);
+  EXPECT_EQ(arm->refused_replies(), 1U);
+}
+
+TEST(SerialArmReplyCheck, TheFirstReplyGetsTheRangeCheckOnly)
+{
+  // Far from the start pose (J3 at 90 deg), but there is no last pose to jump from.
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi far{POSE_A};
+  far[2] = 9000;
+  port.set_angles_replies({}, {angles_reply(far)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 1));
+  ASSERT_TRUE(arm->has_sample());
+  expect_pose(arm->read_angles(), far);
+  EXPECT_EQ(arm->refused_replies(), 0U);
+}
+
+TEST(SerialArmReplyCheck, AFirstReplyOutOfRangeLeavesNoSample)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi outside{POSE_A};
+  outside[0] = 17500;
+  port.set_angles_replies({}, {angles_reply(outside)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 3));
+  EXPECT_FALSE(arm->has_sample());
+  expect_pose(arm->read_angles(), Centi{});  // still the start pose
+
+  // The first sane reply is the first sample, with the range check only.
+  port.set_angles_replies({}, {angles_reply(POSE_UP)});
+  ASSERT_TRUE(wait_until([&arm]() {
+      return arm->has_sample();
+  }));
+  expect_pose(arm->read_angles(), POSE_UP);
+}
+
+TEST(SerialArmReplyCheck, AJumpThatStaysIsTakenAfterAgreeingReplies)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  port.set_angles_replies({angles_reply(POSE_A)}, {angles_reply(POSE_UP)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 1 + SerialArm::AGREEING_REPLIES));
+  expect_pose(arm->read_angles(), POSE_UP);
+  // The first AGREEING_REPLIES - 1 of them are refused, the last one is the new pose.
+  EXPECT_EQ(arm->refused_replies(), SerialArm::AGREEING_REPLIES - 1);
+}
+
+TEST(SerialArmReplyCheck, OneJumpLessThanAgreeingRepliesIsNotTaken)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  std::vector<std::vector<std::uint8_t>> once{angles_reply(POSE_A)};
+  for (std::size_t i{0}; i + 1 < SerialArm::AGREEING_REPLIES; ++i) {
+    once.push_back(angles_reply(POSE_UP));
+  }
+  port.set_angles_replies(once, {angles_reply(POSE_A)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, once.size() + 2));
+  expect_pose(arm->read_angles(), POSE_A);
+  EXPECT_EQ(arm->refused_replies(), SerialArm::AGREEING_REPLIES - 1);
+}
+
+TEST(SerialArmReplyCheck, RefusalsThatNeverAgreeEndInTheLinkTimeout)
+{
+  // Up and down 40 deg in turn: each reply is a jump from the last pose and from the one before.
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  port.set_angles_replies({angles_reply(POSE_A)}, {angles_reply(POSE_UP), angles_reply(POSE_DOWN)});
+  const auto arm{checked_arm(std::move(transport))};
+  ASSERT_TRUE(wait_for_replies(port, 1));
+
+  // Replies keep coming, yet none is a reply for the watchdog. PAST_THE_TIMEOUT: see #35 above.
+  std::this_thread::sleep_for(PAST_THE_TIMEOUT);
+  EXPECT_TRUE(arm->link_timed_out());
+  expect_pose(arm->read_angles(), POSE_A);
+  EXPECT_GE(arm->refused_replies(), SerialArm::AGREEING_REPLIES);
+}
+
+TEST(SerialArmReplyCheck, AFarPoseAfterAHaltIsTakenAfterAgreeingReplies)
+{
+  // The plugin's deactivate, the arm moved by hand far from the last pose, then activate: the
+  // last pose lives on (until cleanup), so the new one is a jump until it repeats.
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  port.set_angles_replies({}, {angles_reply(POSE_A)});
+  const auto arm{checked_arm(std::move(transport))};
+  ASSERT_TRUE(wait_for_replies(port, 1));
+  ASSERT_TRUE(arm->halt());
+
+  const std::size_t before{port.replies_handed()};
+  port.set_angles_replies({}, {angles_reply(POSE_UP)});
+  ASSERT_TRUE(wait_for_replies(port, before + 1 + SerialArm::AGREEING_REPLIES));
+  ASSERT_TRUE(arm->power_on());
+
+  expect_pose(arm->read_angles(), POSE_UP);
+  EXPECT_FALSE(arm->link_timed_out());
+  EXPECT_EQ(arm->refused_replies(), SerialArm::AGREEING_REPLIES - 1);
 }

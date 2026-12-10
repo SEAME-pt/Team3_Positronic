@@ -45,8 +45,8 @@
        Lower only, to test the cut without heating anything. -->
   <xacro:arg name="servo_temp_limit_c" default=""/>
   <!-- A joint further than tracking_error_deg from its target for longer than tracking_error_ms
-       is a fault (#103): the arm did not follow the command. Wider than the controller's 5 deg
-       trajectory tolerance on purpose, so the controller aborts first. -->
+       is a fault (#103): the arm did not follow the command. Wider than the controller's
+       trajectory tolerance (5 deg, 7 on joint 4) on purpose, so the controller aborts first. -->
   <xacro:arg name="tracking_error_deg" default=""/>
   <xacro:arg name="tracking_error_ms" default=""/>
   <!-- The dead-man check (#136): no heartbeat from the safety supervisor for this many ms while

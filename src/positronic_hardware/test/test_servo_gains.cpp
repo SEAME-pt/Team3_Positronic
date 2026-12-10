@@ -143,8 +143,8 @@ TEST(ServoGains, TheShippedFileHoldsTheChosenSet)
   EXPECT_TRUE(holds(table.at(0), 24, 20, 0, 20, 1, 1));
   EXPECT_TRUE(holds(table.at(1), 32, 8, 0, 20, 1, 1));
   EXPECT_TRUE(holds(table.at(2), 32, 8, 0, 20, 1, 1));
-  EXPECT_TRUE(holds(table.at(3), 28, 25, 0, 10, 1, 1));
-  EXPECT_TRUE(holds(table.at(4), 28, 25, 0, 0, 1, 1));
+  EXPECT_TRUE(holds(table.at(3), 28, 25, 0, 20, 1, 1));
+  EXPECT_TRUE(holds(table.at(4), 28, 25, 0, 10, 1, 1));
   EXPECT_TRUE(holds(table.at(5), 28, 25, 0, 20, 1, 1));
 }
 

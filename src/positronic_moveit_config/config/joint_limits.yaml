@@ -1,19 +1,42 @@
-# 0.3 for the first runs on the arm; raise it once the runs and #124 confirm the 0.26 limit.
-default_velocity_scaling_factor: 0.3
-default_acceleration_scaling_factor: 0.2
+# Scaling 1.0 (#232): the speed is set by max_velocity below, measured on the arm at 15°/s with
+# an object of 49.6 g in the gripper (docs/03_verification/moveit_speed). The mission node passes
+# no scaling of its own, so its goals use these values.
+default_velocity_scaling_factor: 1.0
+default_acceleration_scaling_factor: 1.0
 
-# 0.26 rad/s (15°/s), measured in #33, may be lowered by #124.
+# 0.26 rad/s (15°/s) and 2.0 rad/s² per joint (#232). One block per joint, so a joint can get its
+# own value when a new load or new gains are measured.
 joint_limits:
-  joint2_to_joint1: &default_limits
+  joint2_to_joint1:
     has_velocity_limits: true
     max_velocity: 0.26
     has_acceleration_limits: true
     max_acceleration: 2.0
-  joint3_to_joint2: *default_limits
-  joint4_to_joint3: *default_limits
-  joint5_to_joint4: *default_limits
-  joint6_to_joint5: *default_limits
-  joint6output_to_joint6: *default_limits
+  joint3_to_joint2:
+    has_velocity_limits: true
+    max_velocity: 0.26
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  joint4_to_joint3:
+    has_velocity_limits: true
+    max_velocity: 0.26
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  joint5_to_joint4:
+    has_velocity_limits: true
+    max_velocity: 0.26
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  joint6_to_joint5:
+    has_velocity_limits: true
+    max_velocity: 0.26
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  joint6output_to_joint6:
+    has_velocity_limits: true
+    max_velocity: 0.26
+    has_acceleration_limits: true
+    max_acceleration: 2.0
   gripper_controller: &gripper_limits
     has_velocity_limits: true
     max_velocity: 1.0
