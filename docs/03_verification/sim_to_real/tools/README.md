@@ -17,7 +17,8 @@ Two kinds of run:
 | `goals.yaml` | The three #53 goals (also 3 of #44's 20): a pose of `tcp` in `g_base` and the `ik_joints` they are sent as. Radians and metres. |
 | `record_run.sh` | One run, one folder: `record_run.sh <sim\|real> <n>` waits for data, records `/joint_states` and `/arm_controller/controller_state` while `run_trajectory.py` runs, writes `run_info.txt`. With `--goal NAME` the sender is `send_goals.py --goal NAME` and the folder is `runs/<NAME>_<world>_<n>`. A failed run is renamed `_FAILED`. |
 | `compare_runs.py` | Lines up two or more runs, prints per joint max, mean, signed mean, RMS and final gap in degrees, and each run's tracking error. `--plot` writes a PNG. Warns when the runs used different trajectories, goals or `goals.yaml` files. |
-| `test_run_trajectory.py`, `test_compare_runs.py` | Unit tests, no ROS 2 needed: `python3 -m pytest docs/03_verification/sim_to_real/tools` |
+| `report_figures.py` | The #53 report's figures from the goal runs in `runs/`: overview heatmap of the real - sim gap, the gap next to both noise floors, tracking error against speed with the fitted lag, and a histogram of real - sim. Without real runs it writes only the Gazebo parts. |
+| `test_run_trajectory.py`, `test_compare_runs.py`, `test_report_figures.py` | Unit tests, no ROS 2 needed: `python3 -m pytest docs/03_verification/sim_to_real/tools` |
 
 Run everything from the repo root (`/ws` in the container). The world is picked by
 `ROS_DOMAIN_ID`: **18 = Gazebo, 17 = the real arm**. `record_run.sh` refuses a run on the wrong
@@ -161,6 +162,13 @@ return is a second plan sent after a 2 s wall-clock hold, so it starts one or tw
 (34 ms) apart from run to run; lined up once, that showed as up to 1.06 deg on J3 between two
 Gazebo runs, per move it is 0.06 deg at most. The figure draws both moves on the first run's time
 axis.
+
+The report's figures, after all the runs:
+
+```bash
+python3 docs/03_verification/sim_to_real/tools/report_figures.py --runs runs \
+  --out docs/03_verification/sim_to_real/figures
+```
 
 `ik_joints` are what the goals are sent as. They were solved once with `send_goals.py --solve-ik`
 on the tcp of #233 and reviewed; a later tcp change (#200) does not change these runs.
