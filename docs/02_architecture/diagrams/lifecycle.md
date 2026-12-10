@@ -6,32 +6,40 @@ The hardware component (the driver, `positronic_hardware`) and the safety superv
 ## Hardware component
 
 `supervised.launch.py` starts it **inactive**: the port is open and the pose is published, but
-nothing moves until the supervisor activates it.
+nothing moves until the supervisor activates it. Any callback that returns ERROR goes through
+`on_error`, which asks for a stop and leaves the component **Unconfigured**: only a configure and
+an activate bring it back.
 
 ```mermaid
 stateDiagram-v2
     direction LR
     [*] --> Unconfigured
-    Unconfigured --> Inactive: configure<br/>open the port, start the serial thread
-    Inactive --> Active: activate (supervisor or launch)<br/>checks heartbeat, reply, limits, temperature<br/>then power the servos on
+    Unconfigured --> Inactive: configure<br/>open the port, start the serial thread,<br/>load the servo gains file
+    Inactive --> Active: activate (the supervisor's resume)<br/>checks supervisor heartbeat, link alive and gripper reply,<br/>limits, temperature, servo gains (#242)<br/>then power the servos on
     Active --> Inactive: deactivate (supervisor halt)<br/>send stop, wait for the arm to confirm it
-    Inactive --> Unconfigured: cleanup<br/>close the port
-    Active --> Unconfigured: error (refused command, fault, failed transition)<br/>on_error sends a stop
-    Inactive --> Unconfigured: error
+    Inactive --> Unconfigured: cleanup (close the port),<br/>or an activate check failed (ERROR)
+    Active --> Unconfigured: ERROR: a refused command, overheat (3),<br/>supervisor lost (4), temperatures stale,<br/>or no stop ack in 300 ms on deactivate<br/>on_error sends a stop
 ```
+
+Faults 1 (link silent) and 2 (tracking error) change no state: the driver latches the fault and
+halts the arm, the component stays **Active**, and the supervisor sees the fault on
+`/dynamic_joint_states` and runs its halt, which deactivates it.
 
 ## Safety supervisor
 
-Any trigger runs the same halt, then the supervisor deactivates itself.
+`supervised.launch.py` configures it; a person activates it. The mode on
+`/safety_supervisor/status` (STOPPED, RESUMING, MONITORING, HALTING) is finer than the lifecycle
+state: the halt runs while the node is still Active.
 
 ```mermaid
 stateDiagram-v2
     direction LR
     [*] --> Unconfigured
-    Unconfigured --> Inactive: configure<br/>subscriptions, ~/stop, clients
-    Inactive --> Active: activate (a person)<br/>refused during a halt, without a mission heartbeat<br/>or without the controller manager<br/>resume: hardware active, then the controllers
-    Active --> Halting: trigger: heartbeat lost, driver fault, fault data lost,<br/>~/stop (a person, or thermal_park after a park), deactivated by a person, resume failed
-    state "Halting (still ACTIVE, not a lifecycle state)" as Halting {
+    Unconfigured --> Inactive: configure (by the launch)<br/>subscriptions, ~/stop, clients
+    Inactive --> Active: activate (a person)<br/>resume: hardware active, then the controllers
+    Inactive --> Inactive: activate refused: a halt still running,<br/>a halt on a dead link until the driver restarts (#228),<br/>no mission heartbeat, no controller manager,<br/>or the resume failed at once
+    Active --> Halting: trigger: heartbeat lost, driver fault, fault data lost,<br/>~/stop (a person, or thermal_park after a park), resume failed
+    state "Halting (still ACTIVE, mode HALTING)" as Halting {
         direction LR
         [*] --> HardwareInactive
         HardwareInactive --> GoalsCancelled: cancel arm_controller goals
@@ -39,5 +47,7 @@ stateDiagram-v2
         ControllersOff --> [*]
     }
     Halting --> Inactive: deactivates itself
-    Inactive --> Unconfigured: cleanup
+    Active --> Inactive: deactivated by a person<br/>INACTIVE at once, the same halt runs (DEACTIVATED)
+    Active --> Finalized: shutdown or Ctrl+C<br/>the same halt first (DEACTIVATED)
+    Inactive --> Unconfigured: cleanup<br/>drops a halt that has not finished
 ```
