@@ -35,12 +35,13 @@ Our nodes in the five layers of the Module 1 reference architecture: [diagram](d
 |---|---|---|---|---|
 | Mission | Turns a goal into a planned, collision-free trajectory | mission_node (with its node positronic_mission_moveit), move_group (MoveIt 2), rviz2, planning_scene.py, go_to_point.py | laptop | ADR 0003; `src/positronic_moveit_config/launch/move_group.launch.py:39-66`; `src/positronic_bringup/launch/mission.launch.py:88` |
 | ROS 2 middleware | Carries every topic, action and service. The only layer that crosses the network between laptop and Jetson | DDS: CycloneDDS on every machine since #231 | both | `docker/cyclonedds.xml`; §4 |
-| Hardware abstraction | ros2_control: samples the trajectory every cycle and shows the arm as command and state interfaces | controller_manager (`ros2_control_node`, 30 Hz) with arm_controller, gripper_action_controller, joint_state_broadcaster; robot_state_publisher; wrist_camera.py | Jetson | `src/positronic_bringup/config/jetson_controllers.yaml:16`; `src/positronic_bringup/launch/driver.launch.py:212-260` |
+| Hardware abstraction | ros2_control: samples the trajectory every cycle and shows the arm as command and state interfaces | controller_manager (`ros2_control_node`, 30 Hz) with arm_controller, gripper_action_controller, joint_state_broadcaster; robot_state_publisher; wrist_camera.py | Jetson | `src/positronic_bringup/config/jetson_controllers.yaml:16`; `src/positronic_bringup/launch/driver.launch.py:214-262` |
 | Real-time layer (low-latency, soft deadlines: §1) | Everything with a deadline: the control loop, the plugin's `read()` and `write()`, the serial thread that alone owns the port | positronic_hardware plugin (the driver), its SerialArm thread, positronic_protocol frames; the Atom firmware in the arm's base | Jetson, arm | §6, §7.1; `src/positronic_hardware/README.md` |
 | Sensors and actuators | Move and sense | 6 joint servos, the gripper servo, the USB wrist camera | arm | `diagrams/layers.svg` |
 
 Across the layers, on the Jetson: **safety_supervisor** watches the mission and the driver and halts
-the hardware layer, and **thermal_park** parks a hot arm, then asks the supervisor to stop (§8).
+the hardware layer, and **thermal_park** parks a hot arm (or, with `idle_park_s` set, an idle one),
+then asks the supervisor to stop (§8).
 
 Rules:
 - Each layer talks only to the layer directly below it, through ROS interfaces. Two exceptions, on
@@ -61,15 +62,15 @@ the arm runs on the Jetson, so a laptop or Wi-Fi failure cannot leave the arm un
 
 | Node | Package | Machine | Lifecycle node? | Started by | What it does | Evidence |
 |---|---|---|---|---|---|---|
-| mission_node | positronic_mission | laptop | yes | `mission.launch.py`; a person configures and activates it | Serves `/mission/go_to_pose`, sends the 25 Hz mission heartbeat, serves `/mission/stop` and `/mission/reset` | `src/positronic_mission/include/positronic_mission/mission_node.hpp:73`; `src/positronic_mission/src/mission_node.cpp:119-150` |
+| mission_node | positronic_mission | laptop | yes | `mission.launch.py`; a person configures and activates it | Serves `/mission/go_to_pose`, sends the 25 Hz mission heartbeat, serves `/mission/stop` and `/mission/reset` | `src/positronic_mission/include/positronic_mission/mission_node.hpp:74`; `src/positronic_mission/src/mission_node.cpp:121-158` |
 | positronic_mission_moveit | positronic_mission | laptop, inside mission_node's process | no: a plain node the MoveIt backend makes for `MoveGroupInterface` | mission_node | Checks the planning scene, plans, executes, stops | `src/positronic_mission/src/moveit_backend.cpp:52-54` |
 | move_group | moveit_ros_move_group | laptop | no | `move_group.launch.py` | Plans; hands the trajectory to arm_controller | `src/positronic_moveit_config/launch/move_group.launch.py:39` |
 | rviz2 | rviz2 | laptop | no | `move_group.launch.py` (`rviz:=true`) | Shows the arm; its MotionPlanning panel can send goals to move_group | `move_group.launch.py:49`; `src/positronic_moveit_config/config/moveit.rviz` |
 | planning_scene.py | positronic_moveit_config | laptop | no, one-shot | `move_group.launch.py` | Loads the bench and five walls into the planning scene, then exits | `move_group.launch.py:64`; `src/positronic_moveit_config/scripts/planning_scene.py:95` |
 | go_to_point.py | positronic_moveit_config | laptop | no | a person | Sends GoToPose goals from joint goals (through `/compute_fk`) | `src/positronic_moveit_config/scripts/go_to_point.py:65-66` (#229) |
-| `ros2_control_node`: controller_manager, arm_controller, gripper_action_controller, joint_state_broadcaster, and the hardware component positronic_arm | controller_manager, positronic_hardware | Jetson | no: the controllers and the hardware component have the ros2_control lifecycle, driven through controller_manager's services | `driver.launch.py`, the hardware component left inactive under `supervised.launch.py` | The 30 Hz control loop and the driver; one process (§7.1) | `src/positronic_bringup/launch/driver.launch.py:224-260` |
-| robot_state_publisher | robot_state_publisher | Jetson | no | `driver.launch.py` | Publishes the URDF and `/tf` from `/joint_states` | `driver.launch.py:212` |
-| thermal_park | positronic_bringup | Jetson | no | `driver.launch.py` | Parks the arm when a servo stays at 63 degC, then calls the supervisor's stop | `driver.launch.py:281`; `src/positronic_bringup/scripts/thermal_park.py:242,282-293` |
+| `ros2_control_node`: controller_manager, arm_controller, gripper_action_controller, joint_state_broadcaster, and the hardware component positronic_arm | controller_manager, positronic_hardware | Jetson | no: the controllers and the hardware component have the ros2_control lifecycle, driven through controller_manager's services | `driver.launch.py`, the hardware component left inactive under `supervised.launch.py` | The 30 Hz control loop and the driver; one process (§7.1) | `src/positronic_bringup/launch/driver.launch.py:226-262` |
+| robot_state_publisher | robot_state_publisher | Jetson | no | `driver.launch.py` | Publishes the URDF and `/tf` from `/joint_states` | `driver.launch.py:214` |
+| thermal_park | positronic_bringup | Jetson | no | `driver.launch.py` | Parks the arm when a servo stays at 63 degC, or after `idle_park_s` without motion (off by default, #208), then calls the supervisor's stop; while it parks, `/thermal_park/parking` is true and mission_node refuses goals | `driver.launch.py:286`; `src/positronic_bringup/scripts/thermal_park.py:331,389-413` |
 | safety_supervisor | positronic_safety | Jetson | yes | `supervised.launch.py` configures it; a person activates it | Watches the mission heartbeat and the driver's faults, halts the arm, resumes it | `src/positronic_safety/include/positronic_safety/safety_supervisor.hpp:78`; `src/positronic_bringup/launch/supervised.launch.py:70-82` |
 | wrist_camera.py | positronic_bringup | Jetson | no | `camera.launch.py` (`camera:=true`) | Publishes the USB wrist camera | `src/positronic_bringup/launch/camera.launch.py:98-100` |
 
@@ -108,16 +109,18 @@ default): their rows come from the code.
 
 | Topic | Type | Publisher (QoS) | Subscribers (QoS) | Rate | Evidence |
 |---|---|---|---|---|---|
-| `/mission/heartbeat` | `positronic_interfaces/msg/Heartbeat` | mission_node (best effort, volatile, keep last 1) | safety_supervisor (best effort, volatile, keep last 1) | 25 Hz, only while the mission node is active | `src/positronic_mission/src/mission_node.cpp:119,150`; `src/positronic_safety/src/safety_supervisor.cpp:173-174`; `src/positronic_bringup/config/safety_supervisor.yaml:37` |
-| `/safety_supervisor/heartbeat` | `positronic_interfaces/msg/Heartbeat` | safety_supervisor (best effort, volatile, keep last 1) | positronic_arm, the hardware component's node (best effort, volatile, keep last 1) | 50 Hz, not while STOPPED | `safety_supervisor.cpp:197-198`; `src/positronic_hardware/src/positronic_hardware.cpp:278`; #136 |
-| `/safety_supervisor/status` | `positronic_interfaces/msg/SafetyStatus` | safety_supervisor (reliable, transient local, keep last 1) | thermal_park (reliable, transient local, keep last 1) | on every mode change, latched | `safety_supervisor.cpp:195-196`; `src/positronic_bringup/scripts/thermal_park.py:291` |
+| `/mission/heartbeat` | `positronic_interfaces/msg/Heartbeat` | mission_node (best effort, volatile, keep last 1) | safety_supervisor (best effort, volatile, keep last 1); thermal_park (best effort, keep last 1), only with `idle_park_s` above 0: MOVING counts as motion (#208, from the code) | 25 Hz, only while the mission node is active | `src/positronic_mission/src/mission_node.cpp:121,158`; `thermal_park.py:409-412`; `src/positronic_safety/src/safety_supervisor.cpp:173-174`; `src/positronic_bringup/config/safety_supervisor.yaml:37` |
+| `/safety_supervisor/heartbeat` | `positronic_interfaces/msg/Heartbeat` | safety_supervisor (best effort, volatile, keep last 1) | positronic_arm, the hardware component's node (best effort, volatile, keep last 1) | 50 Hz, not while STOPPED | `safety_supervisor.cpp:197-198`; `src/positronic_hardware/src/positronic_hardware.cpp:280`; #136 |
+| `/safety_supervisor/status` | `positronic_interfaces/msg/SafetyStatus` | safety_supervisor (reliable, transient local, keep last 1) | thermal_park (reliable, transient local, keep last 1) | on every mode change, latched | `safety_supervisor.cpp:195-196`; `src/positronic_bringup/scripts/thermal_park.py:398-399` |
+| `/thermal_park/parking` | `std_msgs/msg/Bool` | thermal_park (reliable, transient local, keep last 1) | mission_node (reliable, transient local, keep last 1): refuses goals while true | from just before a park until the supervisor's stop answers, latched | `thermal_park.py:401-403`; `mission_node.cpp:123-127,311`; #208, from the code (merged after the check) |
 | `/controller_manager/activity` | `controller_manager_msgs/msg/ControllerManagerActivity` | controller_manager (reliable, transient local, keep last 1) | safety_supervisor (reliable, transient local, keep last 1) | on every hardware or controller state change, latched | `safety_supervisor.cpp:188-189`; `src/positronic_safety/include/positronic_safety/supervisor_logic.hpp:101`; #228 |
 | `/dynamic_joint_states` (carries the driver's `fault_code`) | `control_msgs/msg/DynamicJointState` | joint_state_broadcaster (system default) | safety_supervisor (best effort, volatile, keep last 1) | 30 Hz | `src/positronic_bringup/config/jetson_controllers.yaml:17-24`; `safety_supervisor.cpp:178`; `safety_supervisor.yaml:43`; #35, #45 |
-| `/joint_states` | `sensor_msgs/msg/JointState` | joint_state_broadcaster (system default) | robot_state_publisher (best effort, volatile, keep last 5); thermal_park (reliable, volatile, keep last 10); move_group (system default) | 30 Hz | `src/positronic_bringup/launch/driver.launch.py:212,242`; `thermal_park.py:285` |
-| `/diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | positronic_arm (reliable, volatile): fault and servo temperatures, 1 Hz and at once on a fault change; controller_manager (reliable, volatile) | safety_supervisor (reliable, volatile, keep last 10); thermal_park (reliable, volatile, keep last 10) | 2 Hz on the topic | `positronic_hardware.cpp:935-943`; `safety_supervisor.cpp:182-183`; `thermal_park.py:286`; #121 |
-| `/arm_controller/joint_trajectory` | `trajectory_msgs/msg/JointTrajectory` | thermal_park (reliable, volatile, keep last 10), only to park | arm_controller (system default) | on a park | `thermal_park.py:282` |
-| `/robot_description` | `std_msgs/msg/String` | robot_state_publisher (reliable, transient local) | controller_manager (reliable, transient local); rviz2 | latched | `driver.launch.py:212` |
-| `/tf`, `/tf_static` | `tf2_msgs/msg/TFMessage` | robot_state_publisher (reliable; volatile and transient local, keep last 100) | move_group; rviz2 | 30 Hz, latched | `driver.launch.py:212` |
+| `/joint_states` | `sensor_msgs/msg/JointState` | joint_state_broadcaster (system default) | robot_state_publisher (best effort, volatile, keep last 5); thermal_park (reliable, volatile, keep last 10); move_group (system default) | 30 Hz | `src/positronic_bringup/launch/driver.launch.py:214,244`; `thermal_park.py:392` |
+| `/diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | positronic_arm (reliable, volatile): fault and servo temperatures, 1 Hz and at once on a fault change; controller_manager (reliable, volatile) | safety_supervisor (reliable, volatile, keep last 10); thermal_park (reliable, volatile, keep last 10) | 2 Hz on the topic | `positronic_hardware.cpp:956-964`; `safety_supervisor.cpp:182-183`; `thermal_park.py:393`; #121 |
+| `/arm_controller/joint_trajectory` | `trajectory_msgs/msg/JointTrajectory` | thermal_park (reliable, volatile, keep last 10), only to park | arm_controller (system default); thermal_park (reliable, volatile, keep last 10): someone else's trajectory is motion, and replaces a park | on a park | `thermal_park.py:389,407-408` |
+| `/arm_controller/follow_joint_trajectory/_action/status` | `action_msgs/msg/GoalStatusArray` | arm_controller (the action's status topic) | thermal_park (reliable, transient local, keep last 1): a goal accepted or executing is motion | on every goal change | `thermal_park.py:356,405-406`; #208, from the code |
+| `/robot_description` | `std_msgs/msg/String` | robot_state_publisher (reliable, transient local) | controller_manager (reliable, transient local); rviz2 | latched | `driver.launch.py:214` |
+| `/tf`, `/tf_static` | `tf2_msgs/msg/TFMessage` | robot_state_publisher (reliable; volatile and transient local, keep last 100) | move_group; rviz2 | 30 Hz, latched | `driver.launch.py:214` |
 | `/trajectory_execution_event` | `std_msgs/msg/String` | positronic_mission_moveit (reliable, volatile): `MoveGroupInterface::stop()` | move_group (reliable, volatile, keep last 10) | on a mission stop or cancel | `src/positronic_mission/src/moveit_backend.cpp:157-161` |
 | `/wrist_camera/image_raw` | `sensor_msgs/msg/Image` | wrist_camera.py, or Gazebo's bridge in simulation | rviz2 | camera rate | `src/positronic_bringup/launch/camera.launch.py:98-100`; not run |
 
@@ -130,7 +133,7 @@ are shared memory in one process, read and written once per cycle (§7.1).
 
 | Action | Type | Server | Clients | Evidence |
 |---|---|---|---|---|
-| `/mission/go_to_pose` | `positronic_interfaces/action/GoToPose` | mission_node | a person (`ros2 action send_goal`); go_to_point.py | `mission_node.cpp:133`; `go_to_point.py:65`; `src/positronic_interfaces/action/GoToPose.action` |
+| `/mission/go_to_pose` | `positronic_interfaces/action/GoToPose` | mission_node | a person (`ros2 action send_goal`); go_to_point.py | `mission_node.cpp:141`; `go_to_point.py:65`; `src/positronic_interfaces/action/GoToPose.action` |
 | `/move_action` | `moveit_msgs/action/MoveGroup` | move_group | positronic_mission_moveit (plan) | `moveit_backend.cpp:96` |
 | `/execute_trajectory` | `moveit_msgs/action/ExecuteTrajectory` | move_group | positronic_mission_moveit (execute) | `moveit_backend.cpp:106,146` |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | arm_controller | move_group (its moveit_simple_controller_manager); safety_supervisor, to cancel every goal in a halt | `src/positronic_moveit_config/config/moveit_controllers.yaml:24-34`; `safety_supervisor.cpp:219`; `safety_supervisor.yaml:13` |
@@ -140,10 +143,10 @@ are shared memory in one process, read and written once per cycle (§7.1).
 
 | Service | Type | Server | Clients | Evidence |
 |---|---|---|---|---|
-| `/safety_supervisor/stop` | `std_srvs/srv/Trigger` | safety_supervisor | thermal_park, after a park; a person | `safety_supervisor.cpp:212`; `thermal_park.py:284` |
+| `/safety_supervisor/stop` | `std_srvs/srv/Trigger` | safety_supervisor | thermal_park, after a park; a person | `safety_supervisor.cpp:212`; `thermal_park.py:391` |
 | `/controller_manager/set_hardware_component_state` | `controller_manager_msgs/srv/SetHardwareComponentState` | controller_manager | safety_supervisor: inactive in a halt, active in a resume | `safety_supervisor.cpp:214` |
 | `/controller_manager/switch_controller` | `controller_manager_msgs/srv/SwitchController` | controller_manager | safety_supervisor: controllers off in a halt, on in a resume | `safety_supervisor.cpp:217`; `safety_supervisor.yaml:25` |
-| `/mission/stop`, `/mission/reset` | `positronic_interfaces/srv/StateTrigger` | mission_node | a person | `mission_node.cpp:120,126` |
+| `/mission/stop`, `/mission/reset` | `positronic_interfaces/srv/StateTrigger` | mission_node | a person | `mission_node.cpp:128,134` |
 | `/get_planning_scene` | `moveit_msgs/srv/GetPlanningScene` | move_group | positronic_mission_moveit, before every goal: a goal is refused while an object of the scene is missing | `moveit_backend.cpp:188-191`; #230 |
 | `/compute_cartesian_path` | `moveit_msgs/srv/GetCartesianPath` | move_group | positronic_mission_moveit (GoToPose mode 1, straight line) | `moveit_backend.cpp:133` |
 | `/apply_planning_scene` | `moveit_msgs/srv/ApplyPlanningScene` | move_group | planning_scene.py, once at launch | `planning_scene.py:95` |
@@ -161,8 +164,8 @@ Why each kind of topic has the QoS of §4. Checked with `ros2 topic info --verbo
 |---|---|---|---|---|
 | Heartbeats | `/mission/heartbeat`, `/safety_supervisor/heartbeat` | best effort, volatile, keep last 1, both ends | Only the arrival matters: an old heartbeat resent late would hide the gap the receiver is timing. The receiver times the gap itself (300 ms in the supervisor, 500 ms in the driver), not the DDS deadline QoS | `safety_supervisor.cpp:173,197`; `safety_supervisor.yaml:37`; #45, #136 |
 | Fault data | `/dynamic_joint_states` at the supervisor | best effort, volatile, keep last 1 | The newest fault code is all the supervisor needs. 200 ms with none is a fault of its own (FAULT_DATA_LOST) | `safety_supervisor.cpp:178`; `safety_supervisor.yaml:43` |
-| Latched state | `/safety_supervisor/status`, `/controller_manager/activity`, `/robot_description`, `/tf_static` | reliable, transient local, keep last 1 | A node that starts later gets the current state at once, without waiting for the next change | `safety_supervisor.cpp:189,196`; `thermal_park.py:291` |
-| Reasons and temperatures | `/diagnostics` | reliable, volatile, keep last 10 | A fault reason or a temperature must not be dropped; a new subscriber does not need old ones | `safety_supervisor.cpp:183`; `thermal_park.py:286` |
+| Latched state | `/safety_supervisor/status`, `/controller_manager/activity`, `/thermal_park/parking`, `/robot_description`, `/tf_static` | reliable, transient local, keep last 1 | A node that starts later gets the current state at once, without waiting for the next change: a mission node configured mid-park refuses goals at once | `safety_supervisor.cpp:189,196`; `thermal_park.py:395-403`; `mission_node.cpp:123-127` |
+| Reasons and temperatures | `/diagnostics` | reliable, volatile, keep last 10 | A fault reason or a temperature must not be dropped; a new subscriber does not need old ones | `safety_supervisor.cpp:183`; `thermal_park.py:393` |
 | ros2_control and MoveIt defaults | `/joint_states`, `/dynamic_joint_states` (publisher), `/arm_controller/joint_trajectory` (subscriber), move_group's `/joint_states` | system default: on CycloneDDS reliable, volatile, keep last 1 | Upstream code asks for `SystemDefaultsQoS()`, so the RMW decides. On Fast DDS the same endpoints were reliable and transient local (publishers) and best effort (subscribers). A move back to Fast DDS changes these three rows | joint_state_broadcaster 4.43.1 `joint_state_broadcaster.cpp:141-152`; joint_trajectory_controller `joint_trajectory_controller.cpp:1036-1037`; #231 |
 | Services and actions | all of §4 | default service QoS: reliable, volatile | Every request needs its answer | rclcpp defaults |
 
@@ -264,7 +267,7 @@ lock-free buffers: [diagram](diagrams/driver_inside.svg) (source: `diagrams/driv
 | Thread | Scheduling | Runs | Owns | Evidence |
 |---|---|---|---|---|
 | Control loop | SCHED_FIFO 50, 30 Hz | `read()`, every controller's `update()`, `write()`, once per cycle | the command and state interfaces, the joint limits, the fault code, the supervisor's dead-man check | §6; `jetson_controllers.yaml:16`; `src/positronic_hardware/README.md` |
-| Serial thread (SerialArm) | SCHED_FIFO 45 (`serial_priority`, #186) | one turn: a pending stop or power on first, then the pose, the temperatures, the send | the port `/dev/ttyTHS1`, opened exclusive; the order of every request, so no reply can be taken for another's | `src/positronic_hardware/include/positronic_hardware/serial_arm.hpp`; `driver.launch.py:163` |
+| Serial thread (SerialArm) | SCHED_FIFO 45 (`serial_priority`, #186) | one turn: a pending stop or power on first, then the pose, the temperatures, the send | the port `/dev/ttyTHS1`, opened exclusive; the order of every request, so no reply can be taken for another's | `src/positronic_hardware/include/positronic_hardware/serial_arm.hpp`; `driver.launch.py:165` |
 
 Between them: a buffer with the newest pose (serial thread → `read()`), a buffer with the newest
 command (`write()` → serial thread, which `write()` also wakes), and a non-blocking halt request that
@@ -314,7 +317,7 @@ that the serial thread sends first in its next turn; nothing stops the arm by go
 
 | Who | Trigger | What happens | Measured | Evidence |
 |---|---|---|---|---|
-| Driver | A joint or gripper command outside its limits (#34) | Refused: stop, ERROR, component unconfigured | refusal decided 28 to 38 ms | `positronic_hardware.cpp:844-866`; `docs/03_verification/estop/README.md` |
+| Driver | A joint or gripper command outside its limits (#34) | Refused: stop, ERROR, component unconfigured | refusal decided 28 to 38 ms | `positronic_hardware.cpp:865-887`; `docs/03_verification/estop/README.md` |
 | Driver | No reply from the arm for 200 ms (#35) | Fault 1 latched, halt; the component stays active and the supervisor halts on the fault | 193.7 to 201.0 ms | §6 Safety reactions; `docs/03_verification/link_timeout/link_timeout.md` |
 | Driver | A joint 8 deg behind its target for 300 ms (#103) | Fault 2 latched, halt | 299.7 to 338.2 ms from the `read()` that saw it | §6 Safety reactions |
 | Driver | A servo at 65 degC for 1 s (#115, #199) | Stop, then power off: the arm goes limp. ERROR | stop ack 37.3 ms | §6 Safety reactions |
@@ -322,7 +325,7 @@ that the serial thread sends first in its next turn; nothing stops the arm by go
 | Supervisor | No mission heartbeat for 300 ms (#45) | Halt (HEARTBEAT_LOST) | 280 to 313 ms (mission node killed), 311 to 327 ms (laptop link down) | `docs/03_verification/estop/README.md` |
 | Supervisor | A driver fault on `/dynamic_joint_states`, or no fault data for 200 ms | Halt (DRIVER_FAULT, FAULT_DATA_LOST) | | `safety_supervisor.cpp:178`; `safety_supervisor.yaml:43` |
 | Supervisor | `~/stop` from a person or from thermal_park | Halt (STOP_SERVICE) | decided 4 to 51 ms; arm at rest 284 to 389 ms | `docs/03_verification/estop/README.md` |
-| thermal_park | A servo at 63 degC for 1 s, while the supervisor is monitoring | Parks the arm, then calls `~/stop` | | `thermal_park.py:14,242` |
+| thermal_park | A servo at 63 degC for 1 s, or (`idle_park_s` above 0) that long with no motion, while the supervisor is monitoring | Parks the arm, then calls `~/stop`; mission_node refuses goals meanwhile | | `thermal_park.py:14,45-57,331`; #208 |
 | mission_node | `/mission/stop`, a cancel, or its deactivate | Stops its own MoveIt execution; nothing else | | `moveit_backend.cpp:157-161` |
 
 What none of them covers:
@@ -383,13 +386,13 @@ not, and the table says how the stop cuts each one.
 
 | Node | Moves the arm through | Lifecycle? | How the stop cuts it | Evidence |
 |---|---|---|---|---|
-| mission_node (with positronic_mission_moveit) | GoToPose → `/move_action` + `/execute_trajectory` → move_group | yes. Activate is refused without MoveIt; a goal is refused without the planning scene (#230) | Its own `/mission/stop` and its deactivate stop the MoveIt execution. Any halt cancels arm_controller's goals and switches the controllers off. If it dies, its heartbeat stops: halt in about 300 ms | `mission_node.hpp:73`; `moveit_backend.cpp:157-161,188-191`; `docs/03_verification/estop/README.md` |
+| mission_node (with positronic_mission_moveit) | GoToPose → `/move_action` + `/execute_trajectory` → move_group | yes. Activate is refused without MoveIt; a goal is refused without the planning scene (#230) or while thermal_park parks (#208) | Its own `/mission/stop` and its deactivate stop the MoveIt execution. Any halt cancels arm_controller's goals and switches the controllers off. If it dies, its heartbeat stops: halt in about 300 ms | `mission_node.hpp:74`; `moveit_backend.cpp:157-161,188-191`; `docs/03_verification/estop/README.md` |
 | safety_supervisor | Activates the hardware component and the controllers in a resume; never sends a target | yes, activated only by a person | It is the stop. If it dies, the driver's dead-man check halts in about 500 ms | `safety_supervisor.hpp:78`; `supervised.launch.py:70-82` |
-| The driver (hardware component positronic_arm) | Sends every target on the serial line | ros2_control lifecycle, not a ROS node; inactive at launch under `supervised.launch.py` | Deactivate is a stop with its ack; it refuses and halts on its own (§8). **If it dies, nothing stops the arm** | `positronic_hardware.cpp:528-560`; `driver.launch.py:232` |
+| The driver (hardware component positronic_arm) | Sends every target on the serial line | ros2_control lifecycle, not a ROS node; inactive at launch under `supervised.launch.py` | Deactivate is a stop with its ack; it refuses and halts on its own (§8). **If it dies, nothing stops the arm** | `positronic_hardware.cpp:530-562`; `driver.launch.py:234` |
 | arm_controller, gripper_action_controller; forward_position_controller (only by hand) | The driver's command interfaces | ros2_control controller lifecycle | All three are switched off in every halt | `safety_supervisor.yaml:25-28`; `jetson_controllers.yaml:37` |
 | move_group | `/arm_controller/follow_joint_trajectory`, `/gripper_action_controller/gripper_cmd` | no | Not by itself: the halt cancels arm_controller's goals and switches the controllers off, so its trajectory has nowhere to go. Killing it does not stop the arm | `moveit_controllers.yaml:24-40`; `docs/03_verification/estop/README.md` |
 | rviz2 (MotionPlanning panel) | move_group's actions | no | The same as move_group | `src/positronic_moveit_config/config/moveit.rviz` |
-| thermal_park | `/arm_controller/joint_trajectory` (its park), then `/safety_supervisor/stop` | no | Parks only while the supervisor reports MONITORING; with the controllers off its park goes nowhere | `thermal_park.py:282-293` |
+| thermal_park | `/arm_controller/joint_trajectory` (its park), then `/safety_supervisor/stop` | no | Parks only while the supervisor reports MONITORING; with the controllers off its park goes nowhere. A goal sent straight to arm_controller replaces its park; the stop still comes | `thermal_park.py:53-57,389-413` |
 | go_to_point.py | `/mission/go_to_pose` only, so every check of the mission node applies; it also moves the arm at start and on quit | no | Every stop of the mission node and the supervisor; Ctrl+C cancels its goal | `go_to_point.py:65`; `src/positronic_moveit_config/scripts/README.md` |
 | A person with the ros2 CLI | `ros2 action send_goal` to arm_controller, `ros2 topic pub /arm_controller/joint_trajectory` | n/a | The same as move_group: any halt switches the controllers off | §4 |
 
