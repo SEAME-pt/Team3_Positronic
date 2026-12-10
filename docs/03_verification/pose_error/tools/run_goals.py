@@ -21,6 +21,7 @@
 #   the plug?", then close the gripper from this process (tcp is exact only closed). Before each
 #   goal, stop if the supervisor is not MONITORING, and pause when a servo is hot, before the
 #   thermal park (63 degC) moves the arm with someone measuring at it.
+# Review of #250: no temperature reading is a reason to wait too, not a pass.
 """
 Send the #44 goals through the mission node and write where tcp ended, one CSV row per goal.
 
@@ -181,6 +182,16 @@ def temperatures_line(temperatures):
     order = sorted(temperatures, key=lambda j: (j not in ARM_JOINTS,
                                                 ARM_JOINTS.index(j) if j in ARM_JOINTS else 0, j))
     return ', '.join(f'{joint_label(j)} {temperatures[j]}' for j in order) + ' degC'
+
+
+def heat_problem(temperatures, max_temp):
+    """Return why no goal may be sent now, or None when every servo is under `max_temp` degC."""
+    hot = hottest(temperatures)
+    if hot is None:
+        return f'no servo temperatures on {DIAGNOSTICS_TOPIC}: the heat pause cannot work'
+    if hot[1] >= max_temp:
+        return f'{joint_label(hot[0])} at {hot[1]} degC (limit {max_temp})'
+    return None
 
 
 def gripper_problem(position):
@@ -391,13 +402,18 @@ def run(args):
     def cool_enough():
         """On the arm: pause while a servo is at --max-temp or more. False: the operator stops."""
         while True:
-            hot = hottest(seen['temps'])
-            if hot is None or hot[1] < args.max_temp:
+            spin_while(lambda: not seen['temps'], TOPIC_TIMEOUT_S)
+            problem = heat_problem(seen['temps'], args.max_temp)
+            if problem is None:
                 return True
-            print(f'{joint_label(hot[0])} at {hot[1]} degC (limit {args.max_temp}): '
-                  f'{temperatures_line(seen["temps"])}.')
-            print(f'  Send the arm to `rest` from RViz (Goal State: rest, Plan & Execute) and let '
-                  f'it cool under {COOL_HINT_C} degC. The next goal starts from {start.id}.')
+            print(f'{problem}: {temperatures_line(seen["temps"])}.')
+            if seen['temps']:
+                print('  Send the arm to `rest` from RViz (Goal State: rest, Plan & Execute) and '
+                      f'let it cool under {COOL_HINT_C} degC. '
+                      f'The next goal starts from {start.id}.')
+            else:
+                print(f'  Check that {DIAGNOSTICS_TOPIC} reaches this laptop (same domain and '
+                      'interface) and that the driver is active.')
             if not confirm('Enter checks again, q stops. '):
                 return False
             spin_for(1.5)

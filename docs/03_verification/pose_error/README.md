@@ -400,8 +400,9 @@ data/2026-12-10_arm.csv`:
 
 ## Safety (arm run)
 
-40 moves (S and a goal, 20 times) at up to 15°/s, and a person measuring next to the gripper
-between them.
+Two moves per goal (S, then the goal) at 7.5°/s (velocity scaling 0.5, set for the session in
+`joint_limits.yaml`: at 1.0 J5 lags past the path tolerance), and a person measuring next to
+the gripper between them.
 
 - **Two people at least**: one at the keyboard, one with a **hand on the power plug** the whole
   session. The one measuring is a third, or the one at the keyboard, never the one at the plug.
@@ -416,9 +417,9 @@ between them.
 - **Heat.** Holding a pose heats the servos. `thermal_park` moves the arm to its rest pose at
   63 degC, with no collision check and maybe with someone measuring at it; the driver cuts the
   torque at 65 and a stretched arm drops. The runner prints the temperatures after every goal and
-  pauses before the next one while a servo is at 55 degC or more (`--max-temp`): send the arm to
-  `rest` from RViz (Goal State: rest, Plan & Execute), wait until it is under 45 degC, then
-  Enter. The next goal starts from S.
+  pauses before the next one while a servo is at 55 degC or more (`--max-temp`), or while no
+  temperature reaches it. When hot: send the arm to `rest` from RViz (Goal State: rest, Plan &
+  Execute), wait until it is under 45 degC, then Enter. The next goal starts from S.
 - **Pull the plug** on wrong motion: towards the bench or a person, or not stopping at the goal.
   Ctrl-C in the runner cancels the current goal; `/safety_supervisor/stop` halts the arm (it
   holds its pose).
@@ -482,6 +483,11 @@ export ROS_DOMAIN_ID=17                                         # the Jetson con
 source install/setup.bash
 ```
 
+Before the session, on the laptop: `default_velocity_scaling_factor: 0.5` in
+`src/positronic_moveit_config/config/joint_limits.yaml` (back to 1.0 after, not committed),
+and leave `idle_park_s` at its default 0 (#240): an idle park would move the arm while it is
+being measured.
+
 In this order (the order matters, see Safety):
 
 ```bash
@@ -489,7 +495,7 @@ In this order (the order matters, see Safety):
 ros2 launch positronic_bringup supervised.launch.py
 # Jetson, terminal 2 (ssh -t <user@jetson> docker exec -it positronic-arm bash): the recording
 ros2 run positronic_bringup record_session.py --issue <issue> --who <names> \
-  --what "pose error, 20 goals of goals.yaml, 15 deg/s scaling 1.0, gains of servo_gains.yaml"
+  --what "pose error, goals of goals.yaml, 7.5 deg/s scaling 0.5, gains of servo_gains.yaml"
 
 # laptop, terminal 1: move_group and RViz (RViz is also how to send the arm to rest)
 ros2 launch positronic_moveit_config move_group.launch.py use_sim_time:=false

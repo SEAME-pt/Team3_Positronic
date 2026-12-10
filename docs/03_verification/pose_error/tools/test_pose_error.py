@@ -21,7 +21,8 @@ from types import SimpleNamespace
 from pose_error import (error_table, Goal, goal_errors, load_goals, make_row,
                         orientation_error_deg, parse_external_mm, position_error_mm, read_run)
 import pytest
-from run_goals import (append_row, gripper_problem, heartbeat_problem, hottest, joint_label,
+from run_goals import (append_row, gripper_problem, heartbeat_problem, heat_problem, hottest,
+                       joint_label,
                        main, mean_joints, RESET_COMMAND, select, temperatures_from,
                        temperatures_line)
 
@@ -311,3 +312,17 @@ def test_start_only_needs_no_csv_but_a_platform():
         main(['--start-only'])
     with pytest.raises(SystemExit):
         main(['--platform', 'arm'])
+
+
+@pytest.mark.parametrize('temps, ok', [
+    ({'joint6_to_joint5': 54}, True), ({'joint6_to_joint5': 55}, False),
+    ({'joint6_to_joint5': 40, 'joint5_to_joint4': 58}, False),
+    ({}, False), (None, False),
+])
+def test_a_goal_waits_for_cool_servos_and_for_a_reading(temps, ok):
+    assert (heat_problem(temps, 55) is None) == ok
+
+
+def test_no_reading_is_named_as_such():
+    assert 'no servo temperatures' in heat_problem(None, 55)
+    assert heat_problem({'joint6_to_joint5': 60}, 55).startswith('J5 at 60 degC')
