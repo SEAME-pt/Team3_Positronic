@@ -1,0 +1,55 @@
+# The 20 pose goals of the pose error measurement (#44).
+#
+# Every goal places `tcp` (the point between the fingertip pads, #200) in `g_base`. Positions
+# are metres, orientations are quaternions (x, y, z, w) named in `orientations`. Each goal is
+# approached from `start`: the runner sends start, then the goal, for every goal.
+#
+# Three goals are the same as #53's (sim-to-real report), so both issues can compare one result:
+# G20 = front_mid, G14 = left_low, G15 = right_reach. Do not change them without #53.
+#
+# The same list runs in Gazebo and on the arm. Change it only before the first recorded run,
+# and run tools/check_goals.py after any change.
+frame_id: g_base
+link: tcp
+
+orientations:
+  # tcp z (the approach) along g_base +x: horizontal, pointing forward. 90 deg about y.
+  # It is the fixed orientation of go_to_point.py (#207).
+  forward: [0.0, 0.70710678, 0.0, 0.70710678]
+  # tcp z along g_base -z: pointing down at the bench. 180 deg about x.
+  down: [1.0, 0.0, 0.0, 0.0]
+  # Pointing down like `down`, turned 60 deg about the vertical: 180 deg about the horizontal
+  # axis at 30 deg from x. The orientation of #53's left_low.
+  down_60: [0.8660254, 0.5, 0.0, 0.0]
+
+# The jog zero of go_to_point.py (#207), the NEAR_POSE of test_mission_chain.py.
+start: {id: S, position: [0.264, -0.022, 0.22], orientation: forward}
+
+goals:
+  # Forward, outer row (x 0.26), low and high
+  - {id: G01, position: [0.26, -0.10, 0.12], orientation: forward}
+  - {id: G02, position: [0.26, 0.00, 0.12], orientation: forward}
+  - {id: G03, position: [0.26, 0.10, 0.12], orientation: forward}
+  - {id: G04, position: [0.26, -0.10, 0.24], orientation: forward}
+  - {id: G05, position: [0.26, 0.00, 0.24], orientation: forward}
+  - {id: G06, position: [0.26, 0.10, 0.24], orientation: forward}
+  # Forward, inner row (x 0.20). Not at y 0: no IK solution there with this orientation.
+  - {id: G07, position: [0.20, -0.10, 0.12], orientation: forward}
+  - {id: G08, position: [0.20, 0.10, 0.12], orientation: forward}
+  - {id: G09, position: [0.20, -0.10, 0.24], orientation: forward}
+  - {id: G10, position: [0.20, 0.10, 0.24], orientation: forward}
+  # Forward, far reach and middle height
+  - {id: G11, position: [0.30, -0.02, 0.18], orientation: forward}
+  # G12 was at (0.23, -0.05, 0.18): REJECTED in Gazebo on 2026-12-09, every IK solution there is
+  # near a singularity (check_goals.py). Moved to x 0.26, same y and z.
+  - {id: G12, position: [0.26, -0.05, 0.18], orientation: forward}
+  # Down, near the bench (z 0.07) and higher (z 0.13)
+  - {id: G13, position: [0.12, -0.10, 0.07], orientation: down}
+  # G14 and G15 are #53's left_low and right_reach, G20 its front_mid
+  - {id: G14, position: [0.085, 0.147, 0.07], orientation: down_60, shared: '#53 G2 left_low'}
+  - {id: G15, position: [0.19, -0.13, 0.07], orientation: down, shared: '#53 G3 right_reach'}
+  - {id: G16, position: [0.19, 0.10, 0.07], orientation: down}
+  - {id: G17, position: [0.12, -0.10, 0.13], orientation: down}
+  - {id: G18, position: [0.12, 0.10, 0.13], orientation: down}
+  - {id: G19, position: [0.19, -0.10, 0.13], orientation: down}
+  - {id: G20, position: [0.20, 0.00, 0.10], orientation: down, shared: '#53 G1 front_mid'}
