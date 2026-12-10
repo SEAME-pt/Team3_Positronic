@@ -12,7 +12,7 @@
   <a href="../../positronic_multiagent/README.md"><b>Forward &#8594;</b></a>
 </p>
 
-The pytest suite for the planning-scene loader and the `go_to_point.py` jog tool, a check of `positronic_bringup`'s `mission.launch.py` and a launch test on the mission chain. It runs without a robot. Every file but `test_mission_chain.py` runs without `move_group`; the integration check that a goal inside the bench is refused is a manual procedure.
+The pytest suite for the planning-scene loader and the `go_to_point.py` jog tool, and the send_goals.py goal sender, a check of `positronic_bringup`'s `mission.launch.py` and a launch test on the mission chain. It runs without a robot. Every file but `test_mission_chain.py` runs without `move_group`; the integration check that a goal inside the bench is refused is a manual procedure.
 
 ## Files
 
@@ -23,6 +23,8 @@ The pytest suite for the planning-scene loader and the `go_to_point.py` jog tool
 | `test_go_to_point.py` | pytest checks of the `scripts/go_to_point.py` jog tool, against a fake `/mission/go_to_pose` and a fake `/compute_fk` | The work box computed from the YAML (and moving with it), the input in cm from the jog zero (faces, NaN, ±inf, text), both goal kinds (free-planning mode 0 and straight-line mode 1) and the `line on`/`line off` toggle. Against the fakes, with the prompt fed from a list: a session goes to the zero, sends one goal per point, none for a refused one, and ends at the joint-zero pose; no server, a goal not accepted, STOPPED and a missing `/compute_fk` each print their own message; SIGINT during a goal sends the cancel and the prompt comes back (#207). |
 | `test_mission_launch.py` | pytest check of positronic_bringup's `mission.launch.py` | Builds the mission node (nothing launched) and checks it gets `robot_description_planning` from `joint_limits.yaml`: every value, and the 0.3 velocity scaling (#214). Here, not in bringup, because this package already depends on bringup. |
 | `test_mission_chain.py` | launch test of the mission chain on a fake driver | Launches the driver with backend:=fake, move_group without RViz, and the mission node, then configures and activates the node. One GoToPose goal ends OK, and a stop mid-motion ends STOPPED with the arm still (#104). |
+| `test_send_goals.py` | pytest checks of the `scripts/send_goals.py` Pilz PTP goal sender (#53), against a fake `move_group` | `goals.yaml` (frame, link, shapes, NaN, ±inf, a non-unit quaternion), the URDF limits, the plan check (10° margin and 15°/s exactly at and just past the limit, NaN, ±inf, an empty plan, wrong joints, times, end point), the Pilz PTP and IK requests, the travel report and the digest. Against the fake: a run plans current → home, home → goal, goal → home and runs the three plans; a plan too fast, a failed execution and a missing scene object stop it; `--plan-only` and `--solve-ik` never execute; no `move_group` has its own message; SIGINT during a move sends the cancel. |
+
 
 Run it through colcon:
 

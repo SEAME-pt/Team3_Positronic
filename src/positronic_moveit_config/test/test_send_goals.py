@@ -1,0 +1,548 @@
+# Copyright 2026 Team Positronic
+#
+# Use of this source code is governed by an MIT-style
+# license that can be found in the LICENSE file or at
+# https://opensource.org/licenses/MIT.
+
+# AI-generated (Claude, Anthropic).
+# Prompt:
+#   #53: test scripts/send_goals.py without MoveIt. The pure functions with the normal case,
+#   the edges (exactly at a limit, just past it, NaN, +-inf, an empty plan) and bad input:
+#   goals.yaml, the URDF limits, the plan check, the Pilz requests, the travel report and the
+#   digest. Then main() against a fake move_group (/plan_kinematic_path, /compute_ik,
+#   /get_planning_scene, /execute_trajectory) in its own rclpy context, as
+#   test_go_to_point.py does: a run sends three Pilz PTP requests and runs three plans; a plan
+#   too fast, a failed execution or a missing scene object stop it; --plan-only and --solve-ik
+#   never execute; no move_group has its own message; Ctrl-C during a move sends the cancel.
+"""
+Check send_goals.py: what it refuses, what it asks MoveIt for, and what it runs.
+
+The fake move_group lives in its own rclpy context, spun in a thread; the script runs main() in
+the default context. The service and action names are unique to this process, so a move_group
+from another run on the same machine is never found.
+"""
+
+import importlib.util
+import math
+import os
+import signal
+import sys
+import threading
+import time
+
+from moveit_msgs.action import ExecuteTrajectory
+from moveit_msgs.msg import CollisionObject, MoveItErrorCodes, RobotTrajectory
+from moveit_msgs.srv import GetMotionPlan, GetPlanningScene, GetPositionIK
+import pytest
+import rclpy
+from rclpy.action import ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.signals import SignalHandlerOptions
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+import yaml
+
+PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(PKG, 'scripts')
+SCENE_YAML = os.path.join(PKG, 'config', 'planning_scene.yaml')
+
+PREFIX = f'/test_{os.getpid()}'
+ARM = ('joint2_to_joint1', 'joint3_to_joint2', 'joint4_to_joint3',
+       'joint5_to_joint4', 'joint6_to_joint5', 'joint6output_to_joint6')
+DEG = math.pi / 180.0
+# Inside every limit by more than 10 deg, J5 moves 30 deg.
+GOAL_JOINTS = [20 * DEG, -30 * DEG, -60 * DEG, 20 * DEG, 30 * DEG, 0.0]
+CURRENT = [0.02, -0.01, 0.0, 0.01, 0.0, 0.0]  # where the fake arm rests: about 1 deg off home
+PLAN_S = 10.0  # how long every fake plan lasts: 60 deg in 10 s is 6 deg/s, under 15 deg/s
+PLAN_POINTS = 5
+# The fake waits this long for a cancel before it gives up: only a broken cancel reaches it.
+CANCEL_WAIT_S = 10.0
+# Ctrl-C comes this long after an execution starts, so SIGINT lands while the script waits idle
+# for the result, as a person's Ctrl-C does (the same margin as test_go_to_point.py).
+SIGINT_DELAY_S = 0.5
+
+GOALS_TEXT = """
+frame: g_base
+link: tcp
+goals:
+  G1:
+    position: [0.20, 0.00, 0.10]
+    orientation: [1.0, 0.0, 0.0, 0.0]
+    ik_joints: [0.3491, -0.5236, -1.0472, 0.3491, 0.5236, 0.0]
+  G2:
+    position: [0.085, 0.147, 0.07]
+    orientation: [0.866025, 0.5, 0.0, 0.0]
+    seed: [1.4, -0.2, -2.0, 0.7, 0.0, 0.0]
+"""
+
+
+def load_script():
+    """Import the script as a module, without running its main()."""
+    sys.path.insert(0, SCRIPTS)
+    spec = importlib.util.spec_from_file_location('send_goals', os.path.join(SCRIPTS,
+                                                                             'send_goals.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def script():
+    """Load the script, reading the source yaml and talking to this process's names."""
+    module = load_script()
+    module.PLAN_SERVICE = f'{PREFIX}/plan_kinematic_path'
+    module.IK_SERVICE = f'{PREFIX}/compute_ik'
+    module.SCENE_SERVICE = f'{PREFIX}/get_planning_scene'
+    module.EXECUTE_ACTION = f'{PREFIX}/execute_trajectory'
+    module.SERVER_TIMEOUT_S = 1.0
+    module.HOLD_S = 0.0
+    module.go_to_point.scene_file = lambda: SCENE_YAML
+    yield module
+    rclpy.try_shutdown()
+
+
+@pytest.fixture
+def goals_file(tmp_path):
+    path = tmp_path / 'goals.yaml'
+    path.write_text(GOALS_TEXT)
+    return str(path)
+
+
+@pytest.fixture
+def limits(script):
+    with open(script.default_urdf(), encoding='utf-8') as fh:
+        return script.urdf_arm_limits(fh.read())
+
+
+def trajectory(start, end, speed=None, names=ARM, points=PLAN_POINTS, duration=PLAN_S):
+    """Return a straight-line JointTrajectory, at its average speed unless `speed` is given."""
+    traj = JointTrajectory(joint_names=list(names))
+    for i in range(points):
+        fraction = i / (points - 1)
+        point = JointTrajectoryPoint()
+        point.positions = [a + fraction * (b - a) for a, b in zip(start, end)]
+        point.velocities = ([speed] * len(start) if speed is not None
+                            else [(b - a) / duration for a, b in zip(start, end)])
+        t = fraction * duration
+        point.time_from_start.sec = int(t)
+        point.time_from_start.nanosec = int(round((t - int(t)) * 1e9))
+        traj.points.append(point)
+    return traj
+
+
+# --- goals.yaml ---------------------------------------------------------------------------------
+
+def test_load_goals_reads_every_goal_in_order(script):
+    goals = script.load_goals(GOALS_TEXT)
+    assert list(goals) == ['G1', 'G2']
+    assert goals['G1']['position'] == [0.20, 0.00, 0.10]
+    assert goals['G1']['seed'] == [0.0] * 6  # no seed: home
+    assert goals['G1']['ik_joints'] == pytest.approx(GOAL_JOINTS, abs=1e-4)
+    assert goals['G2']['seed'] == [1.4, -0.2, -2.0, 0.7, 0.0, 0.0]
+    assert goals['G2']['ik_joints'] is None
+
+
+def replace(text, old, new):
+    assert old in text
+    return text.replace(old, new, 1)
+
+
+@pytest.mark.parametrize('old, new', [
+    ('frame: g_base', 'frame: world'),
+    ('link: tcp', 'link: joint6_flange'),
+    ('[0.20, 0.00, 0.10]', '[0.20, 0.00]'),
+    ('[0.20, 0.00, 0.10]', '[0.20, .nan, 0.10]'),
+    ('[0.20, 0.00, 0.10]', '[0.20, .inf, 0.10]'),
+    ('[0.20, 0.00, 0.10]', '[0.20, -.inf, 0.10]'),
+    ('[0.20, 0.00, 0.10]', '[0.20, true, 0.10]'),
+    ('[0.20, 0.00, 0.10]', '[0.20, zero, 0.10]'),
+    ('[1.0, 0.0, 0.0, 0.0]', '[1.0, 1.0, 0.0, 0.0]'),
+    ('[1.0, 0.0, 0.0, 0.0]', '[1.0011, 0.0, 0.0, 0.0]'),
+    ('ik_joints: [0.3491, -0.5236, -1.0472, 0.3491, 0.5236, 0.0]', 'ik_joints: [0.1, 0.2]'),
+    ('seed: [1.4, -0.2, -2.0, 0.7, 0.0, 0.0]', 'seed: [1.4, -0.2, -2.0, 0.7, 0.0, .nan]'),
+])
+def test_load_goals_refuses_bad_input(script, old, new):
+    with pytest.raises(ValueError):
+        script.load_goals(replace(GOALS_TEXT, old, new))
+
+
+@pytest.mark.parametrize('text', ['', '[]', 'frame: g_base\nlink: tcp\n',
+                                  'frame: g_base\nlink: tcp\ngoals: {}\n',
+                                  'frame: g_base\nlink: tcp\ngoals:\n  G1: 3\n'])
+def test_load_goals_refuses_a_file_without_goals(script, text):
+    with pytest.raises(ValueError):
+        script.load_goals(text)
+
+
+def test_quaternion_just_inside_the_tolerance_is_accepted(script):
+    text = replace(GOALS_TEXT, '[1.0, 0.0, 0.0, 0.0]', '[1.0009, 0.0, 0.0, 0.0]')
+    assert script.load_goals(text)['G1']['orientation'][0] == 1.0009
+
+
+# --- limits and the plan check ------------------------------------------------------------------
+
+def test_urdf_limits_cover_the_arm_joints(script, limits):
+    assert sorted(limits) == sorted(ARM)
+    assert limits['joint3_to_joint2'] == pytest.approx((-2.4434, 2.4434))
+
+
+def test_urdf_without_an_arm_joint_is_refused(script):
+    with pytest.raises(ValueError):
+        script.urdf_arm_limits('<robot name="r"><joint name="joint2_to_joint1" type="revolute">'
+                               '<limit lower="-1" upper="1"/></joint></robot>')
+
+
+def test_check_joints_at_the_margin_and_just_past_it(script, limits):
+    lower, upper = limits['joint2_to_joint1']
+    margin = script.LIMIT_MARGIN
+    assert script.check_joints([upper - margin] + [0.0] * 5, limits, 'x') == []
+    assert script.check_joints([lower + margin] + [0.0] * 5, limits, 'x') == []
+    assert len(script.check_joints([upper - margin + 1e-6] + [0.0] * 5, limits, 'x')) == 1
+    assert len(script.check_joints([lower + margin - 1e-6] + [0.0] * 5, limits, 'x')) == 1
+
+
+@pytest.mark.parametrize('value', [math.nan, math.inf, -math.inf])
+def test_check_joints_refuses_non_finite_values(script, limits, value):
+    assert len(script.check_joints([value] + [0.0] * 5, limits, 'x')) == 1
+
+
+def test_check_plan_accepts_a_normal_plan(script, limits):
+    assert script.check_plan(trajectory([0.0] * 6, GOAL_JOINTS), GOAL_JOINTS, limits) == []
+
+
+def test_check_plan_accepts_the_joints_in_another_order(script, limits):
+    order = list(reversed(ARM))
+    plan = trajectory([0.0] * 6, list(reversed(GOAL_JOINTS)), names=order)
+    assert script.check_plan(plan, GOAL_JOINTS, limits) == []
+
+
+def test_check_plan_speed_at_the_limit_and_just_past_it(script, limits):
+    at = script.ARM_MAX_SPEED
+    assert script.check_plan(trajectory([0.0] * 6, GOAL_JOINTS, speed=at),
+                             GOAL_JOINTS, limits) == []
+    assert script.check_plan(trajectory([0.0] * 6, GOAL_JOINTS, speed=at + 1e-6),
+                             GOAL_JOINTS, limits) != []
+    assert script.check_plan(trajectory([0.0] * 6, GOAL_JOINTS, speed=-(at + 1e-6)),
+                             GOAL_JOINTS, limits) != []
+
+
+@pytest.mark.parametrize('value', [math.nan, math.inf, -math.inf])
+def test_check_plan_refuses_non_finite_values(script, limits, value):
+    plan = trajectory([0.0] * 6, GOAL_JOINTS)
+    plan.points[2].velocities[1] = value
+    assert script.check_plan(plan, GOAL_JOINTS, limits) != []
+    plan = trajectory([0.0] * 6, GOAL_JOINTS)
+    plan.points[2].positions[1] = value
+    assert script.check_plan(plan, GOAL_JOINTS, limits) != []
+
+
+def test_check_plan_refuses_an_empty_plan_and_other_joints(script, limits):
+    assert script.check_plan(JointTrajectory(joint_names=list(ARM)), GOAL_JOINTS, limits) != []
+    other = trajectory([0.0] * 6, GOAL_JOINTS, names=ARM[:5] + ('gripper_controller',))
+    assert script.check_plan(other, GOAL_JOINTS, limits) != []
+    short = trajectory([0.0] * 6, GOAL_JOINTS)
+    short.points[1].velocities = [0.0] * 5
+    assert script.check_plan(short, GOAL_JOINTS, limits) != []
+
+
+def test_check_plan_refuses_times_that_do_not_increase(script, limits):
+    plan = trajectory([0.0] * 6, GOAL_JOINTS)
+    plan.points[2].time_from_start = plan.points[1].time_from_start
+    assert script.check_plan(plan, GOAL_JOINTS, limits) != []
+
+
+def test_check_plan_end_at_the_tolerance_and_just_past_it(script, limits):
+    plan = trajectory([0.0] * 6, GOAL_JOINTS)
+    target = list(GOAL_JOINTS)
+    target[0] += script.END_TOLERANCE * 0.999
+    assert script.check_plan(plan, target, limits) == []
+    target[0] = GOAL_JOINTS[0] + script.END_TOLERANCE * 1.001
+    assert script.check_plan(plan, target, limits) != []
+
+
+def test_check_plan_margin_applies_after_the_first_point(script, limits):
+    """The arm may rest 5 deg from a limit, but no plan may take it there."""
+    near = limits['joint2_to_joint1'][1] - 5 * DEG
+    start = [near] + [0.0] * 5
+    assert script.check_plan(trajectory(start, GOAL_JOINTS), GOAL_JOINTS, limits) == []
+    assert script.check_plan(trajectory([0.0] * 6, start), start, limits) != []
+
+
+# --- requests, report, digest -------------------------------------------------------------------
+
+def test_plan_request_is_pilz_ptp_from_an_exact_start(script):
+    request = script.plan_request(GOAL_JOINTS, start=[0.0] * 6).motion_plan_request
+    assert (request.pipeline_id, request.planner_id) == ('pilz_industrial_motion_planner', 'PTP')
+    assert request.group_name == 'arm'
+    assert request.max_velocity_scaling_factor == 0.3
+    assert request.max_acceleration_scaling_factor == 0.2
+    assert not request.start_state.is_diff
+    assert list(request.start_state.joint_state.name) == list(ARM)
+    assert list(request.start_state.joint_state.position) == [0.0] * 6
+    constraints = request.goal_constraints[0].joint_constraints
+    assert [c.joint_name for c in constraints] == list(ARM)
+    assert [c.position for c in constraints] == pytest.approx(GOAL_JOINTS)
+
+
+def test_plan_request_without_start_plans_from_the_current_state(script):
+    request = script.plan_request(GOAL_JOINTS).motion_plan_request
+    assert request.start_state.is_diff
+    assert list(request.start_state.joint_state.name) == []
+
+
+def test_ik_request_asks_for_tcp_in_g_base_from_the_seed(script):
+    goal = script.load_goals(GOALS_TEXT)['G2']
+    ik = script.ik_request(goal).ik_request
+    assert (ik.group_name, ik.ik_link_name) == ('arm', 'tcp')
+    assert ik.avoid_collisions
+    assert ik.pose_stamped.header.frame_id == 'g_base'
+    p, o = ik.pose_stamped.pose.position, ik.pose_stamped.pose.orientation
+    assert (p.x, p.y, p.z) == pytest.approx(goal['position'])
+    assert (o.x, o.y, o.z, o.w) == pytest.approx(goal['orientation'])
+    assert list(ik.robot_state.joint_state.position) == goal['seed']
+
+
+def test_travel_report_warns_for_long_moves_and_a_still_j5(script):
+    goals = script.load_goals(GOALS_TEXT)
+    goals['G1']['ik_joints'] = [0.0, 0.0, 2.2, 0.0, 0.0, 0.0]  # 126 deg on J3, J5 still
+    lines, warnings = script.travel_report(goals)
+    assert len(lines) == 1
+    assert any('G1 joint4_to_joint3' in w for w in warnings)
+    assert any('J5' in w for w in warnings)
+    assert any('G2: no ik_joints' in w for w in warnings)
+
+
+def test_travel_report_j5_at_the_threshold_is_enough(script):
+    goals = script.load_goals(GOALS_TEXT)
+    goals['G2']['ik_joints'] = [0.0, 0.0, 0.0, 0.0, script.J5_MIN_TRAVEL, 0.0]
+    _, warnings = script.travel_report(goals)
+    assert not any('J5' in w for w in warnings)
+
+
+def test_digest_is_equal_for_equal_plans_and_differs_otherwise(script):
+    a = trajectory([0.0] * 6, GOAL_JOINTS)
+    b = trajectory([0.0] * 6, GOAL_JOINTS)
+    b.points[2].positions[0] += 1e-8  # below the rounding: the same plan
+    assert script.plan_digest(a) == script.plan_digest(b)
+    b.points[2].positions[0] += 1e-4
+    assert script.plan_digest(a) != script.plan_digest(b)
+
+
+def test_goal_outside_the_work_box_is_refused(script, limits):
+    bounds = script.go_to_point.workspace_bounds(script.go_to_point.load_scene(SCENE_YAML))
+    goals = script.load_goals(GOALS_TEXT)
+    assert script.check_goals(goals, limits, bounds) == []
+    goals['G1']['position'] = [bounds['x'][1], 0.0, 0.10]  # on the front wall
+    assert len(script.check_goals(goals, limits, bounds)) == 1
+
+
+# --- main() against a fake move_group -----------------------------------------------------------
+
+class FakeMoveGroup:
+    """
+    The four move_group interfaces the script uses, keeping what they receive.
+
+    plan_speed=None answers plans at their average speed; a number sets every velocity.
+    execute[i] says how execution i ends ('ok', 'abort', 'until_cancel'); later ones are 'ok'.
+    ik=None fails every IK request. scene drops the ids in `missing`.
+    """
+
+    def __init__(self, plan_speed=None, execute=(), ik=GOAL_JOINTS, missing=()):
+        self.plan_speed = plan_speed
+        self.steps = list(execute)
+        self.ik = ik
+        self.missing = set(missing)
+        self.plans, self.executions, self.ik_requests = [], [], []
+        self.cancels = 0
+        self.context = rclpy.Context()
+        rclpy.init(context=self.context, signal_handler_options=SignalHandlerOptions.NO)
+        self.node = rclpy.create_node('fake_move_group', context=self.context)
+        group = ReentrantCallbackGroup()
+        self.node.create_service(GetMotionPlan, f'{PREFIX}/plan_kinematic_path', self.on_plan,
+                                 callback_group=group)
+        self.node.create_service(GetPositionIK, f'{PREFIX}/compute_ik', self.on_ik,
+                                 callback_group=group)
+        self.node.create_service(GetPlanningScene, f'{PREFIX}/get_planning_scene',
+                                 self.on_scene, callback_group=group)
+        self.server = ActionServer(
+            self.node, ExecuteTrajectory, f'{PREFIX}/execute_trajectory',
+            execute_callback=self.on_execute,
+            goal_callback=lambda _: GoalResponse.ACCEPT,
+            cancel_callback=self.on_cancel,
+            callback_group=group)
+        self.executor = MultiThreadedExecutor(context=self.context)
+        self.executor.add_node(self.node)
+        self.thread = threading.Thread(target=self.executor.spin, daemon=True)
+        self.thread.start()
+
+    def on_plan(self, request, response):
+        motion = request.motion_plan_request
+        self.plans.append(motion)
+        start = CURRENT if motion.start_state.is_diff else list(
+            motion.start_state.joint_state.position)
+        end = [c.position for c in motion.goal_constraints[0].joint_constraints]
+        result = response.motion_plan_response
+        result.trajectory = RobotTrajectory(
+            joint_trajectory=trajectory(start, end, speed=self.plan_speed))
+        result.error_code.val = MoveItErrorCodes.SUCCESS
+        return response
+
+    def on_ik(self, request, response):
+        self.ik_requests.append(request.ik_request)
+        if self.ik is None:
+            response.error_code.val = MoveItErrorCodes.NO_IK_SOLUTION
+            return response
+        response.solution.joint_state.name = list(ARM)
+        response.solution.joint_state.position = list(self.ik)
+        response.error_code.val = MoveItErrorCodes.SUCCESS
+        return response
+
+    def on_scene(self, _, response):
+        with open(SCENE_YAML, encoding='utf-8') as fh:
+            ids = [obj['id'] for obj in yaml.safe_load(fh)['objects']]
+        response.scene.world.collision_objects = [
+            CollisionObject(id=i) for i in ids if i not in self.missing]
+        return response
+
+    def on_cancel(self, _):
+        self.cancels += 1
+        return CancelResponse.ACCEPT
+
+    def on_execute(self, goal_handle):
+        self.executions.append(goal_handle.request.trajectory)
+        index = len(self.executions) - 1
+        step = self.steps[index] if index < len(self.steps) else 'ok'
+        result = ExecuteTrajectory.Result()
+        if step == 'until_cancel':
+            time.sleep(SIGINT_DELAY_S)
+            os.kill(os.getpid(), signal.SIGINT)
+            deadline = time.monotonic() + CANCEL_WAIT_S
+            while not goal_handle.is_cancel_requested and time.monotonic() < deadline:
+                time.sleep(0.01)
+            goal_handle.canceled() if goal_handle.is_cancel_requested else goal_handle.abort()
+            result.error_code.val = MoveItErrorCodes.PREEMPTED
+            return result
+        if step == 'abort':
+            goal_handle.abort()
+            result.error_code.val = MoveItErrorCodes.CONTROL_FAILED
+            return result
+        goal_handle.succeed()
+        result.error_code.val = MoveItErrorCodes.SUCCESS
+        return result
+
+    def close(self):
+        self.executor.shutdown()
+        self.server.destroy()
+        self.node.destroy_node()
+        rclpy.shutdown(context=self.context)
+        self.thread.join(timeout=2.0)
+
+
+@pytest.fixture
+def move_group(request):
+    fake = FakeMoveGroup(**getattr(request, 'param', {}))
+    yield fake
+    fake.close()
+
+
+def starts(fake):
+    """Return each plan's start: 'current' or the explicit positions."""
+    return ['current' if p.start_state.is_diff else list(p.start_state.joint_state.position)
+            for p in fake.plans]
+
+
+def test_run_goes_home_then_to_the_goal_and_back(script, move_group, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1']) == 0
+    assert all((p.pipeline_id, p.planner_id) == ('pilz_industrial_motion_planner', 'PTP')
+               for p in move_group.plans)
+    joints = script.load_goals(GOALS_TEXT)['G1']['ik_joints']
+    assert starts(move_group) == ['current', [0.0] * 6, pytest.approx(joints)]
+    ends = [[c.position for c in p.goal_constraints[0].joint_constraints]
+            for p in move_group.plans]
+    assert ends == [[0.0] * 6, pytest.approx(joints), [0.0] * 6]
+    assert len(move_group.executions) == 3
+    assert capsys.readouterr().out.count(': done') == 3
+
+
+@pytest.mark.parametrize('move_group', [{'plan_speed': 0.3}], indirect=True)
+def test_a_plan_too_fast_is_never_executed(script, move_group, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1']) == 1
+    assert move_group.executions == []
+    assert 'the plan was refused' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('move_group', [{'execute': ['ok', 'abort']}], indirect=True)
+def test_a_failed_execution_stops_the_run(script, move_group, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1']) == 1
+    assert len(move_group.executions) == 2
+    assert f'MoveIt error {MoveItErrorCodes.CONTROL_FAILED}' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('move_group', [{'missing': ['roof']}], indirect=True)
+def test_a_missing_scene_object_sends_nothing(script, move_group, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1']) == 1
+    assert move_group.plans == [] and move_group.executions == []
+    assert 'roof' in capsys.readouterr().out
+
+
+def test_plan_only_executes_nothing_and_prints_the_digests(script, move_group, goals_file,
+                                                           tmp_path, capsys):
+    path = tmp_path / 'solved.yaml'
+    path.write_text(replace(GOALS_TEXT, 'seed: [1.4, -0.2, -2.0, 0.7, 0.0, 0.0]',
+                            'ik_joints: [0.3491, -0.5236, -1.0472, 0.3491, 0.5236, 0.0]'))
+    assert script.main(['send_goals.py', '--goals', str(path), '--plan-only']) == 0
+    assert move_group.executions == []
+    assert all(not p.start_state.is_diff for p in move_group.plans)
+    lines = [line for line in capsys.readouterr().out.splitlines() if 'digest' in line]
+    assert len(lines) == 4
+    # G1 and G2 have the same joints here, so their plans and digests are the same.
+    assert lines[0].split('digest ')[1] == lines[2].split('digest ')[1]
+
+
+def test_solve_ik_prints_the_joints_and_never_plans(script, move_group, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--solve-ik']) == 0
+    assert move_group.plans == [] and move_group.executions == []
+    assert list(move_group.ik_requests[1].robot_state.joint_state.position) == \
+        [1.4, -0.2, -2.0, 0.7, 0.0, 0.0]
+    out = capsys.readouterr().out
+    assert out.count('ik_joints: [0.3491, -0.5236, -1.0472, 0.3491, 0.5236, 0.0000]') == 2
+
+
+@pytest.mark.parametrize('move_group', [{'ik': None}], indirect=True)
+def test_solve_ik_without_a_solution_fails(script, move_group, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--solve-ik']) == 1
+    assert 'no IK solution' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('move_group', [{'ik': [3.0, 0.0, 0.0, 0.0, 0.5, 0.0]}], indirect=True)
+def test_solve_ik_too_close_to_a_limit_fails(script, move_group, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--solve-ik']) == 1
+    assert 'too close to a limit' in capsys.readouterr().out
+
+
+def test_no_move_group_has_its_own_message(script, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1']) == 1
+    assert 'is move_group running?' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('move_group', [{'execute': ['ok', 'until_cancel']}], indirect=True)
+def test_ctrl_c_during_a_move_sends_the_cancel(script, move_group, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1']) == 1
+    assert move_group.cancels == 1
+    assert len(move_group.executions) == 2
+    assert 'the move was canceled' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('args', [
+    [],  # moving needs one --goal
+    ['--goal', 'G9'],  # no such goal
+    ['--goal', 'G2'],  # no ik_joints yet
+])
+def test_bad_arguments_send_nothing(script, goals_file, args, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file] + args) == 2
+    assert 'Refused' in capsys.readouterr().out
+
+
+def test_a_missing_goals_file_is_refused(script, tmp_path):
+    missing = str(tmp_path / 'none.yaml')
+    assert script.main(['send_goals.py', '--goals', missing, '--plan-only']) == 2

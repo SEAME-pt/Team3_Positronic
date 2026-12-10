@@ -1,0 +1,31 @@
+# The sim-to-real goals of #53, also 3 of the 20 goals of #44.
+# Read by positronic_moveit_config/scripts/send_goals.py.
+#
+# position:    tcp in g_base, metres.
+# orientation: quaternion x y z w in g_base. Gripper pointing down, turned about z so J6 ends
+#              near 0; G3 also tilted 25 deg so J5 moves.
+# seed:        where /compute_ik starts, rad, joint order of arm_controller. Chosen so the elbow
+#              stays up; without it KDL folds G3's elbow (J2 -109 deg, J3 +79 deg).
+# ik_joints:   the joints the goal is sent as, rad. Paste them from `send_goals.py --solve-ik`
+#              after checking them; send_goals.py refuses to move a goal without them.
+#
+# DRAFT: orientations and seeds come from numerical IK on the URDF before #200 and #201.
+# Solve again, check and fill in ik_joints once both are merged.
+frame: g_base
+link: tcp
+goals:
+  # front_mid: short move in front of the base. J about 21, -9, -100, 19, 0, 1 deg.
+  G1:
+    position: [0.200, 0.000, 0.100]
+    orientation: [-0.5373, 0.8434, 0.0, 0.0]
+    seed: [0.359, -0.161, -1.743, 0.334, 0.0, 0.010]
+  # left_low: J1 turns about 84 deg, all joints but J5 move. J about 84, -2, -129, 41, 0, -1 deg.
+  G2:
+    position: [0.085, 0.147, 0.070]
+    orientation: [0.9063, -0.4226, 0.0, 0.0]
+    seed: [1.473, -0.028, -2.256, 0.713, 0.0, -0.011]
+  # right_reach: tilted 25 deg, J5 moves. J about -31, -32, -117, 75, 19, -3 deg.
+  G3:
+    position: [0.190, -0.130, 0.070]
+    orientation: [0.1695, -0.9615, -0.0376, -0.2132]
+    seed: [-0.533, -0.564, -2.033, 1.315, 0.332, -0.048]
