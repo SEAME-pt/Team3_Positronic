@@ -303,7 +303,7 @@ Between the trials the arm went to the rest pose. The hottest servo was at 42 to
 |---|---|---|---|---|---|---|---|
 | Stop command | 1 | 0 | 55 | 365 | 1.06 | 0.62 | STOPPED, STOP_SERVICE |
 | `move_group` killed, then a stop command | 1 | 0 | 17 after the stop | 297 after the stop | 0.61 from the stop | 0.61 | STOPPED, STOP_SERVICE |
-| Mission node killed | 2 | 0 | 375, 554 | 642, 720 | 2.55, 3.07 | 0.71, 0.79 | STOPPED, HEARTBEAT_LOST |
+| Mission node killed | 2 | 0 | 554, 375 | 720, 642 | 3.07, 2.55 | 0.79, 0.71 | STOPPED, HEARTBEAT_LOST |
 | Link down for 5 s | 1 | 0 | 304 after the last heartbeat | 328 after the halt | 2.72 | 0.61 | STOPPED, HEARTBEAT_LOST |
 | Bad data: J1 commanded to 173 deg | 1 | 0 | 45 | not measured, no tap. Last `/joint_states` at 45 | 0.44 up to the last `/joint_states` | not measured | STOPPED, FAULT_DATA_LOST |
 | Bad data: NaN | 1 | 0 | dropped in 4 | no halt | 0.88 | no halt | MONITORING |
@@ -312,10 +312,11 @@ Between the trials the arm went to the rest pose. The hottest servo was at 42 to
 - Every trial ended as the issue asks: the halt by the expected part, with the expected reason,
   the NaN dropped and the arm held.
 - Outside the values of 3 and 4 December: halt decided for the stop (55, against 4 to 51),
-  `move_group` (17 after the stop, against 4 to 5), the mission node (375 and 554, against 280
+  `move_group` (17 after the stop, against 4 to 5), the mission node (554 and 375, against 280
   to 313) and the limit (45, against 28 to 38); the arm at rest in one mission node trial (720,
-  against 518 to 702); the travel from the fault for the link (2.72, against 2.11 to 2.64) and
-  the NaN (0.88, against 0.43 to 0.79). One or two trials of each, with another build and other
+  against 518 to 702); the travel from the fault for the mission node (3.07 and 2.55, against
+  1.93 to 2.46), the link (2.72, against 2.11 to 2.64) and the NaN (0.88, against 0.43 to
+  0.79). One or two trials of each, with another build and other
   servo gains: no cause is drawn from them.
 - Halt decided is taken on the laptop when the log line arrives on `/rosout`, so it includes the
   trip over the Wi-Fi. On the Jetson, `halt_latency.py` puts the two mission node halts 317 and
@@ -396,10 +397,11 @@ review: exit code 0 each time.
   to rest on the tap: after the kill nothing asks the Atom for its servos.
 - Why servo 1 comes to rest nearer its goal in some trials than in others (9 to 15 steps at
   5 deg/s), and the travel after a halt of J2 to J6: J2 to J4 carry the arm's weight.
-- The travel after a halt and the bound with other servo gains than the factory ones, such as
-  those of #160, and with the arm stretched out or a load in the gripper: every trial ran with
-  the arm upright.
-- The limit and NaN cases with CycloneDDS. The mission node and supervisor cases ran with it on
+- The bound with other servo gains than the factory ones, such as those of #160 (the travel
+  after a halt with those gains is in the live rehearsal, from ROS, one or two trials per case),
+  and with the arm stretched out or a load in the gripper: every trial ran with the arm upright.
+- The limit and NaN cases with CycloneDDS, but for one trial each in the live rehearsal. The
+  mission node and supervisor cases ran with it on
   3 December, ten trials each, in the timing budget of #127: the times within a few ms of Fast
   DDS. Servo 1 went on more than one step after the stop frame in 3 of the 10 mission node
   trials (8 of 10 with Fast DDS), and in one supervisor trial servo 1 moved 4 steps 1.82 to
