@@ -297,18 +297,19 @@ rclcpp_action::GoalResponse positronic_mission::MissionNode::handle_goal(
     return rclcpp_action::GoalResponse::REJECT;
   }
 
-  // thermal_park is sending the arm to its rest pose (#208): a goal now would fight the park.
-  if (parking_) {
-    RCLCPP_WARN(get_logger(), "Rejected, arm is parking");
-    return rclcpp_action::GoalResponse::REJECT;
-  }
-
   // Asked before every goal, not once: a move_group that restarts comes back without the
   // obstacles, and MoveIt would plan through them (#205).
   const std::string scene_reason =
     check_scene_objects(required_scene_objects_, backend_->world_object_ids());
   if (!scene_reason.empty()) {
     RCLCPP_WARN(get_logger(), "Rejected, %s", scene_reason.c_str());
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+
+  // thermal_park is sending the arm to its rest pose (#208): a goal now would fight the park.
+  // Read last, after the scene query (up to SCENE_QUERY_TIMEOUT), so the latest flag counts.
+  if (parking_) {
+    RCLCPP_WARN(get_logger(), "Rejected, arm is parking");
     return rclcpp_action::GoalResponse::REJECT;
   }
 

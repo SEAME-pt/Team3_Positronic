@@ -154,10 +154,9 @@ TEST_F(MissionNodeTest, RejectsGoalWhileParkingThenAcceptsAfter)
 {
   auto pub = parking_publisher(*client_node_);
   publish(pub, true);
-  ASSERT_TRUE(wait_until([&pub] {
-      return pub->get_subscription_count() > 0;
+  ASSERT_TRUE(wait_until([this] {
+      return node_->is_parking();
   }));
-  std::this_thread::sleep_for(300ms);  // the mission node's callback
 
   EXPECT_EQ(send_goal(valid_pose()), nullptr);
   EXPECT_EQ(mock_->pose_calls, 0);
@@ -165,7 +164,9 @@ TEST_F(MissionNodeTest, RejectsGoalWhileParkingThenAcceptsAfter)
 
   // The park is over: goals go through again.
   publish(pub, false);
-  std::this_thread::sleep_for(300ms);
+  ASSERT_TRUE(wait_until([this] {
+      return !node_->is_parking();
+  }));
   auto handle = send_goal(valid_pose());
   ASSERT_NE(handle, nullptr);
   auto result = wait_result(handle);
@@ -185,10 +186,9 @@ TEST_F(MissionNodeTest, ParkingFlagPublishedBeforeConfigureStillRejects)
   ASSERT_EQ(node_->configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
   ASSERT_EQ(node_->activate().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
   ASSERT_TRUE(action_client_->wait_for_action_server(2s));
-  ASSERT_TRUE(wait_until([&pub] {
-      return pub->get_subscription_count() > 0;
+  ASSERT_TRUE(wait_until([this] {
+      return node_->is_parking();
   }));
-  std::this_thread::sleep_for(300ms);
 
   EXPECT_EQ(send_goal(valid_pose()), nullptr);
   EXPECT_EQ(mock_->pose_calls, 0);

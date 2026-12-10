@@ -95,6 +95,12 @@ public:
     backend_ = std::move(backend);
   }
 
+  // True while thermal_park's /thermal_park/parking flag is up (#208).
+  [[nodiscard]] bool is_parking() const noexcept
+  {
+    return parking_;
+  }
+
 private:
   void reset_ptrs();
   void heart_beat();
