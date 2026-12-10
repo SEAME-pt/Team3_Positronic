@@ -35,9 +35,27 @@ blind exactly then.
 | Resume | hardware active → controllers | The other way, a controller writes its old target as soon as the driver is active |
 
 Every request is asynchronous, one at a time. A halt never stops half way; a failed resume
-becomes a halt; UNCONFIGURED after a failed deactivate counts as stopped. Activation is refused
-during a halt, without a heartbeat, or without the controller manager. Each rule is a unit test
-of `SupervisorLogic`.
+becomes a halt. Activation is refused during a halt, after a halt on a dead link (below),
+without a heartbeat, or without the controller manager. Each rule is a unit test of
+`SupervisorLogic`.
+
+**A halt on a dead link** (#202). The driver's stop cannot leave the port, its deactivate
+fails and the hardware component ends UNCONFIGURED. It sends nothing to the arm, so the halt
+counts as stopped (`hardware_stopped` true). But the controller manager does not switch the
+controllers of a component that is neither INACTIVE nor ACTIVE: `arm_controller` and
+`gripper_action_controller` stay active, and a resume would configure and activate the
+component under them, so they write their old target and the arm moves to it. So the
+supervisor refuses every activate, with "The serial link died during the last halt ...
+Restart the driver, then activate again.", until the controller manager's
+`/controller_manager/activity` shows `positronic_arm` INACTIVE and none of
+`controllers_to_stop` ACTIVE. A driver restart does that: fix the cable, restart the driver,
+then one activate resumes, without restarting the supervisor. A supervisor started or
+configured while the activity shows the component UNCONFIGURED with a command controller
+active refuses the same way. On the arm the driver and the supervisor come from one
+`supervised.launch.py`, so restarting the driver means: stop that launch (Ctrl+C), fix the
+cable, `ros2 launch positronic_bringup supervised.launch.py` again, then activate. The new
+supervisor reads the fresh controller manager's latched activity. The clear without a
+supervisor restart is for a driver launched on its own.
 
 ## Interfaces and parameters
 
@@ -70,7 +88,8 @@ and mission node). Results on the arm: `docs/03_verification/safety_supervisor/`
 ## Known limits
 
 - **A dead serial line:** the halt goes through the driver; if its stop cannot reach the arm,
-  the arm finishes its last move.
+  the arm finishes its last move. The supervisor then waits for a driver restart before it
+  resumes (see "Halt and resume").
 - **The supervisor dying** (`kill -9`, a crash, a hang): the driver stops the arm by itself
   once the heartbeat has been missing for `supervisor_timeout_ms` (500 ms), with fault 4, and
   takes the component out of ACTIVE (#136). Until then the arm keeps moving: 500 ms plus a

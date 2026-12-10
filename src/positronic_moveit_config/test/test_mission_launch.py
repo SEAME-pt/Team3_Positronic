@@ -30,6 +30,12 @@
 # Follow-up prompt (PR #215 review):
 #   Compare the whole joint_limits.yaml with the node's robot_description_planning, read the
 #   installed yaml (the one the launch reads), and say why the private attribute is safe.
+# Follow-up prompt (#205):
+#   The node gets required_scene_objects: the ids of the installed planning_scene.yaml, in order.
+# Follow-up prompt (#232):
+#   The scaling goes to 1.0 for velocity and acceleration: check both.
+# Follow-up prompt (PR #247 review):
+#   At scaling 1.0 only the joints' limits bound the speed: check the six measured values.
 
 """
 Check the parameters mission.launch.py gives the mission node.
@@ -104,6 +110,32 @@ def test_mission_node_gets_all_of_joint_limits_yaml(mission_parameters, joint_li
         assert mission_parameters[key] == value, key
 
 
-def test_mission_node_velocity_scaling_is_0_3(mission_parameters):
-    """Check the value the arm was run with on 27 Nov (#214), so a change to it is seen here."""
-    assert mission_parameters[f'{PLANNING}.default_velocity_scaling_factor'] == 0.3
+def test_mission_node_scaling_is_1_0(mission_parameters):
+    """Check the scaling the arm was measured with in #232, so a change to it is seen here."""
+    assert mission_parameters[f'{PLANNING}.default_velocity_scaling_factor'] == 1.0
+    assert mission_parameters[f'{PLANNING}.default_acceleration_scaling_factor'] == 1.0
+
+
+ARM_JOINTS = ['joint2_to_joint1', 'joint3_to_joint2', 'joint4_to_joint3',
+              'joint5_to_joint4', 'joint6_to_joint5', 'joint6output_to_joint6']
+
+
+def test_mission_node_arm_limits_are_the_measured_ones(mission_parameters):
+    """Check every arm joint keeps the 0.26 rad/s and 2.0 rad/s^2 measured with a load (#232)."""
+    for joint in ARM_JOINTS:
+        prefix = f'{PLANNING}.joint_limits.{joint}'
+        assert mission_parameters[f'{prefix}.has_velocity_limits'] is True, joint
+        assert mission_parameters[f'{prefix}.max_velocity'] == 0.26, joint
+        assert mission_parameters[f'{prefix}.has_acceleration_limits'] is True, joint
+        assert mission_parameters[f'{prefix}.max_acceleration'] == 2.0, joint
+
+
+def test_mission_node_requires_the_objects_of_planning_scene_yaml(mission_parameters):
+    """Check the node refuses goals unless move_group has every object of the yaml (#205)."""
+    path = os.path.join(
+        get_package_share_directory('positronic_moveit_config'), 'config', 'planning_scene.yaml')
+    with open(path, encoding='utf-8') as file:
+        ids = [obj['id'] for obj in yaml.safe_load(file)['objects']]
+    assert ids == ['bench', 'wall_front', 'wall_back', 'wall_left', 'wall_right', 'roof']
+    # launch_ros evaluates a list parameter to a tuple
+    assert list(mission_parameters['required_scene_objects']) == ids

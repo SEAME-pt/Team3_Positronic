@@ -45,8 +45,13 @@ Pose goals (MoveIt and the mission's `GoToPose`, both modes) place the `tcp` fra
 ### Orientation
 Goal orientations refer to `tcp`'s axes:
 - **z**: approach direction, out of the gripper between the pads
+<<<<<<< HEAD
 - **x**: the same as `gripper_base`'s x
 - **y**: completes the right-handed frame (`gripper_base`'s −z)
+=======
+- **x**: `gripper_base`'s x without camera, its −x with camera (gripper mounted turned 180 deg)
+- **y**: completes the right-handed frame (`gripper_base`'s −z without camera, its z with camera)
+>>>>>>> origin/dev
 
 The axes are parallel to `joint6_flange`'s. Example: the gripper pointing straight down at the bench is `tcp` z along `g_base` −z, for instance the quaternion `x=1 y=0 z=0 w=0`.
 

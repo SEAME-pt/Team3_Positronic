@@ -27,6 +27,7 @@
   <exec_depend>positronic_bringup</exec_depend>
   <exec_depend>positronic_description</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>positronic_interfaces</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
@@ -41,7 +42,6 @@
   <test_depend>lifecycle_msgs</test_depend>
   <test_depend>sensor_msgs</test_depend>
   <test_depend>positronic_mission</test_depend>
-  <test_depend>positronic_interfaces</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

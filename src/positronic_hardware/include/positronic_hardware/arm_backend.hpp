@@ -27,6 +27,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "positronic_hardware/servo_gains.hpp"
+
 namespace positronic_hardware
 {
 
@@ -38,6 +40,15 @@ using JointPositions = std::array<double, NUM_JOINTS>;
 
 /// The six servo temperatures in degC, J1 first, as the arm reports them (one byte each).
 using ServoTemperatures = std::array<std::uint8_t, NUM_JOINTS>;
+
+/// One temperature reading with its number, so a reader can tell a new reading from a repeat
+/// (#243).
+struct TemperatureReading
+{
+  /// Counts the plausible readings from 1. 0: a backend that does not count (the fake arm).
+  std::uint64_t number{0};
+  ServoTemperatures celsius{};
+};
 
 inline constexpr std::uint8_t GRIPPER_CLOSED_VALUE{0};
 inline constexpr std::uint8_t GRIPPER_OPEN_VALUE{100};
@@ -98,6 +109,27 @@ struct ReliefEvent
   bool refused{false};
 };
 
+struct ServoGainsResult
+{
+  enum class Status : std::uint8_t
+  {
+    SKIPPED,
+    OK,
+    NO_ANSWER,
+    MISMATCH,
+    TIMEOUT,
+    INTERRUPTED
+  };
+  Status status{Status::SKIPPED};
+  int already_set{0};  // registers that already matched
+  int written{0};      // registers written and confirmed
+  // Where it failed, for the ERROR log:
+  std::size_t joint{0};  // 1-6
+  std::uint8_t address{0};
+  std::uint8_t expected{0};
+  std::uint8_t read{0};
+};
+
 /// Where the driver reads the joint angles from and sends the targets to.
 ///
 /// The plugin never knows whether it talks to the real serial port or to a stand-in: read()
@@ -150,6 +182,11 @@ public:
   /// the contract, so the plugin can log the deadline without knowing which backend it holds.
   static constexpr std::chrono::milliseconds REQUEST_TIMEOUT{300};
 
+  /// Servo gains need a bigger timeout because it can take up to 36 reads to start
+  /// Then a few writes and a few extra reads to confirm if it was applied
+  /// So the default REQUEST_TIMEOUT is just too short
+  static constexpr std::chrono::milliseconds SERVO_GAINS_TIMEOUT{5000};
+
   /// Stops the arm where it is and holds every target until power_on(). True when the arm
   /// acknowledged the stop within the deadline, false otherwise: the stop may have been lost,
   /// and the backend keeps resending it (#103). Called from a lifecycle transition, never from
@@ -180,9 +217,19 @@ public:
   /// loop.
   [[nodiscard]] virtual bool link_timed_out() const = 0;
 
-  /// The newest plausible temperatures of the six servos, or nullopt before the first one.
-  /// Non-blocking, safe from the control loop.
-  [[nodiscard]] virtual std::optional<ServoTemperatures> read_temperatures() const = 0;
+  /// The newest plausible temperatures of the six servos with the number of their reading, or
+  /// nullopt before the first one. Non-blocking, safe from the control loop.
+  [[nodiscard]] virtual std::optional<TemperatureReading> read_temperature_reading() const = 0;
+
+  /// The same temperatures without the number.
+  [[nodiscard]] std::optional<ServoTemperatures> read_temperatures() const
+  {
+    const std::optional<TemperatureReading> reading{read_temperature_reading()};
+    if (!reading.has_value()) {
+      return std::nullopt;
+    }
+    return reading->celsius;
+  }
 
   /// Set once a servo has reached the backend's temperature limit. By then the backend has
   /// already stopped the arm and powered its servos off, on its own, without waiting for the
@@ -226,6 +273,13 @@ public:
   [[nodiscard]] virtual ThreadScheduling request_priority([[maybe_unused]] int priority)
   {
     return {};
+  }
+
+  /// #160: reads every gain in `table`, writes the ones that differ, reads them back.
+  /// Lifecycle transitions only: it may wait up to SERVO_GAINS_TIMEOUT.
+  [[nodiscard]] virtual ServoGainsResult apply_servo_gains(const ServoGainsTable & /* table */)
+  {
+    return {};  // SKIPPED
   }
 };
 

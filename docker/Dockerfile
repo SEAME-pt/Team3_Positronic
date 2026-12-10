@@ -75,6 +75,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && pip3 install --no-cache-dir --no-deps opencv-python-headless==4.10.0.84
 
+# The RMW of every Positronic machine (#142): with Fast DDS, joint_state_broadcaster skipped
+# 333 ms of /joint_states each time an action client joined (#124). The image only installs it;
+# RMW_IMPLEMENTATION and CYCLONEDDS_URI are set where the containers start (compose.yaml,
+# the Makefile's NANO_RUN, docker/jetson/positronic-driver.service), so one variable rolls it back.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
+    && rm -rf /var/lib/apt/lists/*
+
 # ---------------------------------------------------------------------------
 # runtime target: core + the container user. Right after core, see the rules above.
 # ---------------------------------------------------------------------------

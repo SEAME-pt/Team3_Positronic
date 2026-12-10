@@ -87,10 +87,12 @@ build: ## colcon build
 # ROS_DOMAIN_ID is unset so the tests that talk over ROS (ament_add_ros_isolated_gtest) each get
 # a free domain: with it set (17, the arm's) they all share it and see each other's nodes (#144).
 # LOCALHOST: test nodes never discover anything on the network, like the arm's, whatever domain.
+# POSITRONIC_DDS_INTERFACE=lo: CycloneDDS on loopback (docker/cyclonedds.xml), so the tests need no
+# network interface in .env and run the same in CI, which has no Wi-Fi.
 TEST_JOBS ?= 4
 TEST_HANDLERS = $(if $(VERBOSE),,--event-handlers console_stderr-)
 test: ## colcon test, then a summary per package and each failure (VERBOSE: full output)
-	$(RUN) bash -c 'unset ROS_DOMAIN_ID; export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST; \
+	$(RUN) bash -c 'unset ROS_DOMAIN_ID; export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST POSITRONIC_DDS_INTERFACE=lo; \
 	  colcon test $(TEST_HANDLERS) --ctest-args -j$(TEST_JOBS); rc=$$?; \
 	  $(if $(VERBOSE),colcon test-result --verbose;) python3 scripts/summarize_tests.py --colcon-rc $$rc'
 
@@ -139,9 +141,16 @@ NANO_IMAGE    := positronic-runtime:nano
 NANO_PACKAGES := positronic_hardware positronic_bringup positronic_hil positronic_safety
 ROS_DOMAIN_ID ?= 17
 export ROS_DOMAIN_ID
+# CycloneDDS on every machine (#142), also in compose.yaml and docker/jetson/positronic-driver.service.
+# Rollback for one command: make RMW_IMPLEMENTATION=rmw_fastrtps_cpp nano-shell. On the Jetson the
+# interface is wlan0, the default of docker/cyclonedds.xml, so NANO_RUN doesn't set it.
+RMW_IMPLEMENTATION ?= rmw_cyclonedds_cpp
+export RMW_IMPLEMENTATION
 
 # --ulimit rtprio=99 as in docker/jetson/positronic-driver.service (#186): change both together.
-NANO_RUN = docker run --rm --network host --ipc host -e ROS_DOMAIN_ID=$(ROS_DOMAIN_ID) --ulimit rtprio=99 -v \$$HOME/$(NANO_DIR):/ws
+NANO_RUN = docker run --rm --network host --ipc host -e ROS_DOMAIN_ID=$(ROS_DOMAIN_ID) --ulimit rtprio=99 \
+  -e RMW_IMPLEMENTATION=$(RMW_IMPLEMENTATION) -e CYCLONEDDS_URI=file:///ws/docker/cyclonedds.xml \
+  -v \$$HOME/$(NANO_DIR):/ws
 
 .PHONY: nano-image nano-sync nano-build nano-shell nano-camera nano-service nano-packages
 
@@ -176,9 +185,11 @@ nano-camera: nano-sync ## Sync, then shell on the Jetson with the wrist camera o
 
 NANO_SERVICE := positronic-driver
 
+# The service has no copy of the repo, so the CycloneDDS file goes to /etc/positronic/ with it.
 nano-service: ## Install or update the boot service on the Jetson (asks for the Jetson sudo password)
-	scp docker/jetson/$(NANO_SERVICE).service $(NANO):/tmp/
+	scp docker/jetson/$(NANO_SERVICE).service docker/cyclonedds.xml $(NANO):/tmp/
 	ssh -t $(NANO) 'sudo install -m 644 /tmp/$(NANO_SERVICE).service /etc/systemd/system/ \
+	  && sudo install -D -m 644 /tmp/cyclonedds.xml /etc/positronic/cyclonedds.xml \
 	  && sudo systemctl daemon-reload \
 	  && sudo systemctl enable $(NANO_SERVICE) \
 	  && sudo systemctl restart $(NANO_SERVICE) \

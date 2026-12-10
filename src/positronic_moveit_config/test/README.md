@@ -12,7 +12,7 @@
   <a href="../../positronic_multiagent/README.md"><b>Forward &#8594;</b></a>
 </p>
 
-The pytest suite for the planning-scene loader, a check of `positronic_bringup`'s `mission.launch.py` and a launch test on the mission chain. It runs without a robot. The first three tests run without `move_group`; the integration check that a goal inside the bench is refused is a manual procedure.
+The pytest suite for the planning-scene loader and the `go_to_point.py` jog tool, a check of `positronic_bringup`'s `mission.launch.py` and a launch test on the mission chain. It runs without a robot. Every file but `test_mission_chain.py` runs without `move_group`; the integration check that a goal inside the bench is refused is a manual procedure.
 
 ## Files
 
@@ -20,7 +20,8 @@ The pytest suite for the planning-scene loader, a check of `positronic_bringup`'
 | :--- | :--- | :--- |
 | `test_planning_scene.py` | pytest checks for `scripts/planning_scene.py` | Loads the shipped YAML, verifies that every entry becomes a valid `CollisionObject` with one box primitive and one pose in `g_base`, checks the bench top at z = 0, the work-box inner faces just beyond the 0.28 m reach, the roof, and that `remove=true` switches every operation to `REMOVE`. |
 | `test_planning_scene_node.py` | pytest checks of the loader node against a fake `move_group` service | Runs the loader as in `main()` against a fake `/apply_planning_scene` in its own rclpy context, with a service name unique to the process. |
-| `test_mission_launch.py` | pytest check of positronic_bringup's `mission.launch.py` | Builds the mission node (nothing launched) and checks it gets `robot_description_planning` from `joint_limits.yaml`: every value, and the 0.3 velocity scaling (#214). Here, not in bringup, because this package already depends on bringup. |
+| `test_go_to_point.py` | pytest checks of the `scripts/go_to_point.py` jog tool, against a fake `/mission/go_to_pose` and a fake `/compute_fk` | The work box computed from the YAML (and moving with it), the input in cm from the jog zero (faces, NaN, ±inf, text), both goal kinds (free-planning mode 0 and straight-line mode 1) and the `line on`/`line off` toggle. Against the fakes, with the prompt fed from a list: a session goes to the zero, sends one goal per point, none for a refused one, and ends at the joint-zero pose; no server, a goal not accepted, STOPPED and a missing `/compute_fk` each print their own message; SIGINT during a goal sends the cancel and the prompt comes back (#207). |
+| `test_mission_launch.py` | pytest check of positronic_bringup's `mission.launch.py` | Builds the mission node (nothing launched) and checks it gets `robot_description_planning` from `joint_limits.yaml`: every value, velocity and acceleration scaling 1.0, and the measured limits of the six arm joints (#232). Here, not in bringup, because this package already depends on bringup. |
 | `test_mission_chain.py` | launch test of the mission chain on a fake driver | Launches the driver with backend:=fake, move_group without RViz, and the mission node, then configures and activates the node. One GoToPose goal ends OK, and a stop mid-motion ends STOPPED with the arm still (#104). |
 
 Run it through colcon:

@@ -1,0 +1,78 @@
+=== idle: 18903 cycles over 630.1 s, nominal 33.3 ms (30 Hz)
+  mean rate  30.00 Hz
+  cycle      mean 33.3  p50 33.3  p99 34.3  max 36.7 ms at 451.3 s
+  arrival    mean 33.3  p50 33.4  p99 38.1  max 93.3 ms
+  late 1.5x  0 periods above 50.0 ms
+  late 2x    0 periods above 66.7 ms
+  histogram of the cycle period:
+       30.0 to   30.3 ms  |                                                1
+       30.3 to   30.7 ms  |                                                0
+       30.7 to   31.0 ms  |                                                0
+       31.0 to   31.4 ms  |                                                0
+       31.4 to   31.8 ms  |                                                2
+       31.8 to   32.1 ms  |                                                24
+       32.1 to   32.5 ms  | #                                              195
+       32.5 to   32.8 ms  | #######                                        1595
+       32.8 to   33.2 ms  | #############                                  2919
+       33.2 to   33.5 ms  | ############################################## 10254
+       33.5 to   33.9 ms  | ###########                                    2516
+       33.9 to   34.3 ms  | #####                                          1207
+       34.3 ms and above  | #                                              189
+
+plot saved to docs/03_verification/timing_budget/figures/period_hist_idle_2026-12-03.png
+
+=== load: 3605 cycles over 120.1 s, nominal 33.3 ms (30 Hz)
+  mean rate  30.00 Hz
+  cycle      mean 33.3  p50 33.3  p99 33.4  max 33.5 ms at 45.3 s
+  arrival    mean 33.3  p50 33.3  p99 35.4  max 134.2 ms
+  late 1.5x  0 periods above 50.0 ms
+  late 2x    0 periods above 66.7 ms
+  histogram of the cycle period:
+       33.2 to   33.3 ms  |                                                1
+       33.3 to   33.3 ms  |                                                1
+       33.3 to   33.3 ms  |                                                2
+       33.3 to   33.3 ms  |                                                5
+       33.3 to   33.3 ms  | #                                              32
+       33.3 to   33.3 ms  | #####                                          121
+       33.3 to   33.3 ms  | ######################                         576
+       33.3 to   33.3 ms  | ############################################## 1180
+       33.3 to   33.3 ms  | #############################################  1159
+       33.3 to   33.4 ms  | ###############                                383
+       33.4 to   33.4 ms  | ###                                            71
+       33.4 to   33.4 ms  | #                                              37
+       33.4 ms and above  | #                                              36
+
+plot saved to docs/03_verification/timing_budget/figures/period_hist_load_2026-12-03.png
+
+=== steps: 2104 cycles over 70.1 s, nominal 33.3 ms (30 Hz)
+  mean rate  30.00 Hz
+  cycle      mean 33.3  p50 33.3  p99 34.3  max 34.9 ms at 16.5 s
+  arrival    mean 33.3  p50 33.4  p99 38.8  max 311.4 ms
+  late 1.5x  0 periods above 50.0 ms
+  late 2x    0 periods above 66.7 ms
+  histogram of the cycle period:
+       31.9 to   32.1 ms  |                                                2
+       32.1 to   32.3 ms  |                                                3
+       32.3 to   32.5 ms  | ##                                             29
+       32.5 to   32.7 ms  | ##                                             32
+       32.7 to   32.9 ms  | ######                                         119
+       32.9 to   33.1 ms  | #############                                  242
+       33.1 to   33.3 ms  | #####################                          382
+       33.3 to   33.5 ms  | ############################################## 851
+       33.5 to   33.7 ms  | #########                                      165
+       33.7 to   33.9 ms  | ##########                                     189
+       33.9 to   34.1 ms  | ##                                             39
+       34.1 to   34.3 ms  | ##                                             29
+       34.3 ms and above  | #                                              21
+  latency    20 samples of 20 steps, motion threshold 0.0035 rad
+    write() to first joint state change   mean 166.8  min 166.4  max 167.6 ms
+    publish to first joint state change   mean 195.5  min 189.9  max 198.9 ms
+
+plot saved to docs/03_verification/timing_budget/figures/period_hist_steps_2026-12-03.png
+
+| Run | cycles | duration s | mean ms | p50 ms | p99 ms | max ms | > 50.0 ms | > 66.7 ms |
+|---|---|---|---|---|---|---|---|---|
+| idle | 18903 | 630.1 | 33.3 | 33.3 | 34.3 | 36.7 | 0 | 0 |
+| load | 3605 | 120.1 | 33.3 | 33.3 | 33.4 | 33.5 | 0 | 0 |
+| steps | 2104 | 70.1 | 33.3 | 33.3 | 34.3 | 34.9 | 0 | 0 |
+

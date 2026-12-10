@@ -20,6 +20,7 @@
 
 #include "positronic_safety/safety_supervisor.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cinttypes>
 #include <cstdint>
@@ -155,7 +156,12 @@ SafetySupervisor::CallbackReturn SafetySupervisor::on_configure(
   if (!read_parameters()) {
     return CallbackReturn::FAILURE;
   }
+  // A cleanup and configure starts afresh, but must not forget a dead-link halt (#202).
+  const bool restart_needed = logic_.waits_for_driver_restart();
   logic_ = SupervisorLogic{};
+  if (restart_needed) {
+    logic_.need_driver_restart();
+  }
   heartbeat_watchdog_ = DeadlineWatchdog{config_.heartbeat_timeout};
   fault_watchdog_ = DeadlineWatchdog{config_.fault_timeout};
   fault_code_ = std::numeric_limits<double>::quiet_NaN();
@@ -176,6 +182,13 @@ SafetySupervisor::CallbackReturn SafetySupervisor::on_configure(
   diagnostics_subscription_ = create_subscription<DiagnosticArray>(
     "/diagnostics", rclcpp::QoS(10), [this](const DiagnosticArray & message) {
       on_diagnostics(message);
+    });
+  // Latched like the controller manager's publisher: a restarted driver's state arrives even
+  // if it changed before this subscription matched it.
+  activity_subscription_ = create_subscription<ControllerManagerActivity>(
+    config_.controller_manager + "/activity", rclcpp::QoS(1).reliable().transient_local(),
+    [this](const ControllerManagerActivity & message) {
+      on_activity(message);
     });
 
   // Latched: whoever subscribes later still gets the current status.
@@ -218,6 +231,14 @@ SafetySupervisor::CallbackReturn SafetySupervisor::on_activate(
 {
   if (logic_.mode() != Mode::STOPPED) {
     RCLCPP_ERROR(get_logger(), "A halt is still running. Activate again when it is over.");
+    return CallbackReturn::FAILURE;
+  }
+  if (logic_.waits_for_driver_restart()) {
+    RCLCPP_ERROR(
+      get_logger(),
+      "The serial link died during the last halt: the hardware component is unconfigured and "
+      "the command controllers may still be active, so a resume would send their old targets. "
+      "Restart the driver, then activate again.");
     return CallbackReturn::FAILURE;
   }
   if (heartbeat_watchdog_.expired(Clock::now())) {
@@ -269,6 +290,7 @@ SafetySupervisor::CallbackReturn SafetySupervisor::on_cleanup(
   heartbeat_subscription_.reset();
   fault_subscription_.reset();
   diagnostics_subscription_.reset();
+  activity_subscription_.reset();
   stop_service_.reset();
   hardware_client_.reset();
   switch_client_.reset();
@@ -321,6 +343,46 @@ void SafetySupervisor::on_diagnostics(const DiagnosticArray & message)
   driver_reason_ = *reason;
   if (!driver_reason_.empty()) {
     RCLCPP_ERROR(get_logger(), "The driver says why: %s.", driver_reason_.c_str());
+  }
+}
+
+void SafetySupervisor::on_activity(const ControllerManagerActivity & message)
+{
+  const auto & components = message.hardware_components;
+  const auto component =
+    std::find_if(components.begin(), components.end(), [this](const auto & candidate) {
+        return candidate.name == config_.hardware_component;
+    });
+  if (component == components.end()) {
+    return;
+  }
+  const std::uint8_t state = component->state.id;
+  const auto & stop = config_.controllers_to_stop;
+  const bool command_active = std::any_of(
+    message.controllers.begin(), message.controllers.end(), [&stop](const auto & controller) {
+      return controller.state.id == LifecycleState::PRIMARY_STATE_ACTIVE &&
+             std::find(stop.begin(), stop.end(), controller.name) != stop.end();
+    });
+  const bool lost = state == LifecycleState::PRIMARY_STATE_UNCONFIGURED ||
+    state == LifecycleState::PRIMARY_STATE_FINALIZED;
+  const bool restarted = state == LifecycleState::PRIMARY_STATE_INACTIVE && !command_active;
+
+  if (lost && command_active) {
+    // Also seen by a supervisor started or configured after the halt that left it so.
+    if (!logic_.waits_for_driver_restart()) {
+      RCLCPP_ERROR(
+        get_logger(),
+        "The hardware component is '%s' with a command controller still active: restart the "
+        "driver before you activate the supervisor.",
+        component->state.label.c_str());
+    }
+    logic_.need_driver_restart();
+  } else if (restarted && logic_.waits_for_driver_restart()) {
+    logic_.driver_restarted();
+    RCLCPP_INFO(
+      get_logger(),
+      "The hardware component is inactive and no command controller is active (driver "
+      "restarted): activate the supervisor to resume.");
   }
 }
 
@@ -496,7 +558,13 @@ void SafetySupervisor::on_mode_changed()
       RCLCPP_ERROR(get_logger(), "The resume failed: HALT (%s).", to_string(logic_.reason()));
       break;
     case Mode::STOPPED:
-      if (logic_.hardware_stopped()) {
+      if (logic_.waits_for_driver_restart()) {
+        RCLCPP_ERROR(
+          get_logger(),
+          "Stopped (%s), but the serial link died during the halt: the command controllers may "
+          "still be active. Restart the driver, then activate the supervisor.",
+          to_string(logic_.reason()));
+      } else if (logic_.hardware_stopped()) {
         RCLCPP_WARN(
           get_logger(), "Stopped (%s). Activate the supervisor to resume.",
           to_string(logic_.reason()));
@@ -567,7 +635,11 @@ void SafetySupervisor::on_hardware_answer(
   } else if (cannot_command) {
     // Expected on a link fault: the stop could not leave the port, so on_deactivate returned
     // ERROR and the component went to UNCONFIGURED. In that state it sends nothing to the arm:
-    // stopped for the supervisor. The next resume configures it again.
+    // stopped for the supervisor. But the controller manager will not switch controllers of a
+    // component that is neither INACTIVE nor ACTIVE, so the command controllers stay active,
+    // and a resume would let them write their old target (#202): no resume until the driver
+    // is restarted.
+    logic_.need_driver_restart();
     RCLCPP_WARN(
       get_logger(),
       "The hardware component is '%s', not inactive: its stop did not reach the arm (link "

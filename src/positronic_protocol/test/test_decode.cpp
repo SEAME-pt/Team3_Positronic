@@ -45,6 +45,11 @@
 //   reported.
 // Follow-up prompt (#170, the simplification):
 //   One test of angle_from_steps: the recorded poll of get_angles_19 adds no mutant to it.
+// Follow-up prompt (#160, servo gains):
+//   get_servo_data (0x53) answers FE FE 03 53 <value> FA and set_servo_data (0x52) acks
+//   FE FE 03 52 01 FA, both decoded by decode_ack: a clean reply, 255 passed on as a value, the
+//   write ack, the recorded reply behind the servo-bus traffic, a read reply is not a write ack,
+//   and a reply cut at every position.
 
 #include <gtest/gtest.h>
 
@@ -770,4 +775,115 @@ TEST(DecodeServoStatus, AngleFromSteps)
   EXPECT_EQ(pp::angle_from_steps(0, 0), 18000);
   EXPECT_EQ(pp::angle_from_steps(4095, 0), -17991);
   EXPECT_EQ(pp::angle_from_steps(0, 2), -18000);
+}
+
+// ---------------------------------------------------------------------------
+// decode_ack on get/set_servo_data (#160)
+// ---------------------------------------------------------------------------
+
+/// get_servo_data_j1_r21 of test/data/frames_servo_data_20261205_115157.txt: the Atom reads
+/// register 21 of servo 1 on the servo bus (FF FF 01 04 02 15 01 E2), the servo answers 15
+/// (FF FF 01 03 00 0F EC), then the Atom replies to us with FE FE 03 53 0F FA.
+const Bytes RECORDED_SERVO_DATA_RX{
+  parse_hex("ff ff 01 04 02 15 01 e2 ff ff 01 03 00 0f ec fe fe 03 53 0f fa")};
+
+/// The ack of set_servo_data_j5_r21_same_25, same capture, after the Atom unlocked the EPROM,
+/// wrote register 21 and locked it again on the servo bus.
+const Bytes RECORDED_SERVO_WRITE_RX{
+  parse_hex("ff ff 05 04 03 37 00 bc ff ff 05 02 00 f8 ff ff 05 04 03 15 19 c5 ff ff 05 02 00 f8 "
+            "ff ff 05 04 03 37 01 bb ff ff 05 02 00 f8 fe fe 03 52 01 fa")};
+
+TEST(DecodeServoData, ReadReply)
+{
+  const Bytes rx{parse_hex("fe fe 03 53 0f fa")};
+  const auto result{pp::decode_ack(view_of(rx), pp::CommandId::GET_SERVO_DATA)};
+  ASSERT_EQ(result.status, pp::DecodeStatus::FOUND);
+  EXPECT_EQ(result.value, 15);
+  EXPECT_EQ(result.consumed, 6U);
+  EXPECT_EQ(result.rejected, 0U);
+}
+
+TEST(DecodeServoData, ReadReplyEdgeValues)
+{
+  // The value byte is passed on as it is. 255 is what the Atom answers when the servo did not
+  // (get_servo_data_j1_r99_not_in_table): telling it apart from a value is the driver's job.
+  for (const char * frame : {"fe fe 03 53 00 fa", "fe fe 03 53 fe fa", "fe fe 03 53 ff fa"}) {
+    const Bytes rx{parse_hex(frame)};
+    const auto result{pp::decode_ack(view_of(rx), pp::CommandId::GET_SERVO_DATA)};
+    ASSERT_EQ(result.status, pp::DecodeStatus::FOUND) << frame;
+    EXPECT_EQ(result.value, rx.at(4)) << frame;
+  }
+}
+
+TEST(DecodeServoData, WriteAck)
+{
+  const Bytes rx{parse_hex("fe fe 03 52 01 fa")};
+  const auto result{pp::decode_ack(view_of(rx), pp::CommandId::SET_SERVO_DATA)};
+  ASSERT_EQ(result.status, pp::DecodeStatus::FOUND);
+  EXPECT_EQ(result.value, 1);
+  EXPECT_EQ(result.consumed, 6U);
+}
+
+TEST(DecodeServoData, RecordedReadBehindServoBus)
+{
+  const auto result{pp::decode_ack(view_of(RECORDED_SERVO_DATA_RX), pp::CommandId::GET_SERVO_DATA)};
+  ASSERT_EQ(result.status, pp::DecodeStatus::FOUND);
+  EXPECT_EQ(result.value, 15);
+  EXPECT_EQ(result.consumed, RECORDED_SERVO_DATA_RX.size());
+}
+
+TEST(DecodeServoData, RecordedWriteAckBehindServoBus)
+{
+  const auto result{
+    pp::decode_ack(view_of(RECORDED_SERVO_WRITE_RX), pp::CommandId::SET_SERVO_DATA)};
+  ASSERT_EQ(result.status, pp::DecodeStatus::FOUND);
+  EXPECT_EQ(result.value, 1);
+  EXPECT_EQ(result.consumed, RECORDED_SERVO_WRITE_RX.size());
+}
+
+TEST(DecodeServoData, ReadReplyIsNotAWriteAck)
+{
+  // Same shape, other command: neither is mistaken for the other.
+  const Bytes read{parse_hex("fe fe 03 53 0f fa")};
+  const auto as_write{pp::decode_ack(view_of(read), pp::CommandId::SET_SERVO_DATA)};
+  EXPECT_EQ(as_write.status, pp::DecodeStatus::NOT_FOUND);
+  EXPECT_EQ(as_write.rejected, 1U);
+
+  const Bytes write{parse_hex("fe fe 03 52 01 fa")};
+  const auto as_read{pp::decode_ack(view_of(write), pp::CommandId::GET_SERVO_DATA)};
+  EXPECT_EQ(as_read.status, pp::DecodeStatus::NOT_FOUND);
+  EXPECT_EQ(as_read.rejected, 1U);
+}
+
+TEST(DecodeServoData, EchoOfRequestIsNotAReply)
+{
+  // The request itself (FE FE 04 53 ...) has another LEN: it is never read as the reply.
+  const Bytes echo{parse_hex("fe fe 04 53 01 15 fa")};
+  EXPECT_NE(
+    pp::decode_ack(view_of(echo), pp::CommandId::GET_SERVO_DATA).status, pp::DecodeStatus::FOUND);
+  const Bytes write_echo{parse_hex("fe fe 05 52 05 15 19 fa")};
+  EXPECT_NE(
+    pp::decode_ack(view_of(write_echo), pp::CommandId::SET_SERVO_DATA).status,
+    pp::DecodeStatus::FOUND);
+}
+
+TEST(DecodeServoData, EveryCutPosition)
+{
+  // A reply split by the UART: every prefix waits for more, the whole frame is found.
+  const Bytes frame{parse_hex("fe fe 03 53 0f fa")};
+  for (std::size_t cut{1}; cut < frame.size(); ++cut) {
+    const auto result{pp::decode_ack(prefix_of(frame, cut), pp::CommandId::GET_SERVO_DATA)};
+    EXPECT_EQ(result.status, pp::DecodeStatus::NEED_MORE_DATA) << "cut " << cut;
+    EXPECT_EQ(result.consumed, 0U) << "cut " << cut;
+  }
+  EXPECT_EQ(
+    pp::decode_ack(view_of(frame), pp::CommandId::GET_SERVO_DATA).status, pp::DecodeStatus::FOUND);
+}
+
+TEST(DecodeServoData, EmptyBuffer)
+{
+  const Bytes empty{};
+  const auto result{pp::decode_ack(view_of(empty), pp::CommandId::GET_SERVO_DATA)};
+  EXPECT_EQ(result.status, pp::DecodeStatus::NOT_FOUND);
+  EXPECT_EQ(result.consumed, 0U);
 }
