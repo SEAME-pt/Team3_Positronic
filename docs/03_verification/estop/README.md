@@ -10,6 +10,9 @@ three times on 4 December for #236, with CycloneDDS, and
 [After the halt](#after-the-halt-servo-1-goes-on-to-the-last-target-236) says why J1 goes on
 after every halt.
 
+On 10 December every case ran once more on the arm, in front of members of the team, on `dev`
+with CycloneDDS on both machines: [Live rehearsal](#live-rehearsal-10-december).
+
 In every trial J1 moves 20 deg out from where it stands (about 1 deg) and back, at about
 5 deg/s, and the fault comes 1.5 s after the move is sent. In the two bad-data cases the script
 moves J1 itself, by steps of 0.17 deg at 30 Hz.
@@ -287,6 +290,41 @@ move to the old goal before it takes a goal behind it, with acceleration 0 or 15
   again) and two bytes are refused. So the fix wrote the acceleration, then the low byte of the
   goal.
 
+## Live rehearsal, 10 December
+
+The rehearsal the issue asks for, in front of members of the team: every case once, the mission
+node twice, 8 trials. `dev` at f66b735, built on the laptop and on the Jetson, CycloneDDS with
+`docker/cyclonedds.xml` on both, `ROS_DOMAIN_ID` 52, `thermal_park:=false`, no serial tap, the
+Enter given by the runner. The scripts are those here. The driver wrote the servo gains of
+`servo_gains.yaml` (#160) at activate: the trials of 3 and 4 December had the factory gains.
+Between the trials the arm went to the rest pose. The hottest servo was at 42 to 43 degC.
+
+| Case | n | Exit code | Halt decided | Arm at rest | Travel from the fault | Travel after the halt | Supervisor at the end |
+|---|---|---|---|---|---|---|---|
+| Stop command | 1 | 0 | 55 | 365 | 1.06 | 0.62 | STOPPED, STOP_SERVICE |
+| `move_group` killed, then a stop command | 1 | 0 | 17 after the stop | 297 after the stop | 0.61 from the stop | 0.61 | STOPPED, STOP_SERVICE |
+| Mission node killed | 2 | 0 | 375, 554 | 642, 720 | 2.55, 3.07 | 0.71, 0.79 | STOPPED, HEARTBEAT_LOST |
+| Link down for 5 s | 1 | 0 | 304 after the last heartbeat | 328 after the halt | 2.72 | 0.61 | STOPPED, HEARTBEAT_LOST |
+| Bad data: J1 commanded to 173 deg | 1 | 0 | 45 | not measured, no tap. Last `/joint_states` at 45 | 0.44 up to the last `/joint_states` | not measured | STOPPED, FAULT_DATA_LOST |
+| Bad data: NaN | 1 | 0 | dropped in 4 | no halt | 0.88 | no halt | MONITORING |
+| Supervisor killed | 1 | 0 | 521 | not measured, no tap. Last `/joint_states` at 488 | 2.38 up to the last `/joint_states` | not measured | killed by the script |
+
+- Every trial ended as the issue asks: the halt by the expected part, with the expected reason,
+  the NaN dropped and the arm held.
+- Outside the values of 3 and 4 December: halt decided for the stop (55, against 4 to 51),
+  `move_group` (17 after the stop, against 4 to 5), the mission node (375 and 554, against 280
+  to 313) and the limit (45, against 28 to 38); the arm at rest in one mission node trial (720,
+  against 518 to 702); the travel from the fault for the link (2.72, against 2.11 to 2.64) and
+  the NaN (0.88, against 0.43 to 0.79). One or two trials of each, with another build and other
+  servo gains: no cause is drawn from them.
+- Halt decided is taken on the laptop when the log line arrives on `/rosout`, so it includes the
+  trip over the Wi-Fi. On the Jetson, `halt_latency.py` puts the two mission node halts 317 and
+  309 ms after the last heartbeat, for a timeout of 300.
+- The first try of the stop case stopped before the fault: the laptop's containers had no
+  `RMW_IMPLEMENTATION`, so they ran Fast DDS next to CycloneDDS on the Jetson. The topics
+  passed, `ros2 lifecycle set /safety_supervisor activate` got no answer. With CycloneDDS on the
+  laptop too it ran. Both machines must run the same RMW.
+
 ## How a trial runs
 
 1. The driver is stopped and the arm is sent to the rest pose with pymycobot, at speed 8.
@@ -328,6 +366,7 @@ python3 scripts/fault/stop.py
 | `2026-12-04_cyclonedds.txt`, `2026-12-04_cyclonedds_halts.csv` | The trials with CycloneDDS, as the two files above. |
 | `2026-12-03_stop_on_wire.csv` | The stop frame on the serial tap for the mission node, supervisor and limit trials: the last send before it, the end of its ack, when servo 1 stood still within one step and how far it went. |
 | `2026-12-04_driver_killed.txt`, `2026-12-04_driver_killed_halts.csv` | The three driver-killed trials: the lines the script printed, and the lines of `halt_latency.py`. There `halt_ms` counts up to STOPPED, after the three requests of 500 ms. |
+| `2026-12-10_live.txt`, `2026-12-10_live_halts.csv` | The live rehearsal of 10 December, as the two files of 4 December (a `case` and a `trial` column first in the halts). |
 
 The bags, the driver logs, the taps and the table per trial of the bound (#236) are evidence
 for the pull request, not for the repository.
