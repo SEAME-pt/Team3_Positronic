@@ -10,7 +10,8 @@ project(positronic_moveit_config)
 find_package(ament_cmake REQUIRED)
 
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
-install(PROGRAMS scripts/planning_scene.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/planning_scene.py scripts/go_to_point.py
+  DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
@@ -25,6 +26,8 @@ if(BUILD_TESTING)
 
   # The mission node gets robot_description_planning from joint_limits.yaml (#214).
   ament_add_pytest_test(test_mission_launch test/test_mission_launch.py TIMEOUT 60)
+  # The terminal client of the mission node, against a fake action server (#207).
+  ament_add_pytest_test(test_go_to_point test/test_go_to_point.py TIMEOUT 120)
 
   # The mission chain on the fake arm: one goal OK, one stopped mid-motion, issue #104
   # Isolated: a ROS_DOMAIN_ID of its own, so it cannot reach the Jetson (#144).

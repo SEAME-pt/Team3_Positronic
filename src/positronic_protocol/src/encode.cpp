@@ -93,6 +93,23 @@ SendAnglesData send_angles_data(const JointAngles & angles, std::uint8_t speed) 
   return data;
 }
 
+bool validate_input(std::uint8_t joint, std::uint8_t address, std::uint8_t value)
+{
+  // joint must be 1-6
+  // address must be 21, 22, 23, 24, 26, 27
+  // values are 0-254 or 0-16 if 26 / 27
+  if (joint < 1 || joint > 6) {
+    return false;
+  }
+  if (address < 21 || address > 27 || address == 25) {
+    return false;
+  }
+  if (value == 255 || (value > 16 && (address == 26 || address == 27))) {
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 Frame encode_power_on() noexcept
@@ -136,6 +153,23 @@ Frame encode_get_servo_temps() noexcept
 Frame encode_get_gripper_value() noexcept
 {
   return build_frame(CommandId::GET_GRIPPER_VALUE, std::array<std::uint8_t, 0>{});
+}
+
+std::optional<Frame> encode_get_servo_data(std::uint8_t joint, std::uint8_t address) noexcept
+{
+  if (joint < 1 || joint > 6) {
+    return std::nullopt;
+  }
+  return build_frame(CommandId::GET_SERVO_DATA, std::array<std::uint8_t, 2>{joint, address});
+}
+
+std::optional<Frame> encode_set_servo_data(
+  std::uint8_t joint, std::uint8_t address, std::uint8_t value) noexcept
+{
+  if (!validate_input(joint, address, value)) {
+    return std::nullopt;
+  }
+  return build_frame(CommandId::SET_SERVO_DATA, std::array<std::uint8_t, 3>{joint, address, value});
 }
 
 std::optional<Frame> encode_set_gripper_value(std::uint8_t value, std::uint8_t speed) noexcept

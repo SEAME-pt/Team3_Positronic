@@ -1,0 +1,11 @@
+# Servo gains written by the driver at startup (#160).
+# Chosen on 7 Dec 2026: docs/03_verification/servo_gains/data/servo_params_chosen_20261207.json
+# Start force of J4 20 and J5 10 (was 10 and 0) from #232: with them all joints moving together
+# at 15 deg/s ran 3 of 3, where J4 aborted with 10 (docs/03_verification/moveit_speed).
+# P, D, I, start_force: 0-254. dead_zone_cw / dead_zone_ccw: 0-16 steps.
+joint_1: {p: 24, d: 20, i: 0, start_force: 20, dead_zone_cw: 1, dead_zone_ccw: 1}
+joint_2: {p: 32, d: 8,  i: 0, start_force: 20, dead_zone_cw: 1, dead_zone_ccw: 1}
+joint_3: {p: 32, d: 8,  i: 0, start_force: 20, dead_zone_cw: 1, dead_zone_ccw: 1}
+joint_4: {p: 28, d: 25, i: 0, start_force: 20, dead_zone_cw: 1, dead_zone_ccw: 1}
+joint_5: {p: 28, d: 25, i: 0, start_force: 10, dead_zone_cw: 1, dead_zone_ccw: 1}
+joint_6: {p: 28, d: 25, i: 0, start_force: 20, dead_zone_cw: 1, dead_zone_ccw: 1}

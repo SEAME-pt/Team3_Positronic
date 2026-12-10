@@ -69,6 +69,8 @@ struct HardwareConfig
   int send_speed{SerialArm::DEFAULT_SEND_SPEED};
   /// SCHED_FIFO priority asked for the serial thread, 0 to 49; 0 asks nothing (#186).
   int serial_priority{SERIAL_THREAD_PRIORITY};
+  /// YAML with the servo gains written at activate (#160); empty: left as they are.
+  std::string servo_gains_file;
 };
 
 /// The config read from the URDF, or the reason it was refused: exactly one of the two is set.

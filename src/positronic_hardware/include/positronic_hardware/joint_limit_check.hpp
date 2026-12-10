@@ -125,6 +125,38 @@ inline constexpr double LIMIT_TOLERANCE{1e-6};
   return check_command(values, limits, tolerance);
 }
 
+/// #206: true when every joint of `pose` is finite and inside its limit widened by `margin` at
+/// both ends, the ends included. For a pose read from the arm, not a command: a servo can stop
+/// a little short of or past a limit, so the margin is measured on the arm (hardware README).
+/// NaN and +-inf are refused first, as in check_command. Pure, no allocation, no exception.
+[[nodiscard]] inline bool pose_in_range(
+  const JointPositions & pose, const PositionLimits & limits, double margin) noexcept
+{
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    const double value{pose.at(i)};
+    const PositionLimit & limit{limits.at(i)};
+    if (!std::isfinite(value) || value < limit.lower - margin || value > limit.upper + margin) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// #206: true when no joint of `pose` is further than `max_step` from the same joint of
+/// `reference`, exactly `max_step` included. A NaN or an infinity on either side is a step too
+/// far: `!(step <= max_step)` is true for NaN, where `step > max_step` would let it through.
+[[nodiscard]] inline bool pose_within_step(
+  const JointPositions & pose, const JointPositions & reference, double max_step) noexcept
+{
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    const double step{std::abs(pose.at(i) - reference.at(i))};
+    if (!(step <= max_step)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// True when one limit is usable: both ends finite and lower < upper.
 [[nodiscard]] inline bool limit_valid(const PositionLimit & limit) noexcept
 {

@@ -152,6 +152,12 @@ def generate_launch_description():
     load_relief = DeclareLaunchArgument(
         'load_relief', default_value='',
         description='true or false: relieve a still joint pushing short of its target.')
+    # #160: servo gains of performance, new PID values.
+    servo_gains_file = DeclareLaunchArgument(
+        'servo_gains_file',
+        default_value=PathJoinSubstitution(
+            [FindPackageShare('positronic_bringup'), 'config', 'servo_gains.yaml']),
+        description='YAML of the servo gains written at activate (#160); empty: left as they are.')
     # #133: the firmware speed of every send_angles. Another speed is another launch.
     send_speed = DeclareLaunchArgument(
         'send_speed', default_value='',
@@ -200,6 +206,7 @@ def generate_launch_description():
             ' load_relief:=', LaunchConfiguration('load_relief'),
             ' send_speed:=', LaunchConfiguration('send_speed'),
             ' serial_priority:=', LaunchConfiguration('serial_priority'),
+            ' servo_gains_file:=', LaunchConfiguration('servo_gains_file'),
         ]),
         value_type=str)
 
@@ -304,6 +311,7 @@ def generate_launch_description():
         tracking_error_ms,
         supervisor_timeout_ms,
         load_relief,
+        servo_gains_file,
         send_speed,
         serial_priority,
         update_rate,

@@ -302,12 +302,13 @@ says which one.
 | `pose_from_poll`        | `true`         | `true`, `false`      | The pose from the Atom's own poll of the servos, published when its sync-write closes, and the send right after the controller's `write()` (#170); the runs on the arm are in `docs/03_verification/write_sweep`. `false` is the #150 turn: a `get_angles` every turn, the period from the thread's clock |
 | `echo_timeout_ms`       | `60`           | 20 to 80             | Longest wait after a `send_angles` for the Atom's sync-write to the servos, which ends the turn's wait (#150). The sync-write ends 19 ms after the send at p50, 28 at p99, once 54. At 60, two lost replies after it come to ~196 ms at worst with their 8 ms drains, under the 200 ms link timeout (#35); at 80 they trip it. Until #150 every send was followed by a fixed wait, `send_settle_ms`; `SerialTiming::send_settle` (30 ms) is now only the wait after the gripper's `set_gripper_value`. |
 | `servo_temp_limit_c`    | `65`           | 30 to 65             | A servo at or above this temperature for 1 s stops the arm and powers it off. Only lower, to test the cut |
-| `tracking_error_deg`    | `8`            | 1 to 45              | Degrees a joint may be from the last target on the wire before the time counts (#103). Keep it wider than the controller's trajectory tolerance (5 deg), so the controller aborts first |
+| `tracking_error_deg`    | `8`            | 1 to 45              | Degrees a joint may be from the last target on the wire before the time counts (#103). Keep it wider than the controller's trajectory tolerance (5 deg, 7 on joint 4), so the controller aborts first |
 | `tracking_error_ms`     | `300`          | 50 to 5000           | Milliseconds a joint may stay over `tracking_error_deg`, while active, before fault 2: the arm did not follow the command (#103) |
 | `supervisor_timeout_ms` | `500`          | 0 to 5000            | Dead-man check (#136): no heartbeat from the safety supervisor for this long, while active, is fault 4. 0 turns the check off. See Dead-man check |
 | `load_relief`           | `true`         | `true`, `false`      | Sends a still joint pushing short of its target where it stands (#183, see Load relief) |
 | `send_speed`            | `30`           | 1 to 100             | Speed byte of every `send_angles`: a speed cap, 1.5 deg/s per unit and never below 26.4 deg/s ([ADR 0008](../../docs/02_architecture/adr/0008-send-speed-default-30.md)). Fixed while the driver runs: another speed is another launch. Before every `power_on` the driver also sends fresh mode 1 (`0x16 01`), so the arm streams whatever mode it woke up in |
 | `serial_priority`       | `45`           | 0 to 49              | SCHED_FIFO priority asked for the serial thread; 0 asks nothing. The container needs an rtprio ulimit (#186, see Thread priority) |
+| `servo_gains_file`      | empty          | empty, or a readable YAML file | #160: the gains each servo must hold (see Servo gains). Empty turns the check off. `driver.launch.py` passes `positronic_bringup/config/servo_gains.yaml` |
 
 The default backend is `serial` on purpose: a URDF that forgets the parameter on the robot fails
 loudly if the port cannot be opened, instead of silently showing a fake arm that stands still.
@@ -319,10 +320,13 @@ line of `describe()`. The list of known names and the "Known: ..." error follow 
 Then its test in `test_parameters`, and in `positronic_real.urdf.xacro` an empty `xacro:arg` and
 a `driver_param` line, and in `driver.launch.py` a launch argument with an empty default, as for
 every other parameter (#163, #150). The default lives only here: the xacro writes the `<param>`
-only when the argument is set, so a default there would win over this one. The one exception is
-`supervisor_timeout_ms`, 0 in `driver.launch.py`: that launch alone has no supervisor, and with
-the check on the arm would never activate (a mode, not a tuned value). `supervised.launch.py`
-sets 500. The default here stays 500, so a URDF that forgets the parameter gets the check.
+only when the argument is set, so a default there would win over this one. The two exceptions
+are `supervisor_timeout_ms`, 0 in `driver.launch.py`: that launch alone has no supervisor, and
+with the check on the arm would never activate (a mode, not a tuned value). `supervised.launch.py`
+sets 500. The default here stays 500, so a URDF that forgets the parameter gets the check. And
+`servo_gains_file`, the shipped `positronic_bringup/config/servo_gains.yaml` in
+`driver.launch.py` (#160), so the arm always runs on the chosen gains; the driver's own default
+stays empty, and an empty argument turns the check off.
 
 ## Load relief (#183)
 
@@ -336,6 +340,56 @@ unfollowed-command check sees what was sent. A joint that holds a weight keeps a
 relief (J4, 21 Nov 2026: 62, against 106 with its command): only the torque off takes that heat
 away. It may sink about as far as it stood short, no further, since the servo holds the new
 goal; the relief stays, as the command would push it back to 106. It needs the frames of the poll: with `pose_from_poll` false nothing is relieved.
+
+## Servo gains (#160)
+
+The driver makes sure every servo holds the gains chosen for the arm, not the factory ones. Why
+these values, and the runs on the arm before and after, are in `docs/03_verification/servo_gains`.
+
+**The file.** `servo_gains_file`, YAML, `joint_1` to `joint_6`, each with the six keys:
+
+```yaml
+joint_5: {p: 32, d: 8, i: 2, start_force: 25, dead_zone_cw: 3, dead_zone_ccw: 3}
+```
+
+| Key | Register | Accepted |
+|---|---|---|
+| `p`, `d`, `i` | 21, 22, 23 | 0 to 254 |
+| `start_force` | 24 | 0 to 254 |
+| `dead_zone_cw`, `dead_zone_ccw` | 26, 27 | 0 to 16 (steps of 360/4096 deg) |
+
+A joint left out of the file is not touched. An unknown joint or key, a missing key, a value out
+of range or not a whole number, broken YAML or a missing file makes `on_init` fail with the
+reason (`parse_servo_gains()`).
+
+**The check.** In `on_activate`, after the temperatures and before `power_on`, so no target goes
+out while it runs. The servos have torque only after a deactivate (a stop holds the pose); a
+register that differs then changes how that joint holds at once. `apply_servo_gains()` hands it to the serial thread and
+waits up to `SERVO_GAINS_TIMEOUT` (5 s). For each register of each joint in the file, the thread
+reads it (`get_servo_data`, 3 tries; 255 is the Atom's "the servo did not answer"); a value equal
+to the file's is left alone, any other is written (`set_servo_data`, acknowledged) and read back
+`SerialTiming::servo_write_settle` (50 ms) after the ack. On the servo bus the Atom unlocks the
+EPROM (register 55), writes the value and locks it again, then acks on the serial link (recorded
+on 5 Dec 2026 for a write of the value already held). Still, with the read-back sent right after
+the ack, the first launches on the arm lost a write and left J1's lock open (7 Dec 2026); with
+the wait, the 28 writes from factory values all held and the check took 1.85 s
+(`docs/03_verification/servo_gains`). 50 ms is the pause of `servo_params.py`, which never lost
+a write. With all 36 registers written the check stays well under 5 s. It stops at the first
+failure, with the joint, the register, the value wanted and the value read:
+
+| Result | Meaning | `on_activate` |
+|---|---|---|
+| `OK` | Every register holds its value: N were already set, M written and confirmed | INFO, goes on to `power_on` |
+| `SKIPPED` | The backend has no servos (`FakeArm`) | INFO, goes on |
+| `NO_ANSWER` | No reply after 3 tries, 255, or a write not acknowledged | ERROR, not activated |
+| `MISMATCH` | The read-back differs from what was written | ERROR, not activated |
+| `INTERRUPTED` | A halt landed during the check | ERROR, not activated |
+| `TIMEOUT` | Not done within 5 s: the request is withdrawn, the thread stops after the register in flight. Also returned at once to a call made while that register is still running | ERROR, not activated |
+
+**The gains persist.** The Atom writes them to the servo's EPROM: they survive a power cycle. On an
+arm already tuned the check is 36 reads and no write, so the EPROM is written only when a value
+differs. A power cycle does not bring the factory values back:
+`docs/03_verification/servo_gains/tools/servo_params.py restore` does.
 
 ## Measured fake arm (#122)
 
@@ -395,10 +449,10 @@ The component is not a ROS node: its state changes with
 
 | Transition  | What happens                                                                     |
 |-------------|----------------------------------------------------------------------------------|
-| `on_init`   | Checks the joints, reads the joint limits from the URDF (#34), checks the parameters. With `supervisor_timeout_ms` above 0, subscribes to the supervisor's heartbeat, and fails if the component has no ROS node to do it with (#136). |
+| `on_init`   | Checks the joints, reads the joint limits from the URDF (#34), checks the parameters. With `supervisor_timeout_ms` above 0, subscribes to the supervisor's heartbeat, and fails if the component has no ROS node to do it with (#136). With `servo_gains_file` set, reads and checks it, and fails with the reason (the joint, the key, the range) if it is refused (#160). |
 | `on_configure` | Drops a backend left over from an earlier error, then creates a new one. `serial` opens and locks the port and starts the thread; fails if the port cannot be opened. States are set to NaN ("unknown"). |
 | `read()` (inactive or active) | Publishes position and velocity once the arm has answered, with the age of that pose in `driver/pose_age_s` (#120); until then the states stay NaN. Once the serial thread has cut the arm for an overheat, latches `driver/fault_code` = 3 and returns ERROR (see Servo over-temperature); while active, temperatures stale for 10 s halt the arm and return ERROR. While active, a link silent for over 200 ms latches `driver/fault_code` = 1 and stops the arm (#35). While active, a joint further than `tracking_error_deg` from its target for `tracking_error_ms` latches `driver/fault_code` = 2 and stops the arm (#103). While active, no heartbeat from the supervisor for `supervisor_timeout_ms` latches `driver/fault_code` = 4, stops the arm and returns ERROR (#136). The temperatures are checked first, so an overheat is not reported as the link timeout that its power off causes. Publishes the latched fault code every cycle. |
-| `on_activate` | First waits up to `supervisor_timeout_ms` for a heartbeat from the supervisor and fails without one (#136). Then waits up to 1 s for the arm's first reply and fails if none comes ("Is it powered and on /dev/ttyTHS1?"). Then refuses an arm that stands outside its joint limits (#34). Then waits up to 2 s for the first servo temperatures and refuses an arm that does not report them or has a servo within 5 degC of `servo_temp_limit_c`. Then sends fresh mode 1 and `power_on`, so the servos hold their pose, and fails if the `power_on` was not acknowledged within 300 ms; a missing fresh mode ack is logged with the INFO line "Fresh mode 1 before power_on: N sent, M acknowledged since configure" (#133), not fatal. Every command starts at the measured pose: the first thing a controller sees is "stay where you are". Refuses a link that went silent since the first reply (#35). The only place a latched fault is cleared. |
+| `on_activate` | First waits up to `supervisor_timeout_ms` for a heartbeat from the supervisor and fails without one (#136). Then waits up to 1 s for the arm's first reply and fails if none comes ("Is it powered and on /dev/ttyTHS1?"). Then refuses an arm that stands outside its joint limits (#34). Then waits up to 2 s for the first servo temperatures and refuses an arm that does not report them or has a servo within 5 degC of `servo_temp_limit_c`. Then, with `servo_gains_file` set, reads the gain registers of every joint in the file, writes the ones that differ and reads each write back, within 5 s (#160, see Servo gains); refuses to activate if a servo does not answer, a write is not acknowledged, a value does not stick or the time runs out, and logs the INFO line "Servo gains: N already set, M written" otherwise. Then sends fresh mode 1 and `power_on`, so the servos hold their pose, and fails if the `power_on` was not acknowledged within 300 ms; a missing fresh mode ack is logged with the INFO line "Fresh mode 1 before power_on: N sent, M acknowledged since configure" (#133), not fatal. Every command starts at the measured pose: the first thing a controller sees is "stay where you are". Refuses a link that went silent since the first reply (#35). The only place a latched fault is cleared. |
 | `write()` (active only) | Checks the six commands against the joint limits (#34); a bad one is not sent, the arm gets a stop and `write()` returns ERROR. Otherwise hands the newest command to the serial thread. Returns at once when the component is not active, so no command reaches the arm while inactive, and also while a fault is latched (#35). |
 | `on_deactivate` | Sends a stop: the arm halts where it is, and the serial thread holds every target until the next activate. Returns ERROR if the arm did not acknowledge the stop within 300 ms (#103): the thread keeps resending it meanwhile, but a component that cannot confirm the arm stopped must not stay active. |
 | `on_error` | Reached from any transition that returned ERROR, and from a `write()` that returned ERROR, on the control loop. Asks the serial thread for a stop without waiting, keeps the backend alive (it holds every target and keeps reading the pose) and takes the component to UNCONFIGURED, so `configure` and `activate` bring it back. It never joins the thread on the control loop. |
@@ -415,6 +469,34 @@ The port is opened with `TIOCEXCL`: while the driver holds it, any other program
 gets "Device or resource busy". Close a `screen`/`minicom` on the port before starting the driver.
 Root is not stopped by this lock. After an error the port stays held until the next configure or
 cleanup.
+
+## Pose checks (#206)
+
+The arm's replies carry no checksum (`get_angles`) or an 8-bit one that a corrupt frame passes one
+time in 256 (the poll's status frames). A corrupt pose on `/joint_states` is a jump the arm never
+made, and MoveIt plans from it. So the serial thread checks each pose before it publishes it.
+Both paths use the same last pose as reference: the last one published by either, kept from
+`configure` to `cleanup` (a `deactivate`/`activate` keeps it).
+
+| | Poll after a send (#170) | `get_angles` reply (#206) |
+|---|---|---|
+| Unit checked | each joint's status frame | the whole reply |
+| Plausible frame | voltage 4.0 to 13.0 V, temperature plausible | - (no such field) |
+| Range | - | every joint inside its URDF limit widened by `POSE_LIMIT_MARGIN_RAD` (0.05 rad), both ends included; checked on every reply, the first one too |
+| Jump | a joint more than `MAX_POLL_JUMP_RAD` (0.52 rad) from the last pose counts as missing | a reply with any joint more than 0.52 rad from the last pose is refused; none when there is no last pose yet |
+| A real jump | the joint is missing, so `get_angles` takes the turn | taken when `AGREEING_REPLIES` (3) replies in a row agree, each within 0.52 rad of the one before |
+| A refusal | the joint keeps its last good position for `POLL_BRIDGE_AGE` | no reply: nothing published, the next turn asks again, the link watchdog keeps counting, so refusals that never agree end in the link timeout (#35) |
+
+- **The margin.** Measured on the arm on 10 Dec 2026, driven to each URDF limit at 5 deg/s:
+  J1 read 2.9299 and -2.9283 (limit 2.9321), J6 3.1231 and -3.1353 (limit 3.14159), none past
+  the limit. J2 to J5 were not driven to their limits: there the arm can hit itself. 0.05 rad is
+  ten times the largest gap measured and ten times under the jump threshold.
+- **Where the limits come from.** The URDF limits of #34, which the plugin gives `SerialArm`
+  with the load relief (`LoadReliefCheck::range()`), whether the relief is on or not.
+- **The log.** `read()`, in every state, logs `get_angles reply refused (N so far): ...` at most
+  once a second (`RCLCPP_WARN_THROTTLE`); `refused_replies()` on the backend gives the count.
+- **On the arm.** With the component inactive for 10 min, count the refusals with
+  `grep -c "get_angles reply refused" <launch log>`; the last line gives the total.
 
 ## Link timeout (#35)
 
@@ -441,9 +523,11 @@ The component publishes its fault on `/diagnostics` (`diagnostic_msgs/Diagnostic
 second and within 50 ms of a change, with `hardware_id` = the `<ros2_control>` name
 (`positronic_arm`): level OK and `NONE: no fault`, or ERROR and the name and reason of the code.
 The supervisor logs it. The status also carries each servo's last temperature, one key per
-joint, `temperature_c/<joint name>`, in whole degC (none before the first reading).
-`thermal_park.py` reads them. Without an executor (most tests) there is no node and no status;
-the fault interface works the same.
+joint, `temperature_c/<joint name>`, in whole degC (none before the first reading), and
+`temperature_reading`, the number of the reading they come from (#243). The status repeats the
+last reading until a new one comes, so `thermal_park.py` counts a reading once, not once per
+message. The fake arm does not count its readings and sends no number. Without an executor
+(most tests) there is no node and no status; the fault interface works the same.
 
 ```bash
 ros2 topic echo /diagnostics --field status    # hardware_id positronic_arm, NONE: no fault
@@ -498,7 +582,7 @@ the backend for a stop: targets held until the next activate, like the link time
 that comes back inside the threshold forgets its clock, so the normal lag of a move (2.7 to
 3.1 deg at 10 deg/s, 4.5 to 4.9 at 20, measured in `docs/03_verification/jtc_on_the_arm`) never
 counts. The
-defaults, 8 deg and 300 ms, are wider than the controller's 5 deg trajectory tolerance on
+defaults, 8 deg and 300 ms, are wider than the controller's trajectory tolerance (5 deg, 7 on joint 4) on
 purpose: the controller aborts first, the driver's fault is the second net. The check lives in
 `tracking_check.hpp`, pure, with its own test.
 
@@ -646,11 +730,14 @@ caller knows how to decode. Nothing in the loop knows a request by name.
 | `set_fresh_mode_request()` | `FE FE 03 16 01 FA` | ack `FE FE 03 16 01 FA`, not required | 80 ms | `power_on()`, right before the power on, once per request (#133) |
 | `power_off_request()` | `FE FE 02 11 FA` | ack `FE FE 03 11 01 FA` (62 ms) | 80 ms | the overheat cut after the stop's ack, then once a period (the first repeat at the next turn when the cut's own got no ack) |
 | `get_servo_temps_request()` | `FE FE 02 E5 FA` | the temperature reply | `REQUEST_REPLY_TIMEOUT`, 50 ms | the temperature guard, after a get_angles reply |
+| `get_servo_data_request(j, a)` | `FE FE 04 53 j a FA` | the reply `FE FE 03 53 v FA`; 255 = the servo did not answer | 50 ms | the servo gains check (#160), 3 tries a register |
+| `set_servo_data_request(j, a, v)` | `FE FE 05 52 j a v FA` | ack `FE FE 03 52 01 FA` | 80 ms | the servo gains check, only for a register that differs |
 
 A new request in three steps: a factory in `requests.hpp` (command, encoder, what it expects, the
 timeout), its test in `test_requests` (frame bytes and the pair command-frame), and the call to
 `perform()` where the thread needs it. Lifecycle requests that the plugin waits for also need a
-`Pending` value, the one-request-at-a-time mechanism of `halt()` and `power_on()`.
+`Pending` value, the one-request-at-a-time mechanism of `halt()`, `power_on()` and
+`apply_servo_gains()` (`Pending::SERVO_GAINS`, #160).
 
 ## Tests
 
@@ -663,18 +750,19 @@ No arm is needed:
 
 | Test                       | What it checks                                                      |
 |----------------------------|---------------------------------------------------------------------|
-| `test_load_robot_system`   | Loads the plugin through a `ResourceManager` like the controller_manager does: joints, interfaces, parameters, lifecycle; a missing port; a silent arm on a pseudo-terminal (NaN states, activation refused, the component configurable again); deactivate holds the commands and activate resumes them from the measured pose; the joint limits (#34): at the limit, limit + 5 deg, NaN, recovery, missing and swapped limits, arm outside its limits at activation; the fault interface (#35): exported, required by `on_init`, 0 while the link is alive, latched to 1 on a silent link with no target sent while latched, cleared only by deactivate and activate, a silent link refused at activation and one that answers again before its deadline activated; the servo temperature: `servo_temp_limit_c`, activation refused on a hot arm or one that never reports its temperature, an arm heating while active is cut (stop then power off), latches fault 3 and the component goes to UNCONFIGURED, fault 3 and not 1 when the arm goes silent after the cut, cleared by a cool activate; the acknowledged requests (#103): a deactivate whose stop the arm never acknowledges returns ERROR after 300 ms and leaves the component configurable, an activate whose power_on is never acknowledged returns ERROR with a stop after the last power_on and no target sent, and a 58 ms ack still activates; the unfollowed command (#103): a target 2 deg away is never a fault, 9 deg for 300 ms latches fault 2 with a stop and no further target, 9 deg for 100 ms and back is not, a bad tracking parameter is rejected; `fake_mode` `measured` (#122) lags on the periods `read()` gets, and a 3-point trajectory on J1 and J5 at 30 Hz stays inside the 0.087 rad trajectory tolerance at 10 deg/s and leaves it at 30; the dead-man check (#136), with an executor and a stand-in supervisor: the heartbeat stops while active, `read()` returns ERROR, the stop goes out and fault 4 is latched, an activate with the heartbeat back clears it and targets go out again, activate refused without a heartbeat, nothing at 0, `on_init` refuses the check without a node, a link timeout that came first keeps fault 1; the reason on `/diagnostics` (#121), with the node an executor gives the component: a silent arm gives ERROR `LINK_TIMEOUT` with its reason at once, with the six servo temperatures, and an activate brings OK back; the pose age (#120): exported, NaN after configure, 0 on the fake arm, optional in the URDF, small while the pseudo-terminal arm answers and well past a turn once it goes quiet. |
+| `test_load_robot_system`   | Loads the plugin through a `ResourceManager` like the controller_manager does: joints, interfaces, parameters, lifecycle; a missing port; a silent arm on a pseudo-terminal (NaN states, activation refused, the component configurable again); deactivate holds the commands and activate resumes them from the measured pose; the joint limits (#34): at the limit, limit + 5 deg, NaN, recovery, missing and swapped limits, arm outside its limits at activation; the fault interface (#35): exported, required by `on_init`, 0 while the link is alive, latched to 1 on a silent link with no target sent while latched, cleared only by deactivate and activate, a silent link refused at activation and one that answers again before its deadline activated; the servo temperature: `servo_temp_limit_c`, activation refused on a hot arm or one that never reports its temperature, an arm heating while active is cut (stop then power off), latches fault 3 and the component goes to UNCONFIGURED, fault 3 and not 1 when the arm goes silent after the cut, cleared by a cool activate; the acknowledged requests (#103): a deactivate whose stop the arm never acknowledges returns ERROR after 300 ms and leaves the component configurable, an activate whose power_on is never acknowledged returns ERROR with a stop after the last power_on and no target sent, and a 58 ms ack still activates; the unfollowed command (#103): a target 2 deg away is never a fault, 9 deg for 300 ms latches fault 2 with a stop and no further target, 9 deg for 100 ms and back is not, a bad tracking parameter is rejected; `fake_mode` `measured` (#122) lags on the periods `read()` gets, and a 3-point trajectory on J1 and J5 at 30 Hz stays inside the 0.087 rad trajectory tolerance at 10 deg/s and leaves it at 30; the dead-man check (#136), with an executor and a stand-in supervisor: the heartbeat stops while active, `read()` returns ERROR, the stop goes out and fault 4 is latched, an activate with the heartbeat back clears it and targets go out again, activate refused without a heartbeat, nothing at 0, `on_init` refuses the check without a node, a link timeout that came first keeps fault 1; the reason on `/diagnostics` (#121), with the node an executor gives the component: a silent arm gives ERROR `LINK_TIMEOUT` with its reason at once, with the six servo temperatures, and an activate brings OK back; the pose age (#120): exported, NaN after configure, 0 on the fake arm, optional in the URDF, small while the pseudo-terminal arm answers and well past a turn once it goes quiet; the servo gains (#160): activate writes the file's gains and confirms them before the power_on, writes nothing when the servos already hold them, is refused with no power_on when a servo does not answer, and reads no register without `servo_gains_file`. |
 | `test_fault_code`          | The table of the fault codes (#121): each code has its name and reason; a value outside the enum is `UNKNOWN`. |
-| `test_serial_arm`          | `SerialArm` replaying UART bytes recorded on the real arm: the pose, the send_angles frame, the stop and the power on (the stop goes out and holds every target, a command stored before it never goes out, `power_on()` sends once, the hold stays until the power on is on the wire, `request_halt()` returns at once, a port that refuses writes, a silent arm); the load relief (#183): a still loaded joint goes out where it stands until the controller moves it, a halt ends it and a power on counts again; the acknowledged requests (#103): `halt()` returns only after the ack, fails at the deadline and keeps resending when the arm never acknowledges, a `request_halt()` during the power_on wait puts the hold back; fresh mode 1 (#133): right before every power on, once per request and not per retry, a power on without its ack still goes out, a halt during its wait keeps the power off; the speed byte on the wire is `send_speed`; the last target follows the wire and an acknowledged stop clears it; the link timeout (#35), raised by silence and cleared when replies resume; the temperature guard (read while idle, not in turns that send until overdue, then right after a `get_angles`; the cut: stop then power off, `power_on()` refused, the power off repeated, also while halted; implausible readings ignored; stale when `0xE5` never answers); the wait after a send (#150): the next `get_angles` never before the sync-write is whole and long before `echo_timeout`, and an arm that never sync-writes makes the wait last `echo_timeout`, counted in `echo_timeouts()`; the pose from the poll (#170, `SerialArmPollPose.*`): the frames are the pose and no `get_angles` follows the send, a write wakes the thread, a missing frame brings the `get_angles` back, a joint missing from one poll keeps its position for `POLL_BRIDGE_AGE`, the edges of a plausible frame, the temperatures and the cut from the poll, `pose_from_poll` false keeps the #150 turn; the turn's decisions: a write sends the unchanged target again, a write that lands during a `get_angles` counts for its turn, a due gripper takes the turn of that repeat, a halt ends the turn's wait, a poll that is not published keeps its good frames for the bridge, a poll with a bridged frame is no temperature reading, a send without its sync-write goes out again after `REPEAT_RETRY` and a refused target once a second; the cut's power off after the stop's ack; a late answer not taken for the next request's (an arm that drops what comes while it answers); the pose age (#120): unknown before the first reply, never more than the time since the last reply, growing by the time that passed while replies are lost with the pose kept, counted from the next reply once it comes, and never more than the time since the sync-write when the pose comes from the poll; these checks wait for the thread to write after a reply rather than for a fixed time, so a loaded machine cannot fail them; `PosixSerialPort` exclusivity on a pseudo-terminal; the thread priority (#186, `SerialArmScheduling.*`): 0 asks nothing, 45 granted or refused with EPERM, 100 refused with EINVAL, and the thread sends either way. |
+| `test_serial_arm`          | `SerialArm` replaying UART bytes recorded on the real arm: the pose, the send_angles frame, the stop and the power on (the stop goes out and holds every target, a command stored before it never goes out, `power_on()` sends once, the hold stays until the power on is on the wire, `request_halt()` returns at once, a port that refuses writes, a silent arm); the load relief (#183): a still loaded joint goes out where it stands until the controller moves it, a halt ends it and a power on counts again; the acknowledged requests (#103): `halt()` returns only after the ack, fails at the deadline and keeps resending when the arm never acknowledges, a `request_halt()` during the power_on wait puts the hold back; fresh mode 1 (#133): right before every power on, once per request and not per retry, a power on without its ack still goes out, a halt during its wait keeps the power off; the speed byte on the wire is `send_speed`; the last target follows the wire and an acknowledged stop clears it; the link timeout (#35), raised by silence and cleared when replies resume; the temperature guard (read while idle, not in turns that send until overdue, then right after a `get_angles`; the cut: stop then power off, `power_on()` refused, the power off repeated, also while halted; implausible readings ignored; stale when `0xE5` never answers); the wait after a send (#150): the next `get_angles` never before the sync-write is whole and long before `echo_timeout`, and an arm that never sync-writes makes the wait last `echo_timeout`, counted in `echo_timeouts()`; the pose from the poll (#170, `SerialArmPollPose.*`): the frames are the pose and no `get_angles` follows the send, a write wakes the thread, a missing frame brings the `get_angles` back, a joint missing from one poll keeps its position for `POLL_BRIDGE_AGE`, the edges of a plausible frame, the temperatures and the cut from the poll, `pose_from_poll` false keeps the #150 turn; the turn's decisions: a write sends the unchanged target again, a write that lands during a `get_angles` counts for its turn, a due gripper takes the turn of that repeat, a halt ends the turn's wait, a poll that is not published keeps its good frames for the bridge, a poll with a bridged frame is no temperature reading, a send without its sync-write goes out again after `REPEAT_RETRY` and a refused target once a second; the cut's power off after the stop's ack; the reply checks (#206, `SerialArmReplyCheck.*`): a reply out of range or a jump is not published, the last centidegree inside limit + margin is and the next is not, a step of 2979 centidegrees is published and 2980 is not, the first reply gets the range check only, a jump that stays is taken after `AGREEING_REPLIES` and a shorter one is not, refusals that never agree end in the link timeout, a far pose after a halt is taken and the power on works, `refused_replies()` counts them; a late answer not taken for the next request's (an arm that drops what comes while it answers); the pose age (#120): unknown before the first reply, never more than the time since the last reply, growing by the time that passed while replies are lost with the pose kept, counted from the next reply once it comes, and never more than the time since the sync-write when the pose comes from the poll; these checks wait for the thread to write after a reply rather than for a fixed time, so a loaded machine cannot fail them; `PosixSerialPort` exclusivity on a pseudo-terminal; the thread priority (#186, `SerialArmScheduling.*`): 0 asks nothing, 45 granted or refused with EPERM, 100 refused with EINVAL, and the thread sends either way; the servo gains check (#160, `SerialArmServoGains.*`): registers that already match are only read, one that differs is written and read back, every register written when none matches, a joint missing from the table never touched, an empty table sends nothing, a servo that answers 255 and an Atom that never replies are `NO_ANSWER` after 3 tries, a write without its ack is `NO_ANSWER`, a write that does not stick is `MISMATCH` with the value read, a halt during the check interrupts it and the stop still goes out, and the arm powers on after a check; a check past `SERVO_GAINS_TIMEOUT` is withdrawn and no write goes out after it, and a call during that register is refused with none of its values sent; the write settle: the read-back goes out no sooner than `servo_write_settle`, with a fake Atom that loses a write when a frame comes right after its ack the write holds when the thread waits, and with no wait the fake reproduces the 7 Dec failure (`MISMATCH`, lock left open). |
 | `test_fake_arm`            | `FakeArm` with a clock the test sets (#122): instant is at every target at once; measured follows a step with exactly 1 - 1/e after one time constant, lags 2.7 and 4.9 deg on J1 at 10 and 20 deg/s (within 0.5), less the rest error moving down, starts J4 and J5 exactly 200 ms late and not again while they move, nor for a target sent again, rests every joint `REST_ERROR_DEG` off its command (also the pose it read), a halt stops every joint and cancels a waiting wrist, NaN and infinite targets ignored, a clock that stands still or goes back moves nothing; `cut_link()`: timed out at 201 ms and not at 200, a second cut keeps the first one's time, everything sent while cut is lost (`halt()` and `power_on()` false), the arm finishes its last target and holds, a waiting wrist still starts, the same in the instant mode; the pose age is always 0 (#120). |
 | `test_link_watchdog`       | `LinkWatchdog` alone with made-up time points (#35): no fault right after reset, the 200 ms boundary, a reply restarts the count, no latching. |
 | `test_echo_timeout_report` | When `read()` warns about sends without a sync-write (#150): nothing new is never due, the first count at once, nothing more within the 5 s, the sends since the last warning after it, and a reset for a new backend (without it a new backend's small count would stay hidden). |
 | `test_reply_assembler`     | Split replies, servo-bus noise, request echo, newest reply wins, `clear()`. |
 | `test_velocity_estimator`  | The velocity filter: first sample, constant rate, gaps, `reset()`.  |
-| `test_joint_limit_check`   | The joint limit check (#34) alone: inside, at and past every limit, NaN and infinity, wrong joint count, first bad joint reported, invalid limits. |
+| `test_joint_limit_check`   | The joint limit check (#34) alone: inside, at and past every limit, NaN and infinity, wrong joint count, first bad joint reported, invalid limits. The pose checks (#206): `pose_in_range()` accepts exactly limit + margin and refuses the next double, on every joint and both ends, and refuses NaN and infinity; `pose_within_step()` accepts a step of exactly the maximum and refuses the next double, and NaN or infinity on either side. |
 | `test_servo_temperature`   | The over-temperature logic alone: plausible range, hottest servo, activation cool-down, 1 s of hot readings to trip, a false hot reading alone never trips, the 1 degC band (limit - 1 changes nothing, limit - 2 stops the clock), one clock per servo, J1 named first on a tie, implausible readings, the trip stays, a lowered limit. |
-| `test_requests`            | The request table (#149): every factory carries the frame its command encodes, the command sits in byte 3 of the frame, what each one waits for, and `ACK_TIMEOUT` between the arm's 60 ms and the 200 ms watchdog. |
-| `test_parameters`          | The hardware parameters alone (#163): the defaults, every parameter reaching its field, every unknown name in one message, in alphabetical order, with the list of known names, both ends of every range accepted and one step past them refused with the range (`send_settle_ms` up to 99), a fraction where a whole number is expected, NaN and infinity, a settle longer than the period accepted since #150, the rules of `backend`, `fake_mode`, `port`, `baud`, `velocity_filter_alpha` and `load_relief`, `send_speed` 1 to 100 (#133), `serial_priority` 0 to 49 (#186), and the INFO line with the fake mode, the load relief, the send speed and the serial thread priority. |
+| `test_requests`            | The request table (#149): every factory carries the frame its command encodes, the command sits in byte 3 of the frame, what each one waits for, and `ACK_TIMEOUT` between the arm's 60 ms and the 200 ms watchdog; the servo gains requests (#160): the read waits for a reply and the write for its ack, joint 0 and 7, a read-only register, 255 and a dead zone over 16 give no request, the ends of each range do. |
+| `test_servo_gains`         | The servo gains file alone (#160): the shipped `config/servo_gains.yaml` is accepted with the chosen values, each key lands in its field whatever its order, a joint left out stays empty, both ends of every range accepted and one step past refused (no wrap of large values), unknown and missing keys and joints, a joint without keys, a value that is not a whole number, a missing file, broken YAML and a top level that is not a map refused with the reason, and a refused file leaves the table as it was. |
+| `test_parameters`          | The hardware parameters alone (#163): the defaults, every parameter reaching its field, every unknown name in one message, in alphabetical order, with the list of known names, both ends of every range accepted and one step past them refused with the range (`send_settle_ms` up to 99), a fraction where a whole number is expected, NaN and infinity, a settle longer than the period accepted since #150, the rules of `backend`, `fake_mode`, `port`, `baud`, `velocity_filter_alpha` and `load_relief`, `send_speed` 1 to 100 (#133), `serial_priority` 0 to 49 (#186), `servo_gains_file` reaching its field and empty by default (#160), and the INFO line with the fake mode, the load relief, the send speed, the serial thread priority and the servo gains file. |
 | `test_load_relief`         | The load relief alone (#183): relieved at the hold and kept until the command changes, the residual and the load at their limits either way, speed, moving flag and a light load restart the count, so do a changed command and a 3-step move, NaN commands and polls before the first command, a missing frame, disabled, J3 and J1 refused outside their lower and upper URDF limits with the command tolerance, two reliefs one per update, reset. |
 | `test_tracking_check`      | The unfollowed-command logic alone (#103): the defaults, below the threshold never trips, trips once a joint has been over for the time, coming back inside forgets the clock, the joint and the signed error reported, an unknown pose (NaN) does not count, reset forgets every clock. |
 
@@ -727,12 +815,13 @@ does not move and the log names the joint.
 ## Files
 
 - `include/positronic_hardware/positronic_hardware.hpp`, `src/positronic_hardware.cpp`: the plugin.
-- `arm_backend.hpp`: the `ArmBackend` interface, `NUM_JOINTS`, `JointPositions`, `PoseSample` (#120).
+- `arm_backend.hpp`: the `ArmBackend` interface, `NUM_JOINTS`, `JointPositions`, `PoseSample` (#120), `ServoGainsResult` and `SERVO_GAINS_TIMEOUT` (#160).
+- `servo_gains.hpp`, `src/servo_gains.cpp`: `ServoGains`, `ServoGainsTable`, `parse_servo_gains()`, the servo gains file (#160).
 - `fake_arm.hpp`: `FakeArm`.
 - `fault_code.hpp`: `FaultCode` and `describe_fault()`, the one table of the fault codes (#121).
 - `joint_limit_check.hpp`: `check_command()`, the joint limit check of a position command (#34).
 - `servo_temperature.hpp`: `SERVO_TEMP_LIMIT_C`, `OverheatDetector`, the over-temperature logic.
-- `requests.hpp`: `Request`, `Expect`, `ACK_TIMEOUT`, `REQUEST_REPLY_TIMEOUT`, the factories `stop_request()`, `power_on_request()`, `set_fresh_mode_request()` (#133), `power_off_request()`, `get_servo_temps_request()` (#149).
+- `requests.hpp`: `Request`, `Expect`, `ACK_TIMEOUT`, `REQUEST_REPLY_TIMEOUT`, the factories `stop_request()`, `power_on_request()`, `set_fresh_mode_request()` (#133), `power_off_request()`, `get_servo_temps_request()` (#149), `get_servo_data_request()`, `set_servo_data_request()` (#160).
 - `parameters.hpp`, `src/parameters.cpp`: `HardwareConfig`, `Backend`, `parse_hardware_parameters()`, `describe()`, the table of numeric parameters (#163).
 - `tracking_check.hpp`: `TRACKING_ERROR_DEG`, `TRACKING_ERROR_MS`, `TrackingCheck`, the unfollowed-command logic (#103).
 - `load_relief.hpp`: `LoadReliefLimits`, `LoadReliefCheck`, the relief of a still joint pushing short of its target (#183).

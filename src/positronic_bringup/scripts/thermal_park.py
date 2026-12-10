@@ -9,8 +9,10 @@
 Park the arm when a servo gets hot, before the driver's cut.
 
 The driver publishes each servo's temperature on /diagnostics, once a second, as
-"temperature_c/<joint>" in its "positronic_arm" status. When one servo stays at or above
-warn_c (63 degC) for hot_for_s (1 s), this node sends the arm to the rest pose with one
+"temperature_c/<joint>" in its "positronic_arm" status. The status repeats the last reading
+until a new one comes; "temperature_reading", its number, tells a repeat, which does not count
+(#243). When one servo stays at or above warn_c (63 degC) in new readings for hot_for_s (1 s),
+this node sends the arm to the rest pose with one
 trajectory on /arm_controller/joint_trajectory, slowly. J1 and J6 stay where they are:
 turning the base or the wrist does not change whether the folded arm stands on its own, and
 it keeps the move short.
@@ -65,6 +67,8 @@ from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 TEMPERATURE_KEY_PREFIX = 'temperature_c/'
+# The number of the reading the temperatures come from (positronic_hardware.hpp, #243).
+TEMPERATURE_READING_KEY = 'temperature_reading'
 
 # The joints of arm_controller, in its order (positronic_bringup/config/*_controllers.yaml).
 ARM_JOINTS = [
@@ -129,6 +133,21 @@ def temperatures_from(message, hardware_id):
     return None
 
 
+def reading_from(message, hardware_id):
+    """Return the reading number in the driver's status, or None (none, or not a number)."""
+    for status in message.status:
+        if status.hardware_id != hardware_id:
+            continue
+        for value in status.values:
+            if value.key == TEMPERATURE_READING_KEY:
+                try:
+                    return int(value.value)
+                except ValueError:
+                    return None
+        return None
+    return None
+
+
 class HotWatch:
     """
     Say when to park: one servo at or above warn_c for hot_for_s, once per hot spell.
@@ -136,6 +155,9 @@ class HotWatch:
     Each servo has its own clock, as in the driver: J1 gives false hot readings, each one
     alone, and they must not park the arm. A reading under warn_c, or a missing one, stops
     that servo's clock.
+
+    The clock runs on readings, not on messages (#243): a message with the reading number of
+    the one before changes nothing. Without a number each message counts.
     """
 
     def __init__(self, warn_c, hot_for_s, rearm_below_c):
@@ -146,13 +168,17 @@ class HotWatch:
         self.rearm_below_c = rearm_below_c
         self._hot_since = {}
         self._parked = False
+        self._last_reading = None
 
     def cancel(self):
         """Forget a park that could not be sent: the next hot second tries again."""
         self._parked = False
 
-    def update(self, temperatures, now_s):
+    def update(self, temperatures, now_s, reading=None):
         """Return the (joint, degC) to park for, once per hot spell, else None."""
+        if reading is not None and reading == self._last_reading:
+            return None
+        self._last_reading = reading
         for joint in list(self._hot_since):
             if temperatures.get(joint, 0) < self.warn_c:
                 del self._hot_since[joint]
@@ -372,7 +398,8 @@ class ThermalPark(Node):
         temperatures = temperatures_from(message, self._hardware_id)
         if temperatures is None:
             return
-        hot = self._watch.update(temperatures, self._now_s())
+        hot = self._watch.update(
+            temperatures, self._now_s(), reading_from(message, self._hardware_id))
         if hot is not None:
             self._park(*hot)
 

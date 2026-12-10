@@ -53,6 +53,13 @@
 #   Test _stop() on a stand-in for the node: it calls the supervisor's stop when the service
 #   is there, only warns when it is not, and does nothing with stop_after_park off.
 #
+# Follow-up prompt (#243):
+#   One false reading published in three messages parked the arm: the clock counted
+#   messages. With the reading number of /diagnostics a repeat changes nothing, also between
+#   two hot readings, two new hot readings hot_for apart park, and a restarted driver's low
+#   number is a new reading.
+#   reading_from() reads the number of the driver's status only, None when absent or bad.
+#
 # Follow-up prompt (#208, idle park):
 #   _park() now sends through _send_park(), shared with the idle park: give the stand-ins
 #   _send_park and _park_idle_s.
@@ -103,6 +110,51 @@ def test_temperatures_from_reads_the_driver_status_only():
         hardware_id='someone_else', values=[KeyValue(key='temperature_c/x', value='90')]))
     assert MOD.temperatures_from(message, 'positronic_arm') == {'joint5_to_joint4': 58}
     assert MOD.temperatures_from(message, 'missing') is None
+
+
+def test_reading_from_reads_the_driver_status_only():
+    message = _array('positronic_arm', [('temperature_reading', '41'), ('other', '7')])
+    message.status.append(DiagnosticStatus(
+        hardware_id='someone_else', values=[KeyValue(key='temperature_reading', value='9')]))
+    assert MOD.reading_from(message, 'positronic_arm') == 41
+    assert MOD.reading_from(message, 'someone_else') == 9
+    assert MOD.reading_from(message, 'missing') is None
+    assert MOD.reading_from(_array('positronic_arm', [('other', '7')]), 'positronic_arm') is None
+    bad = _array('positronic_arm', [('temperature_reading', 'x')])
+    assert MOD.reading_from(bad, 'positronic_arm') is None
+
+
+def test_one_hot_reading_repeated_in_three_messages_does_not_park():
+    # The 3 Dec 2026 bag: J2 read 74 degC once, at 41, and /diagnostics published it 3 times.
+    watch = MOD.HotWatch(63, 1.0, 60)
+    hot = {**_all_at(41), 'joint3_to_joint2': 74}
+    assert watch.update(hot, 0.0, reading=7) is None
+    assert watch.update(hot, 1.0, reading=7) is None
+    assert watch.update(hot, 2.0, reading=7) is None
+
+
+def test_a_repeat_between_two_hot_readings_keeps_the_clock():
+    watch = MOD.HotWatch(63, 1.0, 60)
+    hot = {**_all_at(40), 'joint4_to_joint3': 63}
+    assert watch.update(hot, 0.0, reading=7) is None
+    assert watch.update(hot, 0.5, reading=7) is None
+    assert watch.update(hot, 1.0, reading=8) == ('joint4_to_joint3', 63)
+
+
+def test_two_new_hot_readings_park_exactly_at_hot_for():
+    watch = MOD.HotWatch(63, 1.0, 60)
+    hot = {**_all_at(40), 'joint4_to_joint3': 63}
+    assert watch.update(hot, 0.0, reading=7) is None
+    assert watch.update(hot, 0.999, reading=8) is None
+    assert watch.update(hot, 1.0, reading=9) == ('joint4_to_joint3', 63)
+
+
+def test_a_restarted_driver_counts_from_one_again():
+    # Only the same number as the message before is a repeat: a lower one is a new reading.
+    watch = MOD.HotWatch(63, 1.0, 60)
+    hot = {**_all_at(40), 'joint4_to_joint3': 63}
+    assert watch.update(hot, 0.0, reading=900) is None
+    assert watch.update(hot, 1.0, reading=1) == ('joint4_to_joint3', 63)
 
 
 def test_one_hot_reading_alone_does_not_park():
