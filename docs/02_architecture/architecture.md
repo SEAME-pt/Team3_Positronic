@@ -53,9 +53,29 @@ Rules:
 - Silence does not stop the arm (measured, #20): if commands stop mid-motion, the arm finishes the
   move to its last target. Every stop has to be sent (§8, §9).
 
-## 3. Nodes
+## 3. Nodes (deployment view)
 
-**TODO**: Nodes are not fully implemented yet, this part will be filled once the node architecture is better set up.
+Every node of the running system, the machine it runs on and who starts it. MoveIt runs on the
+laptops because the Jetson Nano is too small for it (ADR 0003); everything that touches or guards
+the arm runs on the Jetson, so a laptop or Wi-Fi failure cannot leave the arm unguarded (ADR 0006).
+
+| Node | Package | Machine | Lifecycle node? | Started by | What it does | Evidence |
+|---|---|---|---|---|---|---|
+| mission_node | positronic_mission | laptop | yes | `mission.launch.py`; a person configures and activates it | Serves `/mission/go_to_pose`, sends the 25 Hz mission heartbeat, serves `/mission/stop` and `/mission/reset` | `src/positronic_mission/include/positronic_mission/mission_node.hpp:73`; `src/positronic_mission/src/mission_node.cpp:119-150` |
+| positronic_mission_moveit | positronic_mission | laptop, inside mission_node's process | no: a plain node the MoveIt backend makes for `MoveGroupInterface` | mission_node | Checks the planning scene, plans, executes, stops | `src/positronic_mission/src/moveit_backend.cpp:52-54` |
+| move_group | moveit_ros_move_group | laptop | no | `move_group.launch.py` | Plans; hands the trajectory to arm_controller | `src/positronic_moveit_config/launch/move_group.launch.py:39` |
+| rviz2 | rviz2 | laptop | no | `move_group.launch.py` (`rviz:=true`) | Shows the arm; its MotionPlanning panel can send goals to move_group | `move_group.launch.py:49`; `src/positronic_moveit_config/config/moveit.rviz` |
+| planning_scene.py | positronic_moveit_config | laptop | no, one-shot | `move_group.launch.py` | Loads the bench and five walls into the planning scene, then exits | `move_group.launch.py:64`; `src/positronic_moveit_config/scripts/planning_scene.py:95` |
+| go_to_point.py | positronic_moveit_config | laptop | no | a person | Sends GoToPose goals from joint goals (through `/compute_fk`) | `src/positronic_moveit_config/scripts/go_to_point.py:65-66` (#229) |
+| `ros2_control_node`: controller_manager, arm_controller, gripper_action_controller, joint_state_broadcaster, and the hardware component positronic_arm | controller_manager, positronic_hardware | Jetson | no: the controllers and the hardware component have the ros2_control lifecycle, driven through controller_manager's services | `driver.launch.py`, the hardware component left inactive under `supervised.launch.py` | The 30 Hz control loop and the driver; one process (§7.1) | `src/positronic_bringup/launch/driver.launch.py:224-260` |
+| robot_state_publisher | robot_state_publisher | Jetson | no | `driver.launch.py` | Publishes the URDF and `/tf` from `/joint_states` | `driver.launch.py:212` |
+| thermal_park | positronic_bringup | Jetson | no | `driver.launch.py` | Parks the arm when a servo stays at 63 degC, then calls the supervisor's stop | `driver.launch.py:281`; `src/positronic_bringup/scripts/thermal_park.py:242,282-293` |
+| safety_supervisor | positronic_safety | Jetson | yes | `supervised.launch.py` configures it; a person activates it | Watches the mission heartbeat and the driver's faults, halts the arm, resumes it | `src/positronic_safety/include/positronic_safety/safety_supervisor.hpp:78`; `src/positronic_bringup/launch/supervised.launch.py:70-82` |
+| wrist_camera.py | positronic_bringup | Jetson | no | `camera.launch.py` (`camera:=true`) | Publishes the USB wrist camera | `src/positronic_bringup/launch/camera.launch.py:98-100` |
+
+`ros2 node list` also shows nodes that launch, tf2 and MoveIt make for themselves
+(`/launch_ros_*`, `/transform_listener_impl_*`, `/move_group_private_*`, `/moveit_*`,
+`/moveit_simple_controller_manager`): they are not ours and have no row here.
 
 ## 4. Node graph
 
