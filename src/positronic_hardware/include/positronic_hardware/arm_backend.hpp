@@ -254,6 +254,14 @@ public:
   /// answers in a way the driver does not know. Never decreases. Safe from the control loop.
   [[nodiscard]] virtual std::uint64_t echo_timeouts() const = 0;
 
+  /// #206: the pose replies the backend refused as impossible (outside the joint limits, or a
+  /// jump no repeat confirmed) since it started. Never decreases. Zero for a backend that checks
+  /// none. Safe from the control loop.
+  [[nodiscard]] virtual std::uint64_t refused_replies() const
+  {
+    return 0;
+  }
+
   /// #133: the set_fresh_mode frames sent before a power_on since the backend started, and how
   /// many the arm acknowledged. Zero for a backend without fresh mode.
   [[nodiscard]] virtual FreshModeCount fresh_mode_count() const
