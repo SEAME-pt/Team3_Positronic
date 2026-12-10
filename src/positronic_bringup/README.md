@@ -236,8 +236,11 @@ default, is off; keep it off in measurement sessions (#44, #52).
   is again.
 - One park per idle spell. A park that cannot go out (no valid `/joint_states`) is logged once
   and not tried again until the next motion.
-- A goal sent during the park is not refused: it replaces the park trajectory, and the stop
-  still comes at the rest pose or at the park's deadline.
+- During any park (hot or idle), `/thermal_park/parking` (`std_msgs/Bool`, latched) is true and
+  the mission node refuses `GoToPose` goals: `Rejected, arm is parking`. A goal sent straight to
+  `arm_controller` (RViz, the tools) skips the mission node and is not refused: it replaces the
+  park trajectory, and the stop still comes at the rest pose or at the park's deadline.
+- Jogging for longer than `idle_park_s` is not motion either: the park can start under it.
 - At the rest pose: `parked after N s without goals`. A negative or non-finite value: the node
   refuses to start.
 

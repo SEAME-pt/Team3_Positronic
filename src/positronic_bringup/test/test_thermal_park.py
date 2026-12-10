@@ -63,6 +63,10 @@
 # Follow-up prompt (#208, idle park):
 #   _park() now sends through _send_park(), shared with the idle park: give the stand-ins
 #   _send_park and _park_idle_s.
+#
+# Follow-up prompt (#208, goals refused during the park):
+#   _send_park() raises /thermal_park/parking and the end of the park lowers it: give the
+#   stand-ins a _parking_publisher and check what it sent.
 
 import importlib.util
 import os
@@ -322,7 +326,7 @@ def _parking(joints, now_s, deadline_s):
     node = SimpleNamespace(
         _joints=joints, _targets=[0.0, 0.0, -2.0, 0.0, 0.0, 0.0], _tolerance_rad=0.07,
         _deadline_s=deadline_s, _now_s=lambda: now_s, get_logger=lambda: logger, stops=[],
-        _park_idle_s=None)
+        _park_idle_s=None, _parking_publisher=_Publisher())
     node._stop = lambda: node.stops.append(True)
     return node
 
@@ -332,6 +336,8 @@ def test_check_arrival_stops_at_the_rest_pose():
     MOD.ThermalPark._check_arrival(node)
     assert node.stops == [True]
     assert node._targets is None
+    # The park is over: the mission node takes goals again (#208).
+    assert [message.data for message in node._parking_publisher.sent] == [False]
 
 
 def test_check_arrival_waits_then_stops_anyway_after_the_deadline():
@@ -342,6 +348,7 @@ def test_check_arrival_waits_then_stops_anyway_after_the_deadline():
     MOD.ThermalPark._check_arrival(node)
     assert node.stops == [True]
     assert node._targets is None
+    assert [message.data for message in node._parking_publisher.sent] == [False]
 
 
 class _Publisher:
@@ -359,7 +366,7 @@ def _parker(joints):
         _joints=joints, _speed_rad_s=0.078, _margin_s=5.0, _targets=None, _deadline_s=None,
         _now_s=lambda: 100.0, _publisher=_Publisher(), get_logger=lambda: logger,
         _watch=MOD.HotWatch(63, 1.0, 60), _supervisor_mode=None, _blocked_logged=False,
-        _park_idle_s=None)
+        _park_idle_s=None, _parking_publisher=_Publisher())
     node._send_park = lambda: MOD.ThermalPark._send_park(node)
     return node
 
@@ -369,6 +376,8 @@ def test_park_without_joint_states_sends_nothing():
     MOD.ThermalPark._park(node, 'joint5_to_joint4', 63)
     assert node._publisher.sent == []
     assert node._targets is None
+    # No park went out: the mission node keeps taking goals.
+    assert node._parking_publisher.sent == []
 
 
 def test_park_with_a_nan_position_sends_nothing():
@@ -384,6 +393,8 @@ def test_park_sends_one_trajectory_and_sets_the_deadline():
     assert len(node._publisher.sent) == 1
     duration_s = MOD.park_duration_s(_current(), node._targets, 0.078)
     assert node._deadline_s == pytest.approx(100.0 + duration_s + 5.0)
+    # The hot park raises the parking flag too: the mission node refuses goals (#208).
+    assert [message.data for message in node._parking_publisher.sent] == [True]
 
 
 def test_cancel_lets_the_next_hot_second_park_again():

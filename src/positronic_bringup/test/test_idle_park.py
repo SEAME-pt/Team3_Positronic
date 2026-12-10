@@ -14,6 +14,9 @@
 #   park without valid /joint_states logs once and is not tried again until the next motion;
 #   a goal during the park does not end it; a negative, NaN or infinite idle_park_s is
 #   refused, by IdleWatch and by the node.
+# Follow-up prompt (#208, goals refused during the park):
+#   /thermal_park/parking is latched, true from the park's send to its end (at the rest pose
+#   or at the deadline), never raised by a park that could not go out.
 
 """Drive the idle park of the real ThermalPark node, without spinning it."""
 
@@ -79,6 +82,10 @@ def make_node():
         nodes.append(node)
         node.sent = []
         node._publisher = SimpleNamespace(publish=node.sent.append)
+        node.real_parking_publisher = node._parking_publisher
+        node.parking = []
+        node._parking_publisher = SimpleNamespace(
+            publish=lambda message: node.parking.append(message.data))
         node.log = _Logger()
         node.get_logger = lambda: node.log
         node.clock_s = 0.0
@@ -303,6 +310,50 @@ def test_a_goal_during_the_park_does_not_end_it(make_node):
     _at(node, deadline_s + 0.1)
     assert node._targets is None
     assert len(node.sent) == 1
+
+
+def test_the_parking_flag_is_up_during_the_park_only(make_node):
+    node = make_node(idle_park_s=60)
+    _with_joints(node)
+    _at(node, 0.0)
+    _at(node, 59.8)
+    assert node.parking == []
+    # The park goes out: the flag goes up, so the mission node refuses goals.
+    _at(node, 60.0)
+    assert node.parking == [True]
+    _at(node, 61.0)
+    assert node.parking == [True]
+    # At the rest pose: the flag goes down with the stop.
+    _with_joints(node, list(node._targets))
+    _at(node, 62.0)
+    assert node.parking == [True, False]
+
+
+def test_the_parking_flag_goes_down_at_the_deadline_too(make_node):
+    node = make_node(idle_park_s=60)
+    _with_joints(node)
+    _at(node, 0.0)
+    _at(node, 60.0)
+    # The arm never gets there: the deadline ends the park, and the flag with it.
+    _at(node, node._deadline_s + 0.1)
+    assert node._targets is None
+    assert node.parking == [True, False]
+
+
+def test_no_parking_flag_when_the_park_cannot_go_out(make_node):
+    node = make_node(idle_park_s=60)
+    _at(node, 0.0)
+    _at(node, 60.0)
+    assert node.sent == []
+    assert node.parking == []
+
+
+def test_the_parking_flag_is_latched(make_node):
+    # A mission node that starts during a park must learn it on subscribing.
+    qos = make_node(idle_park_s=60).real_parking_publisher.qos_profile
+    assert qos.durability == MOD.DurabilityPolicy.TRANSIENT_LOCAL
+    assert qos.reliability == MOD.ReliabilityPolicy.RELIABLE
+    assert qos.depth == 1
 
 
 @pytest.mark.parametrize('bad', ['-1.0', '.nan', '.inf'])

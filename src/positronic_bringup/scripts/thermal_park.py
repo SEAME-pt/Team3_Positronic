@@ -49,6 +49,11 @@ its last point is due, or the mission node in MOVING (a GoToPose goal). The idle
 run while the supervisor is not monitoring, and starts again from 0 when it is. One park per
 idle spell: a park that went out, or one that could not (no valid /joint_states), is not tried
 again until the next motion. 0, the default, is off.
+
+While a park runs (hot or idle), /thermal_park/parking (std_msgs/Bool, latched) is true, and
+the mission node refuses GoToPose goals (#208). Goals sent straight to arm_controller (RViz,
+the tools) do not go through the mission node and are not refused: they replace the park
+trajectory, and the stop still comes at the rest pose or at the park's deadline.
 """
 
 import math
@@ -63,6 +68,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -327,6 +333,8 @@ class ThermalPark(Node):
         # itself, so the type is left open and driver_cut_from() reads either.
         self.declare_parameter('cut_c', '', ParameterDescriptor(dynamic_typing=True))
         self.declare_parameter('status_topic', '/safety_supervisor/status')
+        # True while a park runs: the mission node refuses goals meanwhile (#208).
+        self.declare_parameter('parking_topic', '/thermal_park/parking')
         # s without motion before the idle park (#208); 0 is off. A number from a launch or
         # `-p idle_park_s:=60`, int or float, so the type is left open; IdleWatch checks it.
         self.declare_parameter('idle_park_s', 0.0, ParameterDescriptor(dynamic_typing=True))
@@ -370,6 +378,10 @@ class ThermalPark(Node):
             durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(
             SafetyStatus, param('status_topic').value, self._on_status, latched)
+        # Latched too: a mission node that starts during a park learns it at once.
+        self._parking_publisher = self.create_publisher(
+            Bool, param('parking_topic').value, latched)
+        self._parking_publisher.publish(Bool(data=False))
         if self._idle.idle_s > 0.0:
             self.create_subscription(
                 GoalStatusArray, param('goal_status_topic').value, self._on_goal_status, latched)
@@ -476,6 +488,7 @@ class ThermalPark(Node):
         self._targets = targets
         self._deadline_s = self._now_s() + duration_s + self._margin_s
         self._publisher.publish(build_trajectory(targets, duration_s))
+        self._parking_publisher.publish(Bool(data=True))
         self.get_logger().info(f'Park trajectory sent, {duration_s:.1f} s')
         return True
 
@@ -497,6 +510,7 @@ class ThermalPark(Node):
                 'The arm did not reach its rest pose in time. The driver cut still applies.')
         self._targets = None
         self._park_idle_s = None
+        self._parking_publisher.publish(Bool(data=False))
         self._stop()
 
     def _stop(self):
