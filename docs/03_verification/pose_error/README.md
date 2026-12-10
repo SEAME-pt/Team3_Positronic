@@ -1,18 +1,23 @@
 # Pose error: 20 Cartesian goals through MoveIt, in Gazebo and on the arm
 
-Verification for #44 (epic #15). Deliverable: *Cartesian goal pose through MoveIt 2, in
+Verification for #44 and #250 (epic #15). Deliverable: *Cartesian goal pose through MoveIt 2, in
 simulation and on hardware, with the pose error reported*.
 
 **What is measured:** how far `tcp`, the point between the fingertip pads (#200), ends from where
 each pose goal asked: position error in mm, orientation error in degrees. Only where the move ends
 counts. How the joints move along the way is #53.
 
-Two parts:
+Two issues, two runs:
 
-| Part | What | Status |
+| Issue | What | Status |
 |---|---|---|
-| 1 | The 20 goals, the tools, the run in **Gazebo** | Done: Gazebo run on 2026-12-09, 20 of 20 goals OK |
-| 2 | The run on the **arm**, with an external measurement (ruler or caliper), recorded with #128 | Not started |
+| #44 | The 20 goals, the tools, the run in **Gazebo** | Done: 2026-12-09, 20 of 20 goals OK |
+| #250 | **10 of the 20 goals on the arm**, with an external measurement (ruler), recorded with #128 | Done: 2026-12-10, 10 of 10 goals OK |
+
+**In short:** in Gazebo `tcp` ends within 0.1 mm and 0.08° of every goal. On the arm it ends
+14 mm from the goal on average by the ruler (max 22 mm), 6 mm by the FK of the joints, with 2°
+of orientation error. The arm run also found that J5 lags and overheats with the gripper
+(below).
 
 ## What the model is
 
@@ -20,11 +25,20 @@ Two parts:
 |---|---|---|
 | #200, `tcp` | ✅ #233 | `tcp` is the tip of the `arm` group: the point every goal places |
 | #201, joint zeros | ✅ #246, PARTIAL | The zeros were checked by eye only, so **no URDF was changed: the model has the factory zeros**. J2 looked a little off. The measured correction is #245 (M2) |
-| #160, servo gains | ✅ #242 | Written by the driver at activate: on the arm only (part 2) |
+| #160, servo gains | ✅ #242, start forces of #232 | Written by the driver at activate: on the arm only |
+| #232, MoveIt speed | ✅ #247 | Goals run at up to 15°/s per joint, velocity scaling 1.0 (it was 0.3, 4.5°/s, in the Gazebo run). **The arm run used 0.5**: see below |
 
 In Gazebo the joint zeros do not matter: the simulated arm is built from the same URDF, so its
-zeros are the model's by construction. On the arm (part 2) a wrong zero shows in the external
-measurement only, not in the FK of the joints.
+zeros are the model's by construction. On the arm a wrong zero shows in the external
+measurement only, not in the FK of the joints (both the goal and the reading go through the same
+zero). If J2's zero is off, as #201 suspected, the external column shows it and the FK column
+does not: evidence for #245.
+
+The speed does not change where a goal ends in Gazebo (the joints end at the goal), so the
+Gazebo run at 0.3 stays the reference. **On the arm the run used scaling 0.5 (7.5°/s)**, set
+for the session in `joint_limits.yaml` and not committed: at 1.0 the first move aborted, J5
+lagging 5.3° behind its trajectory against a path tolerance of 5° (`PATH_TOLERANCE_VIOLATED`).
+The speed changes how the arm gets there, not where a goal ends, which is what is measured.
 
 ## The 20 goals
 
@@ -104,7 +118,7 @@ pass:
 
 This is one solution per goal, the one closest to the start's. MoveIt's KDL may find another,
 and the meshes are not checked here: the Gazebo run is the real check. A goal MoveIt refuses in
-Gazebo (`REJECTED`) is replaced before part 2, in `goals.yaml` and in both tables, and the check
+Gazebo (`REJECTED`) is replaced before the arm run, in `goals.yaml` and in both tables, and the check
 is run again.
 
 **G12 was moved.** It was at (0.230, −0.050, 0.180), forward, and MoveIt REJECTED it in the
@@ -131,16 +145,111 @@ The error of a goal is between the goal pose and where `tcp` ended:
 - **Orientation error:** angle of the rotation from the goal orientation to the reached one, deg
   (the angle of q_goal⁻¹·q_reached; q and −q count as the same orientation).
 
-In Gazebo the end pose is the **FK of the Gazebo joints**: MoveIt's `/compute_fk` for `tcp`, from
+### In Gazebo
+
+The end pose is the **FK of the Gazebo joints**: MoveIt's `/compute_fk` for `tcp`, from
 `/joint_states` averaged over 1 s, 3 s after the goal ends OK. It uses the model `move_group`
 has loaded, the same one Gazebo simulates, so it is where `tcp` really is in the simulation.
 
 What is left in Gazebo is MoveIt's own error: the IK tolerance and where the trajectory ends. The
 joints end at their goal there (0.00° final error in
 [`moveit_on_the_arm`](../moveit_on_the_arm/README.md)), so the Gazebo error is expected near 0.
-It is the reference for part 2: on the arm each joint keeps a rest error after a move (0.5 to
+It is the reference for the arm: on the arm each joint keeps a rest error after a move (0.5 to
 1.5° per joint with the factory gains, up to 2.7° on J4 with the gripper, #33; the gains of
 #160 change it), and 1.5° on J2 is already about 8 mm at a `tcp` 0.30 m from J2's axis.
+
+### On the arm
+
+| | Position | Orientation |
+|---|---|---|
+| Error reported | **External: ruler or caliper**, in `g_base` | FK of the measured joints |
+| Shown next to it | FK of the measured joints | |
+
+The FK is the same as in Gazebo (`/compute_fk` of `/joint_states` averaged over 1 s, 3 s after
+OK). It sees only the joint error: where each servo stopped against where MoveIt sent it. The
+external measurement also sees what the model gets wrong: link lengths, the factory joint zeros
+(#201), the `tcp` offset, which is still an estimate from the mesh (#200). The two position
+columns side by side show how much of the error is which.
+
+**Orientation from the FK, not measured.** With a ruler or a caliper the orientation cannot be
+read to better than a few degrees, more than the 0.5 to 2.7° rest error per joint it should
+show. So the arm's orientation column shows the joint part only, not model errors.
+
+Not the camera: it is not calibrated in M1.
+
+**What to expect.** In Gazebo the error is 0.1 mm. On the arm each joint keeps its rest error
+(#33), and a few tenths of a degree at J2 or J3 move `tcp` by millimetres. Expect a few
+millimetres to about a centimetre, more where the arm is stretched out (G11, G15). That is not a
+failure: it is the number this part measures.
+
+## The external measurement on the arm (#250)
+
+Improvised material: a grid sheet taped on the bench and a ruler.
+
+### The frame on the bench
+
+`g_base`, where the goals are, is the base of the arm: its origin is the **centre of the base's
+footprint, on the bench top** (the base mesh spans x ±55 mm, y ±75 mm). Its x is the side the
+arm reaches at S, its y is to the left looking along x, its z is up.
+
+- **The sheet** touches the front edge of the base, its lines parallel to the base's edges. On
+  it, x is read from that edge: g_base x is the reading **plus 55 mm** (the model's half
+  footprint; the base was not measured).
+- **y = 0** is a line drawn on the sheet from the middle of the base's front edge, straight
+  ahead. Left of it (looking along x) is +.
+- **z** is read with the ruler standing on the bench: the base stands on it, g_base z = 0.
+- **The sign of x** was checked at S: the arm points over the sheet.
+
+### What was read
+
+At each goal the runner held the arm and asked for the measurement; the reading was typed as
+read: **x from the sheet's edge (without the 55 mm), and every coordinate at the end of the
+fingertips**, not between the pads, with the gripper closed (−0.7400 rad read back). Readings
+were in steps of 5 mm.
+
+`tools/correct_readings.py` turns them into `tcp` in `g_base`, the same way for every goal:
+
+- x + 55 mm;
+- the fingertip end is **18 mm beyond `tcp` along the approach axis** (`tcp` z), from the
+  gripper's collision meshes, closed: 18.2 mm (`gripper_left1`) and 18.6 mm (`gripper_right1`).
+  So 18 mm is taken back along each goal's approach axis: along −x for the `forward` goals
+  (the tip is in front of `tcp`), along +z for the `down` goals (the tip is below `tcp`).
+
+The 5 `forward` goals support the second correction: before it, their x was 5 to 25 mm, on
+average 15 mm, beyond the goal, about the 18 mm of the tip.
+
+The readings as typed are kept in `data/2026-12-10_arm_readings.csv`; the corrected file is
+`data/2026-12-10_arm.csv`, made with:
+
+```bash
+python3 tools/correct_readings.py --goals goals.yaml --unreliable G14 \
+  data/2026-12-10_arm_readings.csv data/2026-12-10_arm.csv
+```
+
+**G14 has no external measurement.** It is at the side of the base, 30 mm from the sheet's
+edge, where the square is hard to place. It was measured twice and the two readings disagree
+by 40 mm in y and 50 mm in z (y 100 then 60, z 60 then 110 at the tip), the second with the
+values typed in the wrong order. The arm itself went to the same place both times: the FK of
+the joints gives y 141.0 and 141.3 mm, z 67.2 and 64.4 mm. A reading error, not the arm's:
+`--unreliable G14` leaves its external reading out, its FK columns stay. Both rows are in the
+readings file.
+
+### Uncertainty
+
+Estimated, **not measured**: the repeatability (S measured several times by two people) was
+not done.
+
+| Source | Estimate |
+|---|---|
+| Reading, in steps of 5 mm | ± 2.5 mm |
+| Placing the square at the fingertip end, by eye | ± 2 to 3 mm |
+| The sheet's origin and axes against the base (not measured; the 55 mm is the model's) | a few mm, and a rotation of 1° moves x and y by 4 mm at 0.25 m |
+| The 18 mm of the tip (from the mesh; `tcp` is itself an estimate, #200) | ± 2 mm |
+| **Together** | **about ± 5 mm, and up to ± 10 mm on the far goals** |
+
+So an external error under about 5 mm cannot be told apart from 0. S, read once while setting
+up (x 265, y −20, z 220 mm with the 55 mm added, for a goal at 264, −22, 220), is not used: it
+is not known whether that reading was at the fingertips or between the pads.
 
 ## Results in Gazebo
 
@@ -183,7 +292,7 @@ data/2026-12-09_gazebo.csv`:
   base or at far reach (G11), and the three goals shared with #53 all end within the same
   hundredths. In simulation the pose error does not depend on where the goal is.
 - **What is left is MoveIt's own residue:** the tolerance of the IK solution and where the
-  simulated joints stop. It is the reference for part 2: on the arm each joint keeps a rest
+  simulated joints stop. It is the reference for the arm: on the arm each joint keeps a rest
   error of 0.5 to 2.7° (#33), tens of times larger than the 0.06° here, so the arm's error will
   come from the joints and the model, not from the planning.
 
@@ -191,12 +300,132 @@ data/2026-12-09_gazebo.csv`:
 
 | | |
 |---|---|
-| Date, who | 2026-12-09, Leandro|
+| Date, who | 2026-12-09, <name> |
+| Commit | <short hash of the commit the run was made on> |
+| Launch | `gazebo_moveit.launch.py` + `mission.launch.py use_sim_time:=true` |
 | Velocity scaling | 0.3 (`default_velocity_scaling_factor`, not changed) |
 | Runner | `run_goals.py --platform gazebo`, `--settle 3 --average 1` |
 | Interface, domain | CycloneDDS on `lo` (`POSITRONIC_DDS_INTERFACE=lo`), `ROS_DOMAIN_ID=42`: isolated from the arm |
 | CSV | [`data/2026-12-09_gazebo.csv`](data/2026-12-09_gazebo.csv) |
 | How the run went | Three runs into the same CSV: G01 to G04; G05 to G20 after the laptop suspended (the runner stopped on a `/compute_fk` timeout before writing G05: no row lost or doubled); G12 again after it was moved. The mission was left STOPPED by the suspend and was reset (`/mission/reset`) before the last run. The CSV keeps the REJECTED row of the first G12; `pose_error.py` uses the last row of each goal. |
+
+## Results on the arm (#250)
+
+**10 of the 20 goals, all OK.** Ten, not twenty: with the improvised measurement and the heat of
+J5 (below), ten goals spread over the workspace say as much: both orientations, low and high,
+left and right, near the base (G09) and at far reach (G11), and the three goals of #53 (G14,
+G15, G20). The other ten show a dash.
+
+`tools/pose_error.py --goals goals.yaml --gazebo data/2026-12-09_gazebo.csv --arm
+data/2026-12-10_arm.csv`:
+
+| Goal | Position (m) | Orientation | Gazebo pos (mm) | Gazebo ori (deg) | Arm pos, external (mm) | Arm pos, FK of joints (mm) | Arm ori, FK of joints (deg) |
+|---|---|---|---|---|---|---|---|
+| G01 | 0.260, -0.100, 0.120 | forward | 0.1 | 0.08 | 10.4 | 1.4 | 0.97 |
+| G02 | 0.260, 0.000, 0.120 | forward | 0.1 | 0.06 | — | — | — |
+| G03 | 0.260, 0.100, 0.120 | forward | 0.1 | 0.08 | 21.8 | 11.6 | 2.90 |
+| G04 | 0.260, -0.100, 0.240 | forward | 0.0 | 0.06 | — | — | — |
+| G05 | 0.260, 0.000, 0.240 | forward | 0.0 | 0.07 | 15.3 | 10.3 | 3.05 |
+| G06 | 0.260, 0.100, 0.240 | forward | 0.1 | 0.07 | — | — | — |
+| G07 | 0.200, -0.100, 0.120 | forward | 0.1 | 0.05 | — | — | — |
+| G08 | 0.200, 0.100, 0.120 | forward | 0.1 | 0.04 | — | — | — |
+| G09 | 0.200, -0.100, 0.240 | forward | 0.1 | 0.08 | 20.8 | 2.0 | 0.81 |
+| G10 | 0.200, 0.100, 0.240 | forward | 0.1 | 0.06 | — | — | — |
+| G11 | 0.300, -0.020, 0.180 | forward | 0.1 | 0.04 | 16.4 | 10.1 | 2.92 |
+| G12 | 0.260, -0.050, 0.180 | forward | 0.1 | 0.04 | — | — | — |
+| G13 | 0.120, -0.100, 0.070 | down | 0.1 | 0.07 | 10.2 | 7.3 | 2.41 |
+| G14 (#53 G2 left_low) | 0.085, 0.147, 0.070 | down_60 | 0.1 | 0.05 | — | 8.0 | 2.55 |
+| G15 (#53 G3 right_reach) | 0.190, -0.130, 0.070 | down | 0.1 | 0.07 | 2.0 | 3.9 | 1.73 |
+| G16 | 0.190, 0.100, 0.070 | down | 0.1 | 0.05 | — | — | — |
+| G17 | 0.120, -0.100, 0.130 | down | 0.1 | 0.06 | — | — | — |
+| G18 | 0.120, 0.100, 0.130 | down | 0.1 | 0.04 | 18.1 | 5.5 | 2.12 |
+| G19 | 0.190, -0.100, 0.130 | down | 0.1 | 0.06 | — | — | — |
+| G20 (#53 G1 front_mid) | 0.200, 0.000, 0.100 | down | 0.0 | 0.08 | 13.9 | 3.0 | 1.34 |
+| **Mean** |  |  | 0.1 | 0.06 | 14.3 | 6.3 | 2.08 |
+| **Max** |  |  | 0.1 | 0.08 | 21.8 | 11.6 | 3.05 |
+
+**Findings**
+
+- **On the arm, `tcp` ends 14 mm from the goal on average by the ruler, 22 mm at most** (9
+  goals, G14 left out). In Gazebo: 0.1 mm. The planning is not the cause: the error comes from
+  the arm and the model.
+- **The FK of the measured joints gives 6 mm on average, 12 mm at most, and 2.1° (max 3.1°) of
+  orientation.** That is the part of the error from the servos alone, where each joint stopped
+  against where it was sent: the 0.5 to 2.7° rest error per joint of #33, here up to 3° on the
+  tool. The rest, about 8 mm on average between the two columns, is the model (the factory
+  joint zeros of #201, the `tcp` offset estimated from the mesh) together with the ±5 mm of the
+  measurement.
+- **The arm sags where it is stretched out.** G03, G05 and G11, the `forward` goals farthest
+  from J2, end 8 to 10 mm low by the FK and 5 to 15 mm low by the ruler. Gravity on J2 and J3,
+  seen by both methods.
+- **y is read 10 to 23 mm to the right of the FK on four goals** (G01, G03, G09, G18), about 0
+  on the others. That fits neither a pure measurement offset nor a pure J1 zero error; a
+  rotated sheet or a J1 zero off by a degree or two would give some of it. Worth a look in #245,
+  with a measurement that does not depend on a sheet.
+- **The three goals of #53:** G15 2 mm and G20 14 mm by the ruler (4 and 3 mm by the FK); G14
+  8 mm by the FK, no ruler reading (above).
+- **Within the measurement's ±5 to 10 mm**, the ruler column says "about 1 to 2 cm" more than
+  it gives each goal to the millimetre.
+
+**Found on the way (for other issues):**
+
+- **J5 lags at 15°/s with the gripper.** The first move to S at scaling 1.0 aborted: J5 was
+  0.0918 rad (5.3°) behind its trajectory, path tolerance 0.087 (`arm_controller`,
+  `PATH_TOLERANCE_VIOLATED`). The driver kept logging J5 "stood still pushing", load up to 157.
+  #232 measured 15°/s with a 49.6 g load and did not see it. The run used 0.5.
+- **J5 overheats.** It went from 37 to 55 °C in five `forward` goals, then to 65 °C holding the
+  `down` goals and G15 while they were measured, and the driver cut the torque at 65. The other
+  joints stayed at 36 to 58 °C.
+- **After the cut, `/diagnostics` keeps the last temperatures:** the reading counter stayed at
+  9742 and J5 read 65 °C for minutes with the servos released. With the hardware inactive no
+  temperature is published at all, so a cooling arm cannot be watched.
+- **J6 tracking fault after the cut.** Re-activating twice gave `Fault 2: joint
+  'joint6output_to_joint6' is -16.1 deg from its target for over 300 ms`: the gripper had turned
+  while released and the driver resumed the old target. A fresh driver start cleared it.
+
+## Configuration of the arm run
+
+| | |
+|---|---|
+| Date, who | 2026-12-10, <names (keyboard, plug, measuring)> |
+| Commit | <short hash, on the laptop: `make nano-sync` does not copy `.git`> |
+| Jetson | `supervised.launch.py` (driver, supervisor, `thermal_park`), servo gains of `servo_gains.yaml` |
+| Laptop | `move_group.launch.py use_sim_time:=false` + `mission.launch.py use_sim_time:=false` |
+| Speed | **velocity scaling 0.5, 7.5°/s per joint**, set for the session in `joint_limits.yaml` (not committed): at 1.0 J5 aborted on path tolerance |
+| Gripper | closed by the runner: −0.7400 rad read back |
+| Runner | `run_goals.py --platform arm`, `--settle 3 --average 1`; `--max-temp` 55, then 60 and 62 for the last goals |
+| Interface, domain | CycloneDDS on the laptop's Wi-Fi (`wlp0s20f3`), the Jetson's `wlan0`; `ROS_DOMAIN_ID=17` |
+| Goals | G01, G03, G05, G09, G11, G13, G14, G15, G18, G20 |
+| CSV | [`data/2026-12-10_arm_readings.csv`](data/2026-12-10_arm_readings.csv) (as typed), [`data/2026-12-10_arm.csv`](data/2026-12-10_arm.csv) (tcp in g_base) |
+| Recording (#128) | On the Jetson, not in git: `bags/2026-12-10_194536_issue-250/` (from 19:45, the first goals), `bags/2026-12-10_204004_issue-250/` (20:40, the activations that failed on J6), `bags/2026-12-10_204904_issue-250/` (20:49, G18 and G20). Each row of the CSV has its time (`stamp`) to find it in them. The second G14 (21:03) has no recording |
+| Pauses for heat | After G11: J5 at 55 degC, the run stopped. After G15: J5 at 62, then 65 degC, torque cut by the driver |
+| How the run went | In four runs into the same CSV: G01 to G11; G13 to G15 (`--max-temp 62`); G18 and G20 after a fresh driver start (two activations had failed on the J6 tracking fault); G14 again. Before them: the first moves to S, one aborted on J5 path tolerance at scaling 1.0, one ERROR with two mission nodes running at once (a terminal left from an earlier try) |
+
+## Safety (arm run)
+
+40 moves (S and a goal, 20 times) at up to 15°/s, and a person measuring next to the gripper
+between them.
+
+- **Two people at least**: one at the keyboard, one with a **hand on the power plug** the whole
+  session. The one measuring is a third, or the one at the keyboard, never the one at the plug.
+- **Bench clear** in the reach of the arm, only the grid sheet, flat. The `down` goals bring
+  `tcp` to 70 mm above the bench, the fingertips a little lower.
+- **Nobody near the arm while it moves.** Measure only after the runner asks for the
+  measurement: the arm has stopped and is holding.
+- **Do not start other ros2 commands while the supervisor is active** (`ros2 topic echo`,
+  `ros2 lifecycle get`, ...): a ros2 process starting next to an active supervisor can halt the
+  arm by itself (bringup README, #128). That is why the runner starts first and waits for the
+  activation, and closes the gripper itself. RViz is already running and can be used.
+- **Heat.** Holding a pose heats the servos. `thermal_park` moves the arm to its rest pose at
+  63 degC, with no collision check and maybe with someone measuring at it; the driver cuts the
+  torque at 65 and a stretched arm drops. The runner prints the temperatures after every goal and
+  pauses before the next one while a servo is at 55 degC or more (`--max-temp`): send the arm to
+  `rest` from RViz (Goal State: rest, Plan & Execute), wait until it is under 45 degC, then
+  Enter. The next goal starts from S.
+- **Pull the plug** on wrong motion: towards the bench or a person, or not stopping at the goal.
+  Ctrl-C in the runner cancels the current goal; `/safety_supervisor/stop` halts the arm (it
+  holds its pose).
+- At the end the arm is at the last goal: send it to `rest` from RViz, then stop.
 
 ## How to run
 
@@ -246,29 +475,79 @@ ros2 topic echo /mission/heartbeat --qos-reliability best_effort --field state -
 ros2 service call /mission/reset positronic_interfaces/srv/StateTrigger "{}"
 ```
 
-### 2. The table
+### 2. Arm
+
+Not on `lo`: the laptop and the Jetson talk over Wi-Fi. In every laptop terminal:
+
+```bash
+export POSITRONIC_DDS_INTERFACE=<the laptop's Wi-Fi interface>   # ip -br addr: the one on 10.20.x.x
+export ROS_DOMAIN_ID=17                                         # the Jetson container's
+source install/setup.bash
+```
+
+In this order (the order matters, see Safety):
+
+```bash
+# Jetson, terminal 1 (NANO=<user@jetson> make nano-shell): driver + supervisor, inactive
+ros2 launch positronic_bringup supervised.launch.py
+# Jetson, terminal 2 (ssh -t <user@jetson> docker exec -it positronic-arm bash): the recording
+ros2 run positronic_bringup record_session.py --issue <issue> --who <names> \
+  --what "pose error, 20 goals of goals.yaml, 15 deg/s scaling 1.0, gains of servo_gains.yaml"
+
+# laptop, terminal 1: move_group and RViz (RViz is also how to send the arm to rest)
+ros2 launch positronic_moveit_config move_group.launch.py use_sim_time:=false
+# laptop, terminal 2
+ros2 launch positronic_bringup mission.launch.py use_sim_time:=false
+# laptop, terminal 3
+ros2 lifecycle set /mission_node configure
+ros2 lifecycle set /mission_node activate
+python3 docs/03_verification/pose_error/tools/run_goals.py --platform arm \
+  --out docs/03_verification/pose_error/data/YYYY-MM-DD_arm.csv
+#   -> it says "Waiting for the supervisor"
+# laptop, terminal 4, with the bench clear and a hand on the plug
+ros2 lifecycle set /safety_supervisor activate
+#   -> back in terminal 3: "Bench clear, one person with a hand on the plug?" Enter.
+#      The runner closes the gripper, then S, G01, and asks for G01's measurement.
+```
+
+At each goal the runner reads the joints, prints the servo temperatures, then asks for the
+measured position: `x y z` in mm in `g_base` (Enter skips, `q` stops after writing that goal).
+Rows are appended: a stopped run goes on with `--only G07,G08,...`.
+
+- **A halt** (the supervisor not MONITORING): the runner stops before the next goal. Check the
+  arm, find why (`reason` in the supervisor's log), `ros2 lifecycle set /safety_supervisor
+  activate` when it is safe, then the runner again with `--only` the goals left. The runner must
+  start before the activation, as the first time.
+- **The mission STOPPED or ERROR**: the runner says so and gives the reset command. With the
+  supervisor inactive, run it, then the runner with `--only`.
+- **The first day**: `run_goals.py --platform arm --start-only` instead (same order: it
+  waits for the activation). It closes the gripper, goes to S and holds there, writing nothing:
+  set the grid up, check the sign of x, measure S three times for the uncertainty. Enter ends,
+  with the arm at S.
+
+### 3. The table
+
+If the readings were typed from the sheet's edge and at the fingertips, as in #250, correct
+them first:
 
 ```bash
 cd docs/03_verification/pose_error
-python3 tools/pose_error.py --goals goals.yaml --gazebo data/YYYY-MM-DD_gazebo.csv
+python3 tools/correct_readings.py --goals goals.yaml \
+  data/YYYY-MM-DD_arm_readings.csv data/YYYY-MM-DD_arm.csv
+python3 tools/pose_error.py --goals goals.yaml --gazebo data/2026-12-09_gazebo.csv \
+  --arm data/YYYY-MM-DD_arm.csv
 ```
 
-Only the columns of the CSV files given are in the table: part 2 adds `--arm` and its columns.
-
-## Part 2: on the arm
-
-Not in this part. It adds the arm run with the same `goals.yaml` and the same runner
-(`--platform arm`, which pauses at each goal for the measurement), the external measurement and
-its uncertainty, the recording with #128, and the arm columns of the table: position from the
-ruler or caliper, and from the FK of the measured joints, orientation from the FK.
+Only the columns of the CSV files given are in the table.
 
 ## Files
 
 | File | What it is |
 |---|---|
 | `goals.yaml` | The start pose and the 20 goals, 3 of them shared with #53 |
-| `tools/check_goals.py` | Offline check of the goals from the URDF: IK within the limits, joint origins in the box (numpy, no ROS) |
-| `tools/run_goals.py` | Sends the goals through `/mission/go_to_pose`, writes one CSV row per goal (needs ROS) |
+| `tools/check_goals.py` | Offline check of the goals from the URDF: IK within the limits, joint origins in the box, not near a singularity (numpy, no ROS) |
+| `tools/run_goals.py` | Sends the goals through `/mission/go_to_pose`, writes one CSV row per goal (needs ROS). On the arm: waits for the supervisor, closes the gripper, pauses on heat, asks for the measurement |
 | `tools/pose_error.py` | The errors and the table from the CSV files (no ROS) |
-| `tools/test_pose_error.py`, `tools/test_check_goals.py` | Unit tests: `python3 -m pytest docs/03_verification/pose_error/tools` |
-| `data/` | Made by the runner: the CSV files of the runs (small, in git) |
+| `tools/correct_readings.py` | Turns the arm readings (from the sheet's edge, at the fingertips) into `tcp` in `g_base` (no ROS) |
+| `tools/test_*.py` | Unit tests: `python3 -m pytest docs/03_verification/pose_error/tools` |
+| `data/` | The CSV files of the runs (small, in git): Gazebo, the arm readings as typed, the arm corrected |
