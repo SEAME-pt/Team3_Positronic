@@ -155,12 +155,20 @@ type-description services every node has are left out.
 
 ## 5. QoS
 
-**TODO**: Nodes are not fully implemented yet, this part will be filled once the node architecture is better set up.
+Why each kind of topic has the QoS of §4. Checked with `ros2 topic info --verbose <topic>`.
 
-QoS will filled for the topics once we have working nodes. Can be checked using `ros2 topic info --verbose <topic>`.
+| Kind | Topics | QoS | Why | Evidence |
+|---|---|---|---|---|
+| Heartbeats | `/mission/heartbeat`, `/safety_supervisor/heartbeat` | best effort, volatile, keep last 1, both ends | Only the arrival matters: an old heartbeat resent late would hide the gap the receiver is timing. The receiver times the gap itself (300 ms in the supervisor, 500 ms in the driver), not the DDS deadline QoS | `safety_supervisor.cpp:173,197`; `safety_supervisor.yaml:37`; #45, #136 |
+| Fault data | `/dynamic_joint_states` at the supervisor | best effort, volatile, keep last 1 | The newest fault code is all the supervisor needs. 200 ms with none is a fault of its own (FAULT_DATA_LOST) | `safety_supervisor.cpp:178`; `safety_supervisor.yaml:43` |
+| Latched state | `/safety_supervisor/status`, `/controller_manager/activity`, `/robot_description`, `/tf_static` | reliable, transient local, keep last 1 | A node that starts later gets the current state at once, without waiting for the next change | `safety_supervisor.cpp:189,196`; `thermal_park.py:291` |
+| Reasons and temperatures | `/diagnostics` | reliable, volatile, keep last 10 | A fault reason or a temperature must not be dropped; a new subscriber does not need old ones | `safety_supervisor.cpp:183`; `thermal_park.py:286` |
+| ros2_control and MoveIt defaults | `/joint_states`, `/dynamic_joint_states` (publisher), `/arm_controller/joint_trajectory` (subscriber), move_group's `/joint_states` | system default: on CycloneDDS reliable, volatile, keep last 1 | Upstream code asks for `SystemDefaultsQoS()`, so the RMW decides. On Fast DDS the same endpoints were reliable and transient local (publishers) and best effort (subscribers). A move back to Fast DDS changes these three rows | joint_state_broadcaster 4.43.1 `joint_state_broadcaster.cpp:141-152`; joint_trajectory_controller `joint_trajectory_controller.cpp:1036-1037`; #231 |
+| Services and actions | all of §4 | default service QoS: reliable, volatile | Every request needs its answer | rclcpp defaults |
 
-| Topic | From to | Reliability | Durability | History | Deadline |
-|---|---|---|---|---|---|
+The halt does not depend on any of this crossing the network: the supervisor, controller_manager
+and the driver are all on the Jetson (ADR 0006). The only safety traffic over Wi-Fi is the mission
+heartbeat, and losing it is itself a halt.
 
 ## 6. Timing budget
 
