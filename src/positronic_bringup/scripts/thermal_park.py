@@ -50,8 +50,9 @@ run while the supervisor is not monitoring, and starts again from 0 when it is. 
 idle spell: a park that went out, or one that could not (no valid /joint_states), is not tried
 again until the next motion. 0, the default, is off.
 
-While a park runs (hot or idle), /thermal_park/parking (std_msgs/Bool, latched) is true, and
-the mission node refuses GoToPose goals (#208). Goals sent straight to arm_controller (RViz,
+From just before a park goes out (hot or idle) until the supervisor's stop has answered (at once
+when no stop is made), /thermal_park/parking (std_msgs/Bool, latched) is true, and the mission
+node refuses GoToPose goals (#208). Goals sent straight to arm_controller (RViz,
 the tools) do not go through the mission node and are not refused: they replace the park
 trajectory, and the stop still comes at the rest pose or at the park's deadline.
 """
@@ -367,6 +368,8 @@ class ThermalPark(Node):
         self._arm_goals_active = False
         self._mission_moving = False
         self._topic_busy_until_s = None
+        # True from the park's send until the stop has answered: /thermal_park/parking (#208).
+        self._parking_up = False
         self._publisher = self.create_publisher(
             JointTrajectory, param('trajectory_topic').value, 10)
         self._stop_client = self.create_client(Trigger, param('stop_service').value)
@@ -382,7 +385,6 @@ class ThermalPark(Node):
         self._parking_publisher = self.create_publisher(
             Bool, param('parking_topic').value, latched)
         self._parking_publisher.publish(Bool(data=False))
-        self._parking_up = False
         if self._idle.idle_s > 0.0:
             self.create_subscription(
                 GoalStatusArray, param('goal_status_topic').value, self._on_goal_status, latched)

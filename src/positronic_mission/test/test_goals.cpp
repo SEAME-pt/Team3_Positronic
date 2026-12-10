@@ -27,7 +27,6 @@ using positronic_mission::MotionOutcome;
 using positronic_mission::State;
 using positronic_mission::test::MissionNodeTest;
 using rclcpp_action::ResultCode;
-using std::chrono_literals::operator""ms;
 using std::chrono_literals::operator""s;
 
 // ======================= Execution =======================
