@@ -177,7 +177,8 @@ trial).
   The script saw nothing from the Jetson, said that nothing had stopped the arm, and ended with
   exit code 2. `drop_link.py` now keeps the routes of the interface from before the cut and,
   when nothing comes back from the Jetson, says which are missing and that what the arm did is
-  not known from the laptop. That change was not run on the arm. The second trial passed.
+  not known from the laptop. On 10 December it ran on the arm and the network came back, so the
+  path for missing routes did not run. The second trial passed.
 
 ## With CycloneDDS, 4 December (#231)
 
@@ -292,12 +293,11 @@ move to the old goal before it takes a goal behind it, with acceleration 0 or 15
 
 ## Live rehearsal, 10 December
 
-The rehearsal the issue asks for, in front of members of the team: every case once, the mission
-node twice, 8 trials. `dev` at f66b735, built on the laptop and on the Jetson, CycloneDDS with
-`docker/cyclonedds.xml` on both, `ROS_DOMAIN_ID` 52, `thermal_park:=false`, no serial tap, the
-Enter given by the runner. The scripts are those here. The driver wrote the servo gains of
-`servo_gains.yaml` (#160) at activate: the trials of 3 and 4 December had the factory gains.
-Between the trials the arm went to the rest pose. The hottest servo was at 42 to 43 degC.
+Every case once, the mission node twice, 8 trials. `dev` at f66b735, built on the laptop and
+on the Jetson, CycloneDDS with `docker/cyclonedds.xml` on both, `ROS_DOMAIN_ID` 52,
+`thermal_park:=false`, no serial tap, the Enter given by the runner. The driver wrote the servo
+gains of `servo_gains.yaml` (#160) at activate: the trials of 3 and 4 December had the factory
+gains. The hottest servo was at 42 to 43 degC.
 
 | Case | n | Exit code | Halt decided | Arm at rest | Travel from the fault | Travel after the halt | Supervisor at the end |
 |---|---|---|---|---|---|---|---|
@@ -309,18 +309,15 @@ Between the trials the arm went to the rest pose. The hottest servo was at 42 to
 | Bad data: NaN | 1 | 0 | dropped in 4 | no halt | 0.88 | no halt | MONITORING |
 | Supervisor killed | 1 | 0 | 521 | not measured, no tap. Last `/joint_states` at 488 | 2.38 up to the last `/joint_states` | not measured | killed by the script |
 
-- Every trial ended as the issue asks: the halt by the expected part, with the expected reason,
-  the NaN dropped and the arm held.
 - Outside the values of 3 and 4 December: halt decided for the stop (55, against 4 to 51),
   `move_group` (17 after the stop, against 4 to 5), the mission node (554 and 375, against 280
-  to 313) and the limit (45, against 28 to 38); the arm at rest in one mission node trial (720,
+  to 313) and the limit (45, against 9 to 38); the arm at rest in one mission node trial (720,
   against 518 to 702); the travel from the fault for the mission node (3.07 and 2.55, against
-  1.93 to 2.46), the link (2.72, against 2.11 to 2.64) and the NaN (0.88, against 0.43 to
-  0.79). One or two trials of each, with another build and other
-  servo gains: no cause is drawn from them.
-- Halt decided is taken on the laptop when the log line arrives on `/rosout`, so it includes the
-  trip over the Wi-Fi. On the Jetson, `halt_latency.py` puts the two mission node halts 317 and
-  309 ms after the last heartbeat, for a timeout of 300.
+  1.93 to 2.46), the link (2.72, against 2.11 to 2.64), the NaN (0.88, against 0.43 to 0.79) and
+  the supervisor (2.38 up to the last `/joint_states`, against 2.46 on 4 December). One or two
+  trials of each, with another build and other servo gains: no cause is drawn from them.
+- On the Jetson, `halt_latency.py` puts the two mission node halts 317 and 309 ms after the
+  last heartbeat, for a timeout of 300.
 
 ## How a trial runs
 
@@ -383,11 +380,13 @@ laptop, with CycloneDDS, once before the arm and once after, with the warnings r
 the runs on the arm, and once more on 6 December with the version here, changed after a
 review: exit code 0 each time.
 
-- The route check of `drop_link.py` was run neither here nor on the arm.
+- The route check of `drop_link.py` did not run here. On the arm on 10 December the network
+  came back, so the path for missing routes ran nowhere.
 - The wait for the refusal in `bad_data.py` (`REFUSE_S`, 0.5 s): the limit case ran again with
   it, with `backend:=fake`, and ended with exit code 0, "Command refused" 8 ms after the bad
-  command. The other path, the script stopping the arm when no refusal comes in time, ran
-  nowhere: the driver refuses on the arm and with `backend:=fake`. `refused()` is unit-tested.
+  command. On the arm on 10 December: 45 ms. The other path, the script stopping the arm when no
+  refusal comes in time, ran nowhere: the driver refuses on the arm and with `backend:=fake`.
+  `refused()` is unit-tested.
 
 ## Not measured
 
