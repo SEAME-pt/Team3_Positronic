@@ -154,8 +154,13 @@ python3 docs/03_verification/sim_to_real/tools/compare_runs.py runs/G1_sim_1 run
   runs/G1_real_2 runs/G1_real_3 --plot docs/03_verification/sim_to_real/figures/G1_real_vs_sim.png
 ```
 
-`compare_runs.py` needs no option for goal runs: home is all zeros in both, and the move to home
-at the start stays under its 5 deg threshold, so t = 0 is where the arm leaves home for the goal.
+`compare_runs.py` needs no option for goal runs. When every run folder is a goal run, it compares
+each move on its own: **home -> goal** from where the arm leaves home (the move to home at the
+start stays under the 5 deg threshold), and **goal -> home** from where it leaves the goal. The
+return is a second plan sent after a 2 s wall-clock hold, so it starts one or two control periods
+(34 ms) apart from run to run; lined up once, that showed as up to 1.06 deg on J3 between two
+Gazebo runs, per move it is 0.06 deg at most. The figure draws both moves on the first run's time
+axis.
 
 `ik_joints` are what the goals are sent as. They were solved once with `send_goals.py --solve-ik`
 on the tcp of #233 and reviewed; a later tcp change (#200) does not change these runs.

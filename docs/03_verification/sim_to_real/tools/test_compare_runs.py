@@ -34,6 +34,10 @@
 #   Then (#53): the warnings for goal runs (record_run.sh --goal): the same goal gives none,
 #   another goal or goals.yaml gives one, a goal run mixed with a trajectory.yaml run gives one,
 #   and a run_info.txt without the keys gives none.
+#   Then (#53): goal runs, home -> goal, a hold, goal -> home: both move starts are found, two
+#   runs whose return starts 68 ms apart (two control periods) give no gap per move but do as
+#   one piece, a run that never leaves the goal is an error that names the move back, main()
+#   prints one table per move only when every run is a goal run, and the plot per move.
 
 """Unit tests for the sim-to-real comparison of issue #37 (no ROS 2 needed)."""
 
@@ -261,4 +265,84 @@ def test_plot_writes_a_png(tmp_path):
     pytest.importorskip('matplotlib')
     path = tmp_path / 'figure.png'
     compare.plot(fake_run('sim'), [fake_run('real', rate_hz=30.0, offset=0.02)], HOME, str(path))
+    assert path.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
+
+
+GOAL = np.array([0.35, -0.2, -1.0, 0.5, 0.3, 0.0])
+
+
+def goal_run(name, back_s=9.0, rate_hz=30.0, clock_s=500.0, length_s=16.0, offset=0.0):
+    """Return a goal run (#53): home -> GOAL in 4 s from 1 s, hold, back in 4 s from back_s."""
+    seconds = np.arange(0.0, length_s, 1.0 / rate_hz)
+    out = np.clip((seconds - 1.0) / 4.0, 0.0, 1.0)
+    back = np.clip((seconds - back_s) / 4.0, 0.0, 1.0)
+    reference = np.outer(out - back, GOAL)
+    stamps = ((clock_s + seconds) * compare.NS_PER_S).astype(np.int64)
+    return compare.Run(name, list(JOINTS), stamps, reference, reference + offset)
+
+
+def test_goal_pose_is_the_farthest_point():
+    run = goal_run('a')
+    assert np.allclose(compare.goal_pose(run.reference, HOME, 0), GOAL)
+
+
+def test_move_windows_find_both_starts():
+    run = goal_run('a', back_s=9.0)
+    (out_label, out_start, out_end), (back_label, back_start, back_end) = \
+        compare.move_windows(run, HOME)
+    assert (out_label, back_label) == ('home -> goal', 'goal -> home')
+    assert (out_start / compare.NS_PER_S - 500.0) == pytest.approx(1.0, abs=0.01)
+    assert out_end == back_start
+    assert (back_start / compare.NS_PER_S - 500.0) == pytest.approx(9.0, abs=0.01)
+    assert back_end == run.stamp_ns[-1]
+
+
+def test_a_later_return_gives_no_gap_per_move():
+    a, b = goal_run('a', back_s=9.0), goal_run('b', back_s=9.068)
+    moves = compare.compare_moves(a, b, HOME)
+    assert [label for label, *_ in moves] == ['home -> goal', 'goal -> home']
+    for _, _, _, per_joint in moves:
+        assert max(values['max abs'] for values in per_joint.values()) < 1e-3
+    _, _, as_one = compare.compare(a, b, HOME)
+    assert as_one['joint2_to_joint1']['max abs'] > 0.005  # 0.35 rad / 4 s * 68 ms = 0.006
+
+
+def test_an_offset_shows_in_both_moves():
+    moves = compare.compare_moves(goal_run('a'), goal_run('b', offset=0.1), HOME)
+    for _, _, _, per_joint in moves:
+        assert per_joint['joint2_to_joint1']['signed mean'] == pytest.approx(0.1)
+
+
+def test_a_run_that_never_leaves_the_goal_is_an_error():
+    stuck = goal_run('stuck', back_s=100.0)
+    with pytest.raises(ValueError, match='stuck, the move back from the goal pose'):
+        compare.move_windows(stuck, HOME)
+
+
+def test_main_prints_one_table_per_move_for_goal_runs(tmp_path, monkeypatch, capsys):
+    a = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    b = write_info(tmp_path / 'G1_real_1', goal='G1', goals_sha256='aaa')
+    runs = {a: goal_run('G1_sim_1'), b: goal_run('G1_real_1', back_s=9.068)}
+    monkeypatch.setattr(compare, 'read_bag', lambda folder: runs[folder])
+    assert compare.main([a, b]) == 0
+    out = capsys.readouterr().out
+    assert '### G1_real_1 - G1_sim_1, home -> goal, feedback' in out
+    assert '### G1_real_1 - G1_sim_1, goal -> home, feedback' in out
+
+
+def test_main_compares_as_one_piece_when_a_run_is_not_a_goal_run(tmp_path, monkeypatch, capsys):
+    a = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    b = write_info(tmp_path / 'sim_1', trajectory_sha256='ccc')
+    runs = {a: goal_run('G1_sim_1'), b: goal_run('sim_1')}
+    monkeypatch.setattr(compare, 'read_bag', lambda folder: runs[folder])
+    assert compare.main([a, b]) == 0
+    out = capsys.readouterr().out
+    assert '### sim_1 - G1_sim_1, feedback' in out and 'home -> goal' not in out
+
+
+def test_plot_per_move_writes_a_png(tmp_path):
+    pytest.importorskip('matplotlib')
+    path = tmp_path / 'figure.png'
+    compare.plot(goal_run('sim'), [goal_run('real', back_s=9.068, offset=0.02)], HOME,
+                 str(path), moves=True)
     assert path.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'

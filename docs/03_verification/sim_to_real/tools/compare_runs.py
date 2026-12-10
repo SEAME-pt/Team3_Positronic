@@ -37,6 +37,11 @@
 #   Then (#53): runs made by record_run.sh --goal write goal and goals_sha256 to run_info.txt
 #   instead of trajectory_sha256. Warn when the runs have different goals or goals.yaml files,
 #   or when trajectory.yaml runs and goal runs are mixed.
+#   Then (#53): goal runs have two moves, home -> goal and goal -> home, with a 2 s wall-clock
+#   hold and a new plan in between, so the return starts one or two control periods (34 ms)
+#   apart from run to run, about 1 deg on a joint at 15 deg/s. When every run is a goal run,
+#   line up each move on its own start (the return starts where the reference leaves the goal
+#   pose, found like the start from home) and print one table per move.
 """Compare sim-to-real runs: per joint gap between two recordings of one trajectory (#37)."""
 
 # How the runs are lined up:
@@ -48,6 +53,9 @@
 #     crossing is interpolated between the two samples around it; what is left is the jitter of
 #     the stamps (Gazebo 10 ms period, the Jetson 33 ms).
 #   - Both runs are resampled onto one grid (100 Hz) from 0 to the end of the shorter run.
+#   - Goal runs (record_run.sh --goal, #53) are lined up per move: home -> goal from the start
+#     above, goal -> home from where the reference leaves the goal pose. The two moves are
+#     separate plans sent after a wall-clock hold, so their spacing differs between runs.
 #
 # The first run is the baseline A; every other run is compared with it (B - A).
 #   python3 compare_runs.py runs/sim_6 runs/sim_7                   sim vs sim (noise floor)
@@ -183,6 +191,56 @@ def compare(run_a, run_b, home, rate_hz=GRID_RATE_HZ):
                               for j, name in enumerate(run_a.joint_names)}
 
 
+def goal_pose(reference, home, first):
+    """Return the reference row farthest from home from index first on: the goal pose.
+
+    Pilz PTP moves every joint monotonically and all of them end together, so the farthest
+    point of home -> goal -> home is the goal, where the reference holds.
+    """
+    distance = np.max(np.abs(reference[first:] - np.asarray(home)), axis=1)
+    return reference[first + int(np.argmax(distance))]
+
+
+def move_windows(run, home):
+    """Return [(label, start ns, end ns)] of the two moves of a goal run (#53).
+
+    home -> goal starts where the reference leaves home (find_start); goal -> home starts where
+    it leaves the goal pose, found the same way, and ends with the recording.
+    """
+    out_start = find_start(run.stamp_ns, run.reference, home)
+    first = int(np.searchsorted(run.stamp_ns, out_start))
+    goal = goal_pose(run.reference, home, first)
+    try:
+        back_start = find_start(run.stamp_ns[first:], run.reference[first:], goal)
+    except ValueError as error:
+        raise ValueError(f'{run.name}, the move back from the goal pose: {error}') from None
+    return [('home -> goal', out_start, back_start),
+            ('goal -> home', back_start, float(run.stamp_ns[-1]))]
+
+
+def compare_moves(run_a, run_b, home, rate_hz=GRID_RATE_HZ):
+    """Return [(label, grid, B - A feedback, {joint: metrics})], one per move, in radians.
+
+    Each move is lined up on its own start; its grid ends at the end of the shorter of the two
+    runs' moves.
+    """
+    run_a = increasing(run_a)
+    run_b = increasing(ordered(run_b, run_a.joint_names))
+    found = []
+    windows = zip(move_windows(run_a, home), move_windows(run_b, home))
+    for (label, start_a, end_a), (_, start_b, end_b) in windows:
+        times_a = relative_time(run_a.stamp_ns, start_a)
+        times_b = relative_time(run_b.stamp_ns, start_b)
+        grid = common_grid(times_a, times_b, rate_hz)
+        grid = grid[grid <= min(end_a - start_a, end_b - start_b) / NS_PER_S]
+        difference = (resample(times_b, run_b.feedback, grid)
+                      - resample(times_a, run_a.feedback, grid))
+        found.append((label, grid, difference,
+                      {name: metrics(difference[:, j])
+                       for j, name in enumerate(run_a.joint_names)}))
+    return found
+
+
 def tracking(run, home):
     """Return {joint: metrics} of feedback - reference from t = 0 on, in radians."""
     times, run = aligned(run, home)
@@ -261,8 +319,24 @@ def read_bag(folder):
                np.array(stamps, dtype=np.int64), np.array(reference), np.array(feedback))
 
 
-def plot(baseline, others, home, path):
-    """Save one figure: per joint, positions (left) and B - A (right), in degrees."""
+def differences(baseline, other, home, moves):
+    """Return [(times on the baseline's axis, B - A)]: one piece, or one per move."""
+    if not moves:
+        grid, difference, _ = compare(baseline, other, home)
+        return [(grid, difference)]
+    baseline = increasing(baseline)
+    out_start = move_windows(baseline, home)[0][1]
+    windows = {label: start for label, start, _ in move_windows(baseline, home)}
+    return [(grid + (windows[label] - out_start) / NS_PER_S, difference)
+            for label, grid, difference, _ in compare_moves(baseline, other, home)]
+
+
+def plot(baseline, others, home, path, moves=False):
+    """Save one figure: per joint, positions (left) and B - A (right), in degrees.
+
+    moves: B - A of a goal run per move, each move lined up on its own start (#53), drawn on
+    the baseline's time axis.
+    """
     try:
         import matplotlib
         matplotlib.use('Agg')  # no display in the container
@@ -280,11 +354,13 @@ def plot(baseline, others, home, path):
         axes[j][0].set_ylabel(f'{name}\ndeg')
     for other in others:
         times_b, run_b = aligned(ordered(other, joints), home)
-        grid, difference, _ = compare(baseline, other, home)
+        pieces = differences(baseline, other, home, moves)
         for j in range(len(joints)):
-            axes[j][0].plot(times_b, np.degrees(run_b.feedback[:, j]), label=run_b.name)
-            axes[j][1].plot(grid, np.degrees(difference[:, j]),
-                            label=f'{run_b.name} - {run_a.name}')
+            line = axes[j][0].plot(times_b, np.degrees(run_b.feedback[:, j]),
+                                   label=run_b.name)[0]
+            for number, (grid, difference) in enumerate(pieces):
+                axes[j][1].plot(grid, np.degrees(difference[:, j]), color=line.get_color(),
+                                label=f'{run_b.name} - {run_a.name}' if number == 0 else None)
     for j in range(len(joints)):
         for column in (0, 1):
             axes[j][column].grid(True, alpha=0.3)
@@ -314,6 +390,8 @@ def main(argv=None):
         home = load_trajectory(trajectory_file.read())['home']
     for warning in warnings(args.runs):
         print(f'WARNING: {warning}')
+    # Goal runs (#53) are compared per move, each lined up on its own start.
+    moves = all('goal' in run_info(folder) for folder in args.runs)
 
     try:
         runs = [read_bag(folder) for folder in args.runs]
@@ -325,6 +403,12 @@ def main(argv=None):
             lines.append(f'{clean.name}: {len(times)} messages, period {period_ms:.1f} ms, '
                          f'{times[-1]:.1f} s after the start')
         for other in runs[1:]:
+            if moves:
+                for label, grid, _, per_joint in compare_moves(baseline, other, home):
+                    lines += ['', *table(f'{other.name} - {baseline.name}, {label}, feedback, '
+                                         f'degrees ({grid[-1]:.1f} s at {GRID_RATE_HZ:g} Hz)',
+                                         per_joint)]
+                continue
             grid, _, per_joint = compare(baseline, other, home)
             lines += ['', *table(f'{other.name} - {baseline.name}, feedback, degrees '
                                  f'({grid[-1]:.1f} s at {GRID_RATE_HZ:g} Hz)', per_joint)]
@@ -333,7 +417,7 @@ def main(argv=None):
                                  tracking(run, home))]
         print('\n'.join(lines))
         if args.plot:
-            plot(baseline, runs[1:], home, args.plot)
+            plot(baseline, runs[1:], home, args.plot, moves)
     except (ValueError, RuntimeError) as error:  # RuntimeError: rosbag2 cannot open a bag
         print(f'ERROR: {error}', file=sys.stderr)
         return 1
