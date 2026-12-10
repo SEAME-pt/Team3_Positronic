@@ -253,6 +253,146 @@ The last row is a sum: no step of 3 December fell in a pause. The serial turn an
 
 The measurements of sprints 1 and 2 (pymycobot calls, stalls, the port budget) describe the driver before #150, #170 and #182. They are in [`docs/03_verification/serial_measurement`](../03_verification/serial_measurement/docs/serial_link.md).
 
+## 7. Runtime views
+
+### 7.1 Threads (concurrency view)
+
+Inside `ros2_control_node` on the Jetson, two threads share the driver. The control loop must never
+wait on the serial port, so the port belongs to a thread of its own and the two meet only in
+lock-free buffers: [diagram](diagrams/driver_inside.svg) (source: `diagrams/driver_inside.drawio`).
+
+| Thread | Scheduling | Runs | Owns | Evidence |
+|---|---|---|---|---|
+| Control loop | SCHED_FIFO 50, 30 Hz | `read()`, every controller's `update()`, `write()`, once per cycle | the command and state interfaces, the joint limits, the fault code, the supervisor's dead-man check | §6; `jetson_controllers.yaml:16`; `src/positronic_hardware/README.md` |
+| Serial thread (SerialArm) | SCHED_FIFO 45 (`serial_priority`, #186) | one turn: a pending stop or power on first, then the pose, the temperatures, the send | the port `/dev/ttyTHS1`, opened exclusive; the order of every request, so no reply can be taken for another's | `src/positronic_hardware/include/positronic_hardware/serial_arm.hpp`; `driver.launch.py:163` |
+
+Between them: a buffer with the newest pose (serial thread → `read()`), a buffer with the newest
+command (`write()` → serial thread, which `write()` also wakes), and a non-blocking halt request that
+the serial thread serves first in its next turn. `write()` does no I/O, allocates nothing and throws
+nothing (`docs/CONTRIBUTING.md`, the control loop rules).
+
+### 7.2 A goal and a halt, step by step (dynamic view)
+
+**A goal**, from MoveIt to the servos, with the time each step took on the arm:
+[diagram](diagrams/goal_path.svg) (source: `diagrams/goal_path.drawio`).
+
+1. A person, or go_to_point.py, sends a GoToPose goal to mission_node (`/mission/go_to_pose`).
+2. positronic_mission_moveit checks the planning scene (`/get_planning_scene`), plans
+   (`/move_action`), then executes (`/execute_trajectory`).
+3. move_group sends the whole trajectory once to arm_controller
+   (`/arm_controller/follow_joint_trajectory`).
+4. arm_controller samples it every cycle and writes the targets into the driver's command
+   interfaces; `write()` checks them and hands them to the serial thread.
+5. The serial thread sends them to the Atom, which moves the servos. The pose comes back the same
+   way, up to `/joint_states`. A point reaches `/joint_states` 171 to 204 ms after it reaches the
+   Jetson (§6, End to end).
+
+**A halt**, from any trigger (§8) to a stopped arm. The supervisor does three steps, in this order,
+all on the Jetson:
+
+1. `set_hardware_component_state` inactive: the driver's `on_deactivate` sends the stop and waits for
+   the arm's ack.
+2. Cancel every goal of arm_controller (`/arm_controller/follow_joint_trajectory`).
+3. `switch_controller`: the command controllers off, so no trajectory has anywhere to go.
+
+Then the supervisor deactivates itself (STOPPED). With the fake backend the three steps ended 3.0,
+8.9 and 70.0 ms after the HALT line (9 December 2026); on the arm, from a stop command to the arm
+at rest took 284 to 389 ms (`docs/03_verification/estop/README.md`). Resume is the reverse: a person
+activates the supervisor, which activates the hardware component, then the controllers.
+
+### 7.3 Lifecycle states (state view)
+
+The hardware component and the safety supervisor, with what triggers each transition:
+[diagram](diagrams/lifecycle.md). The supervisor's mode on `/safety_supervisor/status`
+(STOPPED, RESUMING, MONITORING, HALTING) is finer than its lifecycle state: the halt runs while the
+node is still active.
+
+## 8. Safety view
+
+What can stop the arm, from the closest to the servos outwards. A halt always ends as a stop frame
+that the serial thread sends first in its next turn; nothing stops the arm by going silent (§2).
+
+| Who | Trigger | What happens | Measured | Evidence |
+|---|---|---|---|---|
+| Driver | A joint or gripper command outside its limits (#34) | Refused: stop, ERROR, component unconfigured | refusal decided 28 to 38 ms | `positronic_hardware.cpp:844-866`; `docs/03_verification/estop/README.md` |
+| Driver | No reply from the arm for 200 ms (#35) | Fault 1 latched, halt; the component stays active and the supervisor halts on the fault | 193.7 to 201.0 ms | §6 Safety reactions; `docs/03_verification/link_timeout/link_timeout.md` |
+| Driver | A joint 8 deg behind its target for 300 ms (#103) | Fault 2 latched, halt | 299.7 to 338.2 ms from the `read()` that saw it | §6 Safety reactions |
+| Driver | A servo at 65 degC for 1 s (#115, #199) | Stop, then power off: the arm goes limp. ERROR | stop ack 37.3 ms | §6 Safety reactions |
+| Driver | No supervisor heartbeat for 500 ms (#136) | Fault 4 latched, halt, ERROR: the driver stops the arm on its own | 488 to 527 ms from the kill | `docs/03_verification/estop/README.md` |
+| Supervisor | No mission heartbeat for 300 ms (#45) | Halt (HEARTBEAT_LOST) | 280 to 313 ms (mission node killed), 311 to 327 ms (laptop link down) | `docs/03_verification/estop/README.md` |
+| Supervisor | A driver fault on `/dynamic_joint_states`, or no fault data for 200 ms | Halt (DRIVER_FAULT, FAULT_DATA_LOST) | | `safety_supervisor.cpp:178`; `safety_supervisor.yaml:43` |
+| Supervisor | `~/stop` from a person or from thermal_park | Halt (STOP_SERVICE) | decided 4 to 51 ms; arm at rest 284 to 389 ms | `docs/03_verification/estop/README.md` |
+| thermal_park | A servo at 63 degC for 1 s, while the supervisor is monitoring | Parks the arm, then calls `~/stop` | | `thermal_park.py:14,242` |
+| mission_node | `/mission/stop`, a cancel, or its deactivate | Stops its own MoveIt execution; nothing else | | `moveit_backend.cpp:157-161` |
+
+What none of them covers:
+
+- **If the driver's process dies, nothing stops the arm.** No software is left to send the stop:
+  the supervisor halts in 194 to 216 ms, but its requests go to a controller manager that is gone
+  ("hardware not confirmed"). In 3 trials J1 went on 0.4 to 0.5 deg after its last status frame and
+  stopped short of the last target the driver sent, never past it (#236). The over-temperature cut
+  and the thermal park die with the driver. The same holds if Linux on the Jetson dies. Until the
+  hardware stop button (#27): the power plug (ADR 0006).
+- **A dead serial line.** The driver sees it in 200 ms, but its stop cannot get through: the arm
+  finishes the move to its last target, 6 times out of 6 (#35).
+- **move_group killed.** Nothing halts: arm_controller goes on with the trajectory it has until a
+  stop comes (`docs/03_verification/estop/README.md`).
+- **NaN in a trajectory.** arm_controller drops the message and the arm goes on to its last good
+  command; no halt, by design.
+
+Why the supervisor runs on the Jetson and not in the mission node, the driver or a controller:
+ADR 0006.
+
+## 9. The three rules of the M1 architecture
+
+### Rule 1: what the arm does when Linux or the link dies
+
+The arm keeps going to its last target, unless a stop reaches it. Measured case by case:
+
+| What dies | What the arm does | Measured | Evidence |
+|---|---|---|---|
+| The command stream stops (a process, Linux or the link), no stop sent | Finishes the move to its last target, ending 0.5 to 0.7 deg short, never past it | 17 of 17 trials, 14 to 37 deg away at the cut | #20; `docs/03_verification/serial_measurement/docs/serial_link.md` |
+| The serial link, while active | The driver raises fault 1 and the supervisor halts, but the stop cannot get through: the arm finishes its last target | timeout 194.0 to 201.3 ms; 6 of 6 trials | #35; `docs/03_verification/link_timeout/link_timeout.md` |
+| The mission node, or the laptop's link | The supervisor halts after 300 ms without the mission heartbeat | 280 to 313 ms (kill, 10 trials); 311 to 327 ms (link down, 3) | #45, #52; `docs/03_verification/estop/README.md` |
+| The supervisor | The driver's dead-man check halts after 500 ms | 488 to 527 ms (10 trials) | #136; `docs/03_verification/estop/README.md` |
+| The driver's process, or Linux on the Jetson | Nothing in software stops it: it goes to its last target. Only the power plug | 3 trials, 0.4 to 0.5 deg after the last status frame | #236; ADR 0006 |
+| A halt on a dead link, then someone resumes | Refused until the driver is restarted, so its old targets cannot go out | read from the code, not triggered live | #228; `safety_supervisor.cpp:236` |
+
+### Rule 2: the same interface in simulation and on hardware
+
+A node above the hardware layer cannot tell Gazebo from the arm. What is shared and what differs:
+[diagram](diagrams/sim_vs_real.svg) (source: `diagrams/sim_vs_real.drawio`).
+
+- **The same:** controller names, types and the 30 Hz rate, so the same
+  `/arm_controller/follow_joint_trajectory` and `/gripper_action_controller/gripper_cmd`
+  (`src/positronic_bringup/config/ros2_controllers.yaml`, `jetson_controllers.yaml:16`,
+  `moveit_controllers.yaml`); the same MoveIt configuration and the same robot model for MoveIt and
+  the mission node (`move_group.launch.py:18-31`, `mission.launch.py:51-58`); the same
+  `/joint_states`, `/tf` and camera topics.
+- **Different:** the hardware plugin (gz_ros2_control or `positronic_hardware/RobotSystem`), the
+  clock (sim time), and what only the real arm has: the serial link, the temperatures, the fault code
+  and the supervisor, which `gazebo.launch.py` does not start.
+- **Measured gap:** the same trajectory on the arm stays within 3.6 deg of Gazebo on every joint,
+  RMS at most 1.7 deg, mostly static (#37, `docs/03_verification/sim_to_real/sim_to_real_v1.md`).
+
+### Rule 3: every node that can move the arm
+
+`docs/CONTRIBUTING.md` asks that every node that can move the arm be a lifecycle node. Two of them
+are (mission_node, safety_supervisor); the ros2_control parts have their own lifecycle; the rest are
+not, and the table says how the stop cuts each one.
+
+| Node | Moves the arm through | Lifecycle? | How the stop cuts it | Evidence |
+|---|---|---|---|---|
+| mission_node (with positronic_mission_moveit) | GoToPose → `/move_action` + `/execute_trajectory` → move_group | yes. Activate is refused without MoveIt; a goal is refused without the planning scene (#230) | Its own `/mission/stop` and its deactivate stop the MoveIt execution. Any halt cancels arm_controller's goals and switches the controllers off. If it dies, its heartbeat stops: halt in about 300 ms | `mission_node.hpp:73`; `moveit_backend.cpp:157-161,188-191`; `docs/03_verification/estop/README.md` |
+| safety_supervisor | Activates the hardware component and the controllers in a resume; never sends a target | yes, activated only by a person | It is the stop. If it dies, the driver's dead-man check halts in about 500 ms | `safety_supervisor.hpp:78`; `supervised.launch.py:70-82` |
+| The driver (hardware component positronic_arm) | Sends every target on the serial line | ros2_control lifecycle, not a ROS node; inactive at launch under `supervised.launch.py` | Deactivate is a stop with its ack; it refuses and halts on its own (§8). **If it dies, nothing stops the arm** | `positronic_hardware.cpp:528-560`; `driver.launch.py:232` |
+| arm_controller, gripper_action_controller; forward_position_controller (only by hand) | The driver's command interfaces | ros2_control controller lifecycle | All three are switched off in every halt | `safety_supervisor.yaml:25-28`; `jetson_controllers.yaml:37` |
+| move_group | `/arm_controller/follow_joint_trajectory`, `/gripper_action_controller/gripper_cmd` | no | Not by itself: the halt cancels arm_controller's goals and switches the controllers off, so its trajectory has nowhere to go. Killing it does not stop the arm | `moveit_controllers.yaml:24-40`; `docs/03_verification/estop/README.md` |
+| rviz2 (MotionPlanning panel) | move_group's actions | no | The same as move_group | `src/positronic_moveit_config/config/moveit.rviz` |
+| thermal_park | `/arm_controller/joint_trajectory` (its park), then `/safety_supervisor/stop` | no | Parks only while the supervisor reports MONITORING; with the controllers off its park goes nowhere | `thermal_park.py:282-293` |
+| go_to_point.py | `/mission/go_to_pose` only, so every check of the mission node applies; it also moves the arm at start and on quit | no | Every stop of the mission node and the supervisor; Ctrl+C cancels its goal | `go_to_point.py:65`; `src/positronic_moveit_config/scripts/README.md` |
+| A person with the ros2 CLI | `ros2 action send_goal` to arm_controller, `ros2 topic pub /arm_controller/joint_trajectory` | n/a | The same as move_group: any halt switches the controllers off | §4 |
+
 ## Review
 
 Acceptance requires one reviewer from each block.
