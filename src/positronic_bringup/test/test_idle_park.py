@@ -17,6 +17,11 @@
 # Follow-up prompt (#208, goals refused during the park):
 #   /thermal_park/parking is latched, true from the park's send to its end (at the rest pose
 #   or at the deadline), never raised by a park that could not go out.
+# Follow-up prompt (#208 review):
+#   A mission MOVING heartbeat older than HEARTBEAT_STALE_S no longer counts as motion, so a
+#   mission that went away cannot block the idle park. A goal or a trajectory of someone else
+#   during the park (not the park's own trajectory coming back) makes the deadline's error say
+#   it replaced the park.
 
 """Drive the idle park of the real ThermalPark node, without spinning it."""
 
@@ -235,18 +240,44 @@ def test_an_arm_controller_goal_longer_than_idle_park_s_is_not_interrupted(make_
     assert len(node.sent) == 1
 
 
+def _heartbeats(node, state, start_s, end_s, period_s=0.2):
+    """Heartbeats of `state` every period_s from start_s to end_s, the node checking each."""
+    steps = int(round((end_s - start_s) / period_s))
+    for step in range(steps + 1):
+        node.clock_s = start_s + step * period_s
+        node._on_heartbeat(Heartbeat(state=state))
+        node._check_arrival()
+
+
 def test_a_mission_goal_restarts_the_idle_time(make_node):
     node = make_node(idle_park_s=60)
     _with_joints(node)
     _at(node, 0.0)
-    node._on_heartbeat(Heartbeat(state=Heartbeat.STATE_MOVING))
-    _at(node, 59.0)
-    _at(node, 100.0)
+    # A mission goal of 100 s, heartbeats coming the whole time: no park.
+    _heartbeats(node, Heartbeat.STATE_MOVING, 0.0, 100.0)
+    assert node.sent == []
+    node.clock_s = 100.2
     node._on_heartbeat(Heartbeat(state=Heartbeat.STATE_IDLE))
-    _at(node, 101.0)
+    _at(node, 100.2)
     _at(node, 160.0)
     assert node.sent == []
     _at(node, 161.0)
+    assert len(node.sent) == 1
+
+
+def test_a_mission_that_went_away_in_moving_does_not_block_the_park(make_node):
+    node = make_node(idle_park_s=60)
+    _with_joints(node)
+    # The last heartbeat says MOVING, then nothing (mission died or was cleaned up).
+    node.clock_s = 0.0
+    node._on_heartbeat(Heartbeat(state=Heartbeat.STATE_MOVING))
+    _at(node, 0.0)
+    _at(node, MOD.HEARTBEAT_STALE_S)
+    # Stale from here on: the idle time starts at the next check.
+    _at(node, MOD.HEARTBEAT_STALE_S + 0.2)
+    _at(node, MOD.HEARTBEAT_STALE_S + 60.0)
+    assert node.sent == []
+    _at(node, MOD.HEARTBEAT_STALE_S + 61.0)
     assert len(node.sent) == 1
 
 
@@ -310,6 +341,57 @@ def test_a_goal_during_the_park_does_not_end_it(make_node):
     _at(node, deadline_s + 0.1)
     assert node._targets is None
     assert len(node.sent) == 1
+    # The log says why the arm is not at rest (#208 review, Rui).
+    assert any('replaced the park' in text for text in node.log.errors())
+
+
+def _replaced_park(make_node):
+    node = make_node(idle_park_s=60)
+    _with_joints(node)
+    _at(node, 0.0)
+    _at(node, 60.0)
+    assert len(node.sent) == 1
+    return node
+
+
+def test_the_parks_own_trajectory_does_not_count_as_replacing_it(make_node):
+    node = _replaced_park(make_node)
+    # The park's trajectory comes back on the topic it was sent on.
+    node._on_trajectory(node.sent[0])
+    _at(node, node._deadline_s + 0.1)
+    errors = node.log.errors()
+    assert any('did not reach its rest pose in time' in text for text in errors)
+    assert not any('replaced the park' in text for text in errors)
+
+
+def test_a_trajectory_of_someone_else_replaces_the_park(make_node):
+    node = _replaced_park(make_node)
+    node._on_trajectory(_trajectory(5))
+    _at(node, node._deadline_s + 0.1)
+    assert any('replaced the park' in text for text in node.log.errors())
+
+
+def test_an_arm_controller_goal_replaces_the_park(make_node):
+    node = _replaced_park(make_node)
+    node._on_goal_status(_goal(GoalStatus.STATUS_EXECUTING))
+    _at(node, node._deadline_s + 0.1)
+    assert any('replaced the park' in text for text in node.log.errors())
+
+
+def test_the_next_park_starts_not_replaced(make_node):
+    node = _replaced_park(make_node)
+    node._on_trajectory(_trajectory(5))
+    _at(node, node._deadline_s + 0.1)
+    # A motion, then a new idle park: its own end says nothing about the old one.
+    node._on_goal_status(_goal(GoalStatus.STATUS_SUCCEEDED))
+    node._on_trajectory(_trajectory(1))
+    start_s = node._deadline_s + 2.0
+    _at(node, start_s)
+    _at(node, start_s + 60.0)
+    assert len(node.sent) == 2
+    before = len(node.log.errors())
+    _at(node, node._deadline_s + 0.1)
+    assert not any('replaced the park' in text for text in node.log.errors()[before:])
 
 
 def test_the_parking_flag_is_up_during_the_park_only(make_node):

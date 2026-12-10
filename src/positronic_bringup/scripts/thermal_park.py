@@ -98,6 +98,10 @@ KEEP_JOINTS = ['joint2_to_joint1', 'joint6output_to_joint6']
 # Shortest park, s: a trajectory point the controller reaches at once would be a jump.
 MIN_PARK_S = 2.0
 
+# A mission MOVING heartbeat older than this, s, is a mission that went away. The heartbeat is
+# 25 Hz; gaps on the Wi-Fi reach about 300 ms.
+HEARTBEAT_STALE_S = 1.0
+
 # The working speed limit of arm_controller, rad/s (15 deg/s, positronic_bringup/config).
 MAX_SPEED_RAD_S = 0.26
 
@@ -264,6 +268,15 @@ def trajectory_length_s(message):
     return last.sec + last.nanosec * 1e-9
 
 
+def is_park_trajectory(message, targets):
+    """Return True when a JointTrajectory is the park's own: one point at `targets`."""
+    if len(message.points) != 1 or list(message.joint_names) != ARM_JOINTS:
+        return False
+    positions = message.points[0].positions
+    return len(positions) == len(targets) and all(
+        abs(position - target) < 1e-9 for position, target in zip(positions, targets))
+
+
 def park_targets(current, rest=None, keep=None):
     """
     Return the 6 target positions: the rest pose, with the kept joints at `current`.
@@ -367,7 +380,10 @@ class ThermalPark(Node):
         self._park_idle_s = None
         self._arm_goals_active = False
         self._mission_moving = False
+        self._heartbeat_s = None
         self._topic_busy_until_s = None
+        # A goal or a trajectory of someone else came during the park: it replaced the park.
+        self._park_replaced = False
         # True from the park's send until the stop has answered: /thermal_park/parking (#208).
         self._parking_up = False
         self._publisher = self.create_publisher(
@@ -385,11 +401,12 @@ class ThermalPark(Node):
         self._parking_publisher = self.create_publisher(
             Bool, param('parking_topic').value, latched)
         self._parking_publisher.publish(Bool(data=False))
+        # Goals and trajectories: motion for the idle park, and what replaced a park, for both.
+        self.create_subscription(
+            GoalStatusArray, param('goal_status_topic').value, self._on_goal_status, latched)
+        self.create_subscription(
+            JointTrajectory, param('trajectory_topic').value, self._on_trajectory, 10)
         if self._idle.idle_s > 0.0:
-            self.create_subscription(
-                GoalStatusArray, param('goal_status_topic').value, self._on_goal_status, latched)
-            self.create_subscription(
-                JointTrajectory, param('trajectory_topic').value, self._on_trajectory, 10)
             self.create_subscription(
                 Heartbeat, param('mission_heartbeat_topic').value, self._on_heartbeat,
                 QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
@@ -420,10 +437,15 @@ class ThermalPark(Node):
 
     def _on_goal_status(self, message):
         self._arm_goals_active = goals_active(message)
+        # The park goes on the topic, never as a goal: a goal active now is someone else's.
+        if self._targets is not None and self._arm_goals_active:
+            self._park_replaced = True
 
     def _on_trajectory(self, message):
-        # The park's own trajectory comes back here: not a motion of someone else.
         if self._targets is not None:
+            # The park's own trajectory comes back here: only someone else's replaces it.
+            if not is_park_trajectory(message, self._targets):
+                self._park_replaced = True
             return
         self._topic_busy_until_s = self._now_s() + trajectory_length_s(message)
         # Here too: a short trajectory can end between two checks.
@@ -431,12 +453,17 @@ class ThermalPark(Node):
 
     def _on_heartbeat(self, message):
         self._mission_moving = message.state == Heartbeat.STATE_MOVING
+        self._heartbeat_s = self._now_s()
 
     def _moving(self):
         """Return True while a goal, a trajectory or the mission is moving the arm."""
         topic_busy = (self._topic_busy_until_s is not None
                       and self._now_s() <= self._topic_busy_until_s)
-        return topic_busy or self._arm_goals_active or self._mission_moving
+        # A MOVING that is not repeated is a mission that went away (died, cleaned up): without
+        # this, the idle park would never run again (#208 review).
+        mission_moving = (self._mission_moving and self._heartbeat_s is not None
+                          and self._now_s() - self._heartbeat_s <= HEARTBEAT_STALE_S)
+        return topic_busy or self._arm_goals_active or mission_moving
 
     def _check_idle(self):
         if self._targets is not None:
@@ -493,6 +520,7 @@ class ThermalPark(Node):
         duration_s = park_duration_s(self._joints, targets, self._speed_rad_s)
         self._targets = targets
         self._deadline_s = self._now_s() + duration_s + self._margin_s
+        self._park_replaced = False
         # The flag first: once the trajectory is out, no mission goal may slip in.
         self._parking_publisher.publish(Bool(data=True))
         self._parking_up = True
@@ -513,6 +541,10 @@ class ThermalPark(Node):
                     'without goals')
         elif self._now_s() < self._deadline_s:
             return
+        elif self._park_replaced:
+            self.get_logger().error(
+                'The arm did not reach its rest pose in time: a goal or a trajectory of someone '
+                'else replaced the park. The driver cut still applies.')
         else:
             self.get_logger().error(
                 'The arm did not reach its rest pose in time. The driver cut still applies.')

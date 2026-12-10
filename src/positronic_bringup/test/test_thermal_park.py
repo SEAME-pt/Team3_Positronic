@@ -331,7 +331,8 @@ def _parking(joints, now_s, deadline_s, stop_goes_out=False):
     node = SimpleNamespace(
         _joints=joints, _targets=[0.0, 0.0, -2.0, 0.0, 0.0, 0.0], _tolerance_rad=0.07,
         _deadline_s=deadline_s, _now_s=lambda: now_s, get_logger=lambda: logger, stops=[],
-        _park_idle_s=None, _parking_publisher=_Publisher(), _parking_up=True)
+        _park_idle_s=None, _parking_publisher=_Publisher(), _parking_up=True,
+        _park_replaced=False)
 
     def stop():
         node.stops.append(True)
