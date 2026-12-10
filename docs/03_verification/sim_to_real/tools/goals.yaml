@@ -9,8 +9,9 @@
 # ik_joints:   the joints the goal is sent as, rad. Paste them from `send_goals.py --solve-ik`
 #              after checking them; send_goals.py refuses to move a goal without them.
 #
-# DRAFT: orientations and seeds come from numerical IK on the URDF before #200 and #201.
-# Solve again, check and fill in ik_joints once both are merged.
+# The goals are sent as the joint values in ik_joints.
+# The pose is how they were chosen, solved with the tcp of #233.
+# #44 solves the IK again if #200 changes the offset.
 frame: g_base
 link: tcp
 goals:

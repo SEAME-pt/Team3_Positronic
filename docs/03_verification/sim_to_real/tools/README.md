@@ -1,14 +1,22 @@
-# Sim-to-real tools (#37)
+# Sim-to-real tools (#37, #53)
 
-Sends one trajectory to `arm_controller` in Gazebo and on the real arm, records both, and
-compares them per joint. The report is [`../sim_to_real_v1.md`](../sim_to_real_v1.md).
+Sends the same motion in Gazebo and on the real arm, records both, and compares them per joint.
+Two kinds of run:
+
+- **Trajectory runs (#37):** one hand-written trajectory, `trajectory.yaml`, sent straight to
+  `arm_controller`. The report is [`../sim_to_real_v1.md`](../sim_to_real_v1.md).
+- **Goal runs (#53):** the three MoveIt goals of `goals.yaml`, planned live by Pilz PTP with
+  `positronic_moveit_config`'s `send_goals.py`. Pilz gives the same plan for the same start and
+  goal, so both worlds get the same route every run. The report is
+  [`../README.md`](../README.md). See [Goal runs (#53)](#goal-runs-53).
 
 | File | What it is |
 |---|---|
 | `trajectory.yaml` | The one trajectory both worlds run: home, 5 points, back home, 20 s. Radians. |
 | `run_trajectory.py` | Checks the file (URDF names, 10 deg inside the limits, peak speed at most 15 deg/s), moves to home, sends the trajectory as one goal, prints the result. Ctrl-C cancels the goal. `--check-only` sends nothing. `--first-move` sends only the 5 deg test move from the current pose. |
-| `record_run.sh` | One run, one folder: `record_run.sh <sim\|real> <n>` waits for data, records `/joint_states` and `/arm_controller/controller_state` while `run_trajectory.py` runs, writes `run_info.txt`. A failed run is renamed `_FAILED`. |
-| `compare_runs.py` | Lines up two or more runs, prints per joint max, mean, signed mean, RMS and final gap in degrees, and each run's tracking error. `--plot` writes a PNG. |
+| `goals.yaml` | The three #53 goals (also 3 of #44's 20): a pose of `tcp` in `g_base` and the `ik_joints` they are sent as. Radians and metres. |
+| `record_run.sh` | One run, one folder: `record_run.sh <sim\|real> <n>` waits for data, records `/joint_states` and `/arm_controller/controller_state` while `run_trajectory.py` runs, writes `run_info.txt`. With `--goal NAME` the sender is `send_goals.py --goal NAME` and the folder is `runs/<NAME>_<world>_<n>`. A failed run is renamed `_FAILED`. |
+| `compare_runs.py` | Lines up two or more runs, prints per joint max, mean, signed mean, RMS and final gap in degrees, and each run's tracking error. `--plot` writes a PNG. Warns when the runs used different trajectories, goals or `goals.yaml` files. |
 | `test_run_trajectory.py`, `test_compare_runs.py` | Unit tests, no ROS 2 needed: `python3 -m pytest docs/03_verification/sim_to_real/tools` |
 
 Run everything from the repo root (`/ws` in the container). The world is picked by
@@ -93,6 +101,65 @@ runs made with different `trajectory.yaml` files print a warning.
 Bags are ignored by git (`/runs/`). Commit the numbers and the figures (`../figures/`), not the
 bags.
 
+## Goal runs (#53)
+
+Same domains, same safety protocol and same comparison as above; what changes is the sender.
+`record_run.sh --goal NAME` first runs `send_goals.py --plan-only` (plans and checks every goal,
+moves nothing), then records while `send_goals.py --goal NAME` moves: current pose → home,
+home → the goal, a 2 s hold, the goal → home. Each plan is checked before it runs (10 deg inside
+the limits, at most 15 deg/s) and runs at scaling 1.0, the team's speed (#247). `move_group` and
+`planning_scene.py` must be running on the same domain; without the #42 scene objects the goal
+is refused.
+
+**Gazebo**, two shells with `ROS_DOMAIN_ID=18 make shell` and `source install/setup.bash`:
+
+```bash
+# shell 1: Gazebo, move_group, planning_scene.py and RViz
+ros2 launch positronic_moveit_config gazebo_moveit.launch.py
+
+# shell 2
+ros2 run positronic_moveit_config send_goals.py \
+  --goals docs/03_verification/sim_to_real/tools/goals.yaml --plan-only   # twice: same digests
+bash docs/03_verification/sim_to_real/tools/record_run.sh sim 1 --goal G1
+```
+
+**Real arm.** **This moves the arm.** The safety protocol above first, and the 5 deg test move
+(`run_trajectory.py --first-move`) as the first goal of the session. Nobody else may use
+domain 17 during the session: `ros2 node list` must show only your nodes. MoveIt and the
+recording run on the laptop, on a wired link to the Jetson, as in
+[`../../moveit_on_the_arm/README.md`](../../moveit_on_the_arm/README.md):
+
+```bash
+# Jetson
+NANO=<user@jetson> make nano-shell ROS_DOMAIN_ID=17
+source /opt/ros/jazzy/setup.bash && source /ws/install/setup.bash
+ros2 launch positronic_bringup supervised.launch.py
+
+# laptop, every shell: ROS_DOMAIN_ID=17 make shell, then source install/setup.bash
+ros2 launch positronic_moveit_config move_group.launch.py use_sim_time:=false
+ros2 lifecycle set /safety_supervisor activate                   # bench clear
+python3 docs/03_verification/sim_to_real/tools/run_trajectory.py --first-move
+bash docs/03_verification/sim_to_real/tools/record_run.sh real 1 --goal G1
+```
+
+Three runs per goal and world: `sim 1..3` and `real 1..3` for each of `G1`, `G2`, `G3`. Then, per
+goal:
+
+```bash
+python3 docs/03_verification/sim_to_real/tools/compare_runs.py runs/G1_sim_1 runs/G1_sim_2 \
+  runs/G1_sim_3                                       # noise floor of Gazebo
+python3 docs/03_verification/sim_to_real/tools/compare_runs.py runs/G1_real_1 runs/G1_real_2 \
+  runs/G1_real_3                                      # repeatability of the arm
+python3 docs/03_verification/sim_to_real/tools/compare_runs.py runs/G1_sim_1 runs/G1_real_1 \
+  runs/G1_real_2 runs/G1_real_3 --plot docs/03_verification/sim_to_real/figures/G1_real_vs_sim.png
+```
+
+`compare_runs.py` needs no option for goal runs: home is all zeros in both, and the move to home
+at the start stays under its 5 deg threshold, so t = 0 is where the arm leaves home for the goal.
+
+`ik_joints` are what the goals are sent as. They were solved once with `send_goals.py --solve-ik`
+on the tcp of #233 and reviewed; a later tcp change (#200) does not change these runs.
+
 ## If something goes wrong
 
 | Message | Cause |
@@ -103,3 +170,6 @@ bags.
 | `The arm did not answer within 1000 ms` (driver log) | the arm's power is off, or its board needs a reset: power-cycle the arm, not the Jetson, and launch again. Check first that nothing else uses the port: `sudo fuser -v /dev/ttyTHS1` on the Jetson |
 | `ModuleNotFoundError: No module named 'control_msgs'` | `compare_runs.py` read a bag outside the container: run it in `make shell` |
 | `ERROR: the reference never leaves the home pose` | the trajectory did not run in that bag (cancelled before it started) |
+| `Refused:` or `the plan was refused, nothing sent:` (`send_goals.py`) | a goal or a plan broke a check (no `ik_joints`, limits, speed); the lines below say which. Nothing moved |
+| `no /plan_kinematic_path service after ... s: is move_group running?` | no `move_group` on this domain, or it is still starting |
+| `move_group has no ... (#42): is planning_scene.py running?` | the scene objects are missing: `move_group.launch.py` was started with `planning_scene:=false` |

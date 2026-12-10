@@ -31,6 +31,9 @@
 #   end to end with read_bag replaced.
 #   Then: a run that starts at home, where the move to home only corrects about 1 deg, is lined
 #   up on the trajectory and not on that small move (real_2 and real_3 on the arm).
+#   Then (#53): the warnings for goal runs (record_run.sh --goal): the same goal gives none,
+#   another goal or goals.yaml gives one, a goal run mixed with a trajectory.yaml run gives one,
+#   and a run_info.txt without the keys gives none.
 
 """Unit tests for the sim-to-real comparison of issue #37 (no ROS 2 needed)."""
 
@@ -195,6 +198,46 @@ def test_warnings_for_failed_runs_and_other_trajectories(tmp_path):
     assert len(found) == 1 and 'different trajectory.yaml' in found[0]
     found = compare.warnings([str(tmp_path / 'sim_1'), str(tmp_path / 'sim_2_FAILED')])
     assert len(found) == 1 and 'failed run' in found[0]
+
+
+def write_info(folder, **info):
+    folder.mkdir()
+    (folder / 'run_info.txt').write_text(
+        'world: x\n' + ''.join(f'{key}: {value}\n' for key, value in info.items()))
+    return str(folder)
+
+
+def test_no_warning_for_runs_of_the_same_goal(tmp_path):
+    sim = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    real = write_info(tmp_path / 'G1_real_1', goal='G1', goals_sha256='aaa')
+    assert compare.warnings([sim, real]) == []
+
+
+def test_warning_for_runs_of_different_goals(tmp_path):
+    sim = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    real = write_info(tmp_path / 'G2_real_1', goal='G2', goals_sha256='aaa')
+    found = compare.warnings([sim, real])
+    assert len(found) == 1 and 'different goals' in found[0] and 'G2' in found[0]
+
+
+def test_warning_for_runs_of_different_goals_files(tmp_path):
+    sim = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    real = write_info(tmp_path / 'G1_real_1', goal='G1', goals_sha256='bbb')
+    found = compare.warnings([sim, real])
+    assert len(found) == 1 and 'different goals.yaml files' in found[0]
+
+
+def test_warning_for_a_goal_run_mixed_with_a_trajectory_run(tmp_path):
+    goal = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    trajectory = write_info(tmp_path / 'sim_1', trajectory_sha256='ccc')
+    found = compare.warnings([goal, trajectory])
+    assert len(found) == 1 and 'trajectory.yaml runs and some are goal runs' in found[0]
+
+
+def test_no_warning_without_the_keys(tmp_path):
+    first = write_info(tmp_path / 'a')
+    second = write_info(tmp_path / 'b')
+    assert compare.warnings([first, second]) == []
 
 
 def test_main_prints_the_tables(monkeypatch, capsys):

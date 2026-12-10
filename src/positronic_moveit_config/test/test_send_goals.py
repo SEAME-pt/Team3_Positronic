@@ -274,8 +274,8 @@ def test_plan_request_is_pilz_ptp_from_an_exact_start(script):
     request = script.plan_request(GOAL_JOINTS, start=[0.0] * 6).motion_plan_request
     assert (request.pipeline_id, request.planner_id) == ('pilz_industrial_motion_planner', 'PTP')
     assert request.group_name == 'arm'
-    assert request.max_velocity_scaling_factor == 0.3
-    assert request.max_acceleration_scaling_factor == 0.2
+    assert request.max_velocity_scaling_factor == 1.0
+    assert request.max_acceleration_scaling_factor == 1.0
     assert not request.start_state.is_diff
     assert list(request.start_state.joint_state.name) == list(ARM)
     assert list(request.start_state.joint_state.position) == [0.0] * 6

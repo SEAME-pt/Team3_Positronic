@@ -76,9 +76,9 @@ x y z cm from zero [free planning] (q quits): q          # to all joints at 0, t
 >
 > Every plan is checked before it runs: every point at least 10° inside the URDF limits, no joint
 > faster than 15°/s (the most the real arm follows, #33), no NaN or infinite value, and the plan
-> ends on the goal. A refused plan sends nothing. The speed is set by the script, 0.3 velocity
-> and 0.2 acceleration scaling, the defaults of `joint_limits.yaml`. Ctrl-C during a move cancels
-> it; Ctrl-C between moves sends nothing more.
+> ends on the goal. A refused plan sends nothing. The speed is set by the script: velocity and
+> acceleration scaling 1.0, the team's speed of #247 (`joint_limits.yaml`, peak 0.26 rad/s =
+> 14.9°/s). Ctrl-C during a move cancels it; Ctrl-C between moves sends nothing more.
 
 Runs the sim-to-real goals of #53 through MoveIt with the Pilz PTP planner. The same start and
 goal always give the same plan, so every run, in Gazebo or on the arm, gets the same commanded

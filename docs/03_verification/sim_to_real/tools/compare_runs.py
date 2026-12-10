@@ -34,6 +34,9 @@
 #   trajectory files or a run is _FAILED.
 #   Then: t = 0 is the departure from home that goes more than 5 deg, so a move to home that
 #   only corrects the last run's 1 deg rest error is not taken for the trajectory (real_2).
+#   Then (#53): runs made by record_run.sh --goal write goal and goals_sha256 to run_info.txt
+#   instead of trajectory_sha256. Warn when the runs have different goals or goals.yaml files,
+#   or when trajectory.yaml runs and goal runs are mixed.
 """Compare sim-to-real runs: per joint gap between two recordings of one trajectory (#37)."""
 
 # How the runs are lined up:
@@ -49,6 +52,7 @@
 # The first run is the baseline A; every other run is compared with it (B - A).
 #   python3 compare_runs.py runs/sim_6 runs/sim_7                   sim vs sim (noise floor)
 #   python3 compare_runs.py runs/sim_6 runs/real_1 --plot fig.png   real vs sim, plus a figure
+#   python3 compare_runs.py runs/G1_sim_1 runs/G1_real_1 --plot fig.png   one #53 goal
 # Run it inside the ROS 2 container, where rosbag2_py and control_msgs exist.
 # Exit code 0 when every run could be compared, 1 otherwise.
 
@@ -212,11 +216,20 @@ def warnings(folders):
     for folder in folders:
         if os.path.basename(os.path.normpath(folder)).endswith('_FAILED'):
             found.append(f'{folder} is a failed run')
-    hashes = {folder: run_info(folder).get('trajectory_sha256') for folder in folders}
-    if len({value for value in hashes.values() if value}) > 1:
-        found.append('the runs used different trajectory.yaml files: '
-                     + ', '.join(f'{folder} {value[:12]}' for folder, value in hashes.items()
-                                 if value))
+    infos = {folder: run_info(folder) for folder in folders}
+    # A #37 run has trajectory_sha256, a #53 run (record_run.sh --goal) has goal and goals_sha256.
+    if len({'goal' in info for info in infos.values()}) > 1:
+        found.append('some runs are trajectory.yaml runs and some are goal runs: '
+                     + ', '.join(f'{folder} {info.get("goal", "trajectory.yaml")}'
+                                 for folder, info in infos.items()))
+    for key, what, width in (('trajectory_sha256', 'trajectory.yaml files', 12),
+                             ('goal', 'goals', None),
+                             ('goals_sha256', 'goals.yaml files', 12)):
+        values = {folder: info.get(key) for folder, info in infos.items()}
+        if len({value for value in values.values() if value}) > 1:
+            found.append(f'the runs used different {what}: '
+                         + ', '.join(f'{folder} {value[:width]}'
+                                     for folder, value in values.items() if value))
     return found
 
 

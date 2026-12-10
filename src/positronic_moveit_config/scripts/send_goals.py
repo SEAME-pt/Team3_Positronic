@@ -19,6 +19,7 @@
 #   (#33), finite values, increasing times, ends at the target; then exactly that plan goes to
 #   /execute_trajectory. Nothing moves if the #42 scene objects are missing. Ctrl-C during a
 #   move cancels it.
+#   Then: scaling 1.0/1.0, the team's speed after #247, instead of 0.3/0.2.
 """
 Run the sim-to-real goals of #53 through MoveIt with Pilz PTP.
 
@@ -70,9 +71,10 @@ HOME = (0.0,) * len(ARM_JOINTS)
 
 PIPELINE = 'pilz_industrial_motion_planner'
 PLANNER = 'PTP'
-# The defaults of joint_limits.yaml, set explicitly so a changed default cannot change the route.
-VELOCITY_SCALING = 0.3
-ACCELERATION_SCALING = 0.2
+# The team's speed, the 1.0 defaults of joint_limits.yaml (#247): peak 0.26 rad/s, just under the
+# 15 deg/s (0.2618 rad/s) check. Set explicitly so a changed default cannot change the route.
+VELOCITY_SCALING = 1.0
+ACCELERATION_SCALING = 1.0
 PLANNING_TIME_S = 5.0
 
 LIMIT_MARGIN = math.radians(10.0)  # every point at least 10 deg inside the URDF limits (#37)
