@@ -10,8 +10,8 @@ three times on 4 December for #236, with CycloneDDS, and
 [After the halt](#after-the-halt-servo-1-goes-on-to-the-last-target-236) says why J1 goes on
 after every halt.
 
-On 10 December every case ran once more on the arm, in front of members of the team, on `dev`
-with CycloneDDS on both machines: [Live rehearsal](#live-rehearsal-10-december).
+On 10 December the seven cases of #52 ran once more on the arm, in front of members of the
+team, on `dev` with CycloneDDS on both machines: [Live rehearsal](#live-rehearsal-10-december).
 
 In every trial J1 moves 20 deg out from where it stands (about 1 deg) and back, at about
 5 deg/s, and the fault comes 1.5 s after the move is sent. In the two bad-data cases the script
@@ -293,11 +293,12 @@ move to the old goal before it takes a goal behind it, with acceleration 0 or 15
 
 ## Live rehearsal, 10 December
 
-Every case once, the mission node twice, 8 trials. `dev` at f66b735, built on the laptop and
-on the Jetson, CycloneDDS with `docker/cyclonedds.xml` on both, `ROS_DOMAIN_ID` 52,
-`thermal_park:=false`, no serial tap, the Enter given by the runner. The driver wrote the servo
-gains of `servo_gains.yaml` (#160) at activate: the trials of 3 and 4 December had the factory
-gains. The hottest servo was at 42 to 43 degC.
+The seven cases of #52 once, the mission node twice: 8 trials. The driver-killed case (#236) did
+not run. `dev` at f66b735, built on the laptop and on the Jetson, CycloneDDS with
+`docker/cyclonedds.xml` on both, `ROS_DOMAIN_ID` 52, `thermal_park:=false`, no serial tap, the
+Enter given by the runner. The driver wrote the servo gains of `servo_gains.yaml` (#160) at
+activate: the trials of 3 and 4 December had the factory gains. The hottest servo was at 42 to
+43 degC.
 
 | Case | n | Exit code | Halt decided | Arm at rest | Travel from the fault | Travel after the halt | Supervisor at the end |
 |---|---|---|---|---|---|---|---|
@@ -317,7 +318,10 @@ gains. The hottest servo was at 42 to 43 degC.
   the supervisor (2.38 up to the last `/joint_states`, against 2.46 on 4 December). One or two
   trials of each, with another build and other servo gains: no cause is drawn from them.
 - On the Jetson, `halt_latency.py` puts the two mission node halts 317 and 309 ms after the
-  last heartbeat, for a timeout of 300.
+  last heartbeat, for a timeout of 300. In the bag, the last heartbeat was sent 36 and 29 ms
+  before the kill and reached the Jetson about 150 and 40 ms later than the median of its run:
+  in trial 1 the Wi-Fi delivered the last heartbeats in bursts. So the halt came later from the
+  kill, not the log line.
 
 ## How a trial runs
 
