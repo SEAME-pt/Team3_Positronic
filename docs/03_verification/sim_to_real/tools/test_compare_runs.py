@@ -38,6 +38,8 @@
 #   runs whose return starts 68 ms apart (two control periods) give no gap per move but do as
 #   one piece, a run that never leaves the goal is an error that names the move back, main()
 #   prints one table per move only when every run is a goal run, and the plot per move.
+#   Then: the y-axis of a panel with a flat line is at least 0.1 deg tall and has no offset
+#   notation; a panel with a larger range keeps it; exactly 0.1 deg is left as it is.
 
 """Unit tests for the sim-to-real comparison of issue #37 (no ROS 2 needed)."""
 
@@ -346,3 +348,44 @@ def test_plot_per_move_writes_a_png(tmp_path):
     compare.plot(goal_run('sim'), [goal_run('real', back_s=9.068, offset=0.02)], HOME,
                  str(path), moves=True)
     assert path.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
+
+
+def pyplot():
+    matplotlib = pytest.importorskip('matplotlib')
+    matplotlib.use('Agg')  # no display in CI
+    import matplotlib.pyplot as plt
+    return plt
+
+
+def axis_with(values):
+    plt = pyplot()
+    figure, axis = plt.subplots()
+    axis.plot(range(len(values)), values)
+    compare.readable_y_axis(axis)
+    figure.canvas.draw()
+    return plt, figure, axis
+
+
+def test_a_flat_line_gets_a_readable_axis():
+    plt, figure, axis = axis_with([-0.96 + 1e-10, -0.96, -0.96 - 1e-10])
+    low, high = axis.get_ylim()
+    assert high - low == pytest.approx(compare.MIN_SPAN_DEG)
+    assert (low + high) / 2.0 == pytest.approx(-0.96)
+    assert axis.yaxis.get_offset_text().get_text() == ''
+    plt.close(figure)
+
+
+def test_a_larger_range_is_kept():
+    plt, figure, axis = axis_with([-3.5, 0.0, 2.0])
+    low, high = axis.get_ylim()
+    assert low <= -3.5 and high >= 2.0
+    plt.close(figure)
+
+
+def test_a_range_exactly_at_the_minimum_is_kept():
+    plt = pyplot()
+    figure, axis = plt.subplots()
+    axis.set_ylim(1.0, 1.0 + compare.MIN_SPAN_DEG)
+    compare.readable_y_axis(axis)
+    assert axis.get_ylim() == pytest.approx((1.0, 1.0 + compare.MIN_SPAN_DEG))
+    plt.close(figure)

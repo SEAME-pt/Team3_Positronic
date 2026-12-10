@@ -42,6 +42,8 @@
 #   apart from run to run, about 1 deg on a joint at 15 deg/s. When every run is a goal run,
 #   line up each move on its own start (the return starts where the reference leaves the goal
 #   pose, found like the start from home) and print one table per move.
+#   Then: label the figure's y-axes in plain degrees, at least 0.1 deg tall, so a joint that
+#   holds still (J5 in G1 and G2) is not drawn as "1e-10 -9.6e-1".
 """Compare sim-to-real runs: per joint gap between two recordings of one trajectory (#37)."""
 
 # How the runs are lined up:
@@ -80,6 +82,7 @@ START_THRESHOLD = 1e-4  # rad, "leaves the home pose"
 TRAJECTORY_DEPARTURE = math.radians(5.0)
 GRID_RATE_HZ = 100.0
 NS_PER_S = 1_000_000_000
+MIN_SPAN_DEG = 0.1  # the smallest y-range of a figure panel, so a flat line stays a flat line
 METRICS = ('max abs', 'mean abs', 'signed mean', 'RMS', 'final abs')
 
 
@@ -331,6 +334,20 @@ def differences(baseline, other, home, moves):
             for label, grid, difference, _ in compare_moves(baseline, other, home)]
 
 
+def readable_y_axis(axis, min_span=MIN_SPAN_DEG):
+    """Label the y-axis in plain degrees, at least min_span tall.
+
+    A joint that holds still gives a flat line (J5 in G1 and G2: a constant -0.96 deg). Without
+    this, matplotlib zooms into the 1e-10 rounding noise around it and labels the axis
+    "1e-10 -9.6e-1", an offset notation nobody can read.
+    """
+    axis.ticklabel_format(axis='y', useOffset=False, style='plain')
+    low, high = axis.get_ylim()
+    if high - low < min_span:
+        middle = (low + high) / 2.0
+        axis.set_ylim(middle - min_span / 2.0, middle + min_span / 2.0)
+
+
 def plot(baseline, others, home, path, moves=False):
     """Save one figure: per joint, positions (left) and B - A (right), in degrees.
 
@@ -365,6 +382,7 @@ def plot(baseline, others, home, path, moves=False):
         for column in (0, 1):
             axes[j][column].grid(True, alpha=0.3)
             axes[j][column].set_xlim(left=-1.0)
+            readable_y_axis(axes[j][column])
     axes[0][0].legend(fontsize='small')
     axes[0][1].legend(fontsize='small')
     axes[0][0].set_title('Position (feedback), t = 0 at the trajectory start')

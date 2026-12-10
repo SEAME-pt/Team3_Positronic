@@ -1,19 +1,26 @@
-<!--
-AI-generated (Claude, Anthropic).
-Prompt:
-  Draft the final sim-to-real report of #53 in the shape of sim_to_real_v1.md: three MoveIt
-  goals (goals.yaml, Pilz PTP, scaling 1.0) run in Gazebo and on the real arm, compared per
-  joint with compare_runs.py per move. Fill in what the Gazebo runs of 2026-12-10 measured (the
-  noise floor, the 0.30 s lag and its cause), and leave the real-arm numbers, figures and the
-  verdict marked PENDING until the arm session.
-  Then: fill in the arm session of 2026-12-10 (G1..G3 real 1..3) from compare_runs.py and
-  report_figures.py: verdict, real vs sim, real vs real, tracking and lag per world, the
-  figures, the findings, and the comparison with v1.
--->
-
 # Sim-to-real report: three MoveIt goals in Gazebo and on the real arm (#53)
 
 ![Largest real - sim gap per goal and joint](figures/53_overview_heatmap.png)
+
+**Why J3 is the darkest column in every goal.** Home is the arm standing straight up, so every
+goal near the table folds J3 by 100 to 130 deg. Pilz PTP starts and ends all joints together, so
+the joint with the longest travel sets the time and is the only one at the full 15 deg/s; the
+others move in proportion, slower. The gap grows with speed, so J3 is the worst joint because it
+is the fastest, not because it is the worst servo.
+
+| Joint | Travel G1 / G2 / G3 (deg) | Peak speed G1 / G2 / G3 (deg/s) |
+|---|---|---|
+| J1 | 21 / 84 / 31 | 3.1 / 9.8 / 3.9 |
+| J2 | 9 / 1.6 / 32 | 1.4 / 0.2 / 4.2 |
+| J3 | 100 / 129 / 117 | 15 / 15 / 15 |
+| J4 | 19 / 41 / 75 | 2.9 / 4.7 / 9.7 |
+| J5 | 0 / 0 / 19 | 0 / 0 / 2.4 |
+| J6 | 0.6 / 0.6 / 2.7 | 0.1 / 0.1 / 0.35 |
+
+So the three goals test much the same motion (fold the elbow, turn J1 more or less), and the
+report says little about the wrist at speed: J5 moves only in G3, J6 under 3 deg. v1 moved J5
+and J6 30 deg at 7.5 deg/s. Gazebo's 0.30 s lag holds on every joint all the same: `sim_10`, v1's
+trajectory, moves all six and gives 0.30 s on each.
 
 ## Verdict
 
@@ -285,6 +292,9 @@ The bags are not in git; the numbers and the figures are.
   poses.
 - **Gazebo's lag is in every real - sim number.** A real arm that lagged exactly like Gazebo
   would show 0; the error-vs-speed figure and the lag table show the two lags apart.
+- **J3 dominates every goal**, and the wrist (J5, J6) barely moves: see the note under the
+  overview figure at the top. The goals are realistic for this bench (every goal near the table
+  folds the elbow from the upright home), but they are not a test of every joint at speed.
 - **History.** Where the arm stops depends on where it came from (v1, and J5 here); every run
   starts from home after the move to home, but home itself is only reached to within the dead
   band.
