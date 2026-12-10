@@ -10,15 +10,20 @@
 #   the two errors (q and -q, 180 deg, NaN), the typed external measurement, the CSV round
 #   trip, and the table (a REJECTED goal shows its code and is left out of the mean and max,
 #   a goal not run shows a dash). No ROS.
+# Follow-up prompt (part 2): the arm helpers of run_goals.py: the heartbeat state, the servo
+#   temperatures from /diagnostics, the closed gripper, and the --max-temp bounds.
 """Tests of pose_error.py and of the pure helpers of run_goals.py (no ROS)."""
 
 import math
 import os
+from types import SimpleNamespace
 
 from pose_error import (error_table, Goal, goal_errors, load_goals, make_row,
                         orientation_error_deg, parse_external_mm, position_error_mm, read_run)
 import pytest
-from run_goals import append_row, mean_joints, select
+from run_goals import (append_row, gripper_problem, heartbeat_problem, hottest, joint_label,
+                       main, mean_joints, RESET_COMMAND, select, temperatures_from,
+                       temperatures_line)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GOALS = os.path.join(HERE, '..', 'goals.yaml')
@@ -243,3 +248,66 @@ def test_mean_joints_averages_each_joint_and_needs_all_six():
     assert mean_joints(samples) == pytest.approx([0.1] * 6)
     assert mean_joints([]) is None
     assert mean_joints([dict(zip(names[:5], [0.0] * 5))]) is None
+
+
+# --- run_goals, the arm helpers (part 2) ------------------------------------------------------
+
+def test_only_an_idle_mission_takes_goals():
+    assert heartbeat_problem(0) is None
+    for state in (3, 4):
+        problem = heartbeat_problem(state)
+        assert RESET_COMMAND in problem
+        assert ('STOPPED' if state == 3 else 'ERROR') in problem
+    assert 'configure' in heartbeat_problem(1)
+    assert 'MOVING' in heartbeat_problem(2)
+    assert 'unknown (9)' in heartbeat_problem(9)
+
+
+def test_the_reset_command_uses_the_mission_service_type():
+    assert RESET_COMMAND.endswith('positronic_interfaces/srv/StateTrigger "{}"')
+
+
+def diagnostics(hardware_id, pairs):
+    values = [SimpleNamespace(key=k, value=v) for k, v in pairs]
+    return SimpleNamespace(status=[SimpleNamespace(hardware_id='other', values=[]),
+                                   SimpleNamespace(hardware_id=hardware_id, values=values)])
+
+
+def test_temperatures_are_read_from_the_driver_status_only():
+    msg = diagnostics('positronic_arm', [('temperature_c/joint5_to_joint4', '48'),
+                                         ('temperature_c/joint3_to_joint2', '41'),
+                                         ('temperature_c/joint2_to_joint1', 'n/a'),
+                                         ('temperature_reading', '12')])
+    assert temperatures_from(msg) == {'joint5_to_joint4': 48, 'joint3_to_joint2': 41}
+    assert temperatures_from(diagnostics('someone_else', [])) is None
+
+
+def test_the_hottest_servo_and_the_line_in_joint_order():
+    temps = {'joint5_to_joint4': 48, 'joint3_to_joint2': 41, 'joint2_to_joint1': 36}
+    assert hottest(temps) == ('joint5_to_joint4', 48)
+    assert hottest({}) is None and hottest(None) is None
+    assert temperatures_line(temps) == 'J1 36, J2 41, J4 48 degC'
+    assert temperatures_line(None) == 'no temperatures yet'
+    assert joint_label('joint6output_to_joint6') == 'J6'
+    assert joint_label('gripper_controller') == 'gripper_controller'
+
+
+@pytest.mark.parametrize('position, closed', [
+    (-0.74, True), (-0.7311, True), (-0.725, True), (-0.70, False), (0.15, False),
+    (None, False), (float('nan'), False),
+])
+def test_the_gripper_counts_as_closed_within_two_firmware_steps(position, closed):
+    assert (gripper_problem(position) is None) == closed
+
+
+@pytest.mark.parametrize('limit', ['29', '63', '70'])
+def test_max_temp_stays_under_the_thermal_park(limit):
+    with pytest.raises(SystemExit):
+        main(['--platform', 'arm', '--out', 'x.csv', '--max-temp', limit])
+
+
+def test_start_only_needs_no_csv_but_a_platform():
+    with pytest.raises(SystemExit):
+        main(['--start-only'])
+    with pytest.raises(SystemExit):
+        main(['--platform', 'arm'])
