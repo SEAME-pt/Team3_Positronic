@@ -300,8 +300,7 @@ data/2026-12-09_gazebo.csv`:
 
 | | |
 |---|---|
-| Date, who | 2026-12-09, <name> |
-| Commit | <short hash of the commit the run was made on> |
+| 2026-12-10, Leandro | 2026-12-09, Leandro |
 | Launch | `gazebo_moveit.launch.py` + `mission.launch.py use_sim_time:=true` |
 | Velocity scaling | 0.3 (`default_velocity_scaling_factor`, not changed) |
 | Runner | `run_goals.py --platform gazebo`, `--settle 3 --average 1` |
@@ -387,8 +386,7 @@ data/2026-12-10_arm.csv`:
 
 | | |
 |---|---|
-| Date, who | 2026-12-10, <names (keyboard, plug, measuring)> |
-| Commit | <short hash, on the laptop: `make nano-sync` does not copy `.git`> |
+| 2026-12-10, Leandro | 2026-12-10, Leandro |
 | Jetson | `supervised.launch.py` (driver, supervisor, `thermal_park`), servo gains of `servo_gains.yaml` |
 | Laptop | `move_group.launch.py use_sim_time:=false` + `mission.launch.py use_sim_time:=false` |
 | Speed | **velocity scaling 0.5, 7.5°/s per joint**, set for the session in `joint_limits.yaml` (not committed): at 1.0 J5 aborted on path tolerance |
