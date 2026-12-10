@@ -329,6 +329,24 @@ def test_the_parking_flag_is_up_during_the_park_only(make_node):
     assert node.parking == [True, False]
 
 
+def test_with_a_supervisor_the_flag_comes_down_after_the_halt(make_node):
+    node = make_node(idle_park_s=60)
+    done = []
+    node._stop_client = SimpleNamespace(
+        service_is_ready=lambda: True,
+        call_async=lambda request: SimpleNamespace(add_done_callback=done.append))
+    _with_joints(node)
+    _at(node, 0.0)
+    _at(node, 60.0)
+    _with_joints(node, list(node._targets))
+    _at(node, 61.0)
+    # At the rest pose, the stop is on its way: still parking until the supervisor answers.
+    assert node._targets is None
+    assert node.parking == [True]
+    done[0](SimpleNamespace(result=lambda: SimpleNamespace(message='Halt started.')))
+    assert node.parking == [True, False]
+
+
 def test_the_parking_flag_goes_down_at_the_deadline_too(make_node):
     node = make_node(idle_park_s=60)
     _with_joints(node)

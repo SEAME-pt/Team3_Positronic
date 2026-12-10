@@ -382,6 +382,7 @@ class ThermalPark(Node):
         self._parking_publisher = self.create_publisher(
             Bool, param('parking_topic').value, latched)
         self._parking_publisher.publish(Bool(data=False))
+        self._parking_up = False
         if self._idle.idle_s > 0.0:
             self.create_subscription(
                 GoalStatusArray, param('goal_status_topic').value, self._on_goal_status, latched)
@@ -455,6 +456,9 @@ class ThermalPark(Node):
         self._supervisor_mode = message.mode
         if can_move(message.mode):
             self._blocked_logged = False
+        elif self._parking_up and self._targets is None:
+            # The halt after the park came without the stop's answer: lower the flag anyway.
+            self._end_parking()
 
     def _park(self, joint, celsius):
         logger = self.get_logger()
@@ -487,8 +491,10 @@ class ThermalPark(Node):
         duration_s = park_duration_s(self._joints, targets, self._speed_rad_s)
         self._targets = targets
         self._deadline_s = self._now_s() + duration_s + self._margin_s
-        self._publisher.publish(build_trajectory(targets, duration_s))
+        # The flag first: once the trajectory is out, no mission goal may slip in.
         self._parking_publisher.publish(Bool(data=True))
+        self._parking_up = True
+        self._publisher.publish(build_trajectory(targets, duration_s))
         self.get_logger().info(f'Park trajectory sent, {duration_s:.1f} s')
         return True
 
@@ -510,22 +516,36 @@ class ThermalPark(Node):
                 'The arm did not reach its rest pose in time. The driver cut still applies.')
         self._targets = None
         self._park_idle_s = None
+        # With a stop on its way the flag stays up until the halt: lowered earlier, a mission
+        # goal could be accepted between the flag and the halt.
+        if not self._stop():
+            self._end_parking()
+
+    def _end_parking(self):
+        """Lower /thermal_park/parking: the mission node takes goals again."""
         self._parking_publisher.publish(Bool(data=False))
-        self._stop()
+        self._parking_up = False
 
     def _stop(self):
-        """Ask the supervisor to halt: the arm holds with torque, no goal until activated."""
+        """
+        Ask the supervisor to halt: the arm holds with torque, no goal until activated.
+
+        Return True when the stop request went out, False when no stop is made.
+        """
         if not self._stop_after_park:
-            return
+            return False
         # No wait: this runs in a callback, and a blocking wait would hold /diagnostics.
         if not self._stop_client.service_is_ready():
             self.get_logger().warn(
                 'No safety supervisor stop service: the arm stays active. Wait for it to cool '
                 'before sending goals.')
-            return
+            return False
         self._stop_client.call_async(Trigger.Request()).add_done_callback(self._on_stopped)
+        return True
 
     def _on_stopped(self, future):
+        # The halt is done (or the call failed): goals may come again, the halt refuses them.
+        self._end_parking()
         self.get_logger().info(
             f'Supervisor stop: {future.result().message} Activate again once every servo is '
             'under the cut minus 5 degC.')
@@ -539,6 +559,13 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        # Stopped mid-park (Ctrl+C on the launch): try not to leave the mission refusing goals.
+        # Not guaranteed to arrive this late; a relaunch publishes False at start anyway.
+        if node._parking_up:
+            try:
+                node._end_parking()
+            except Exception:  # noqa: B902 shutting down: nothing to do about it
+                pass
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
