@@ -27,6 +27,8 @@ using positronic_mission::MotionOutcome;
 using positronic_mission::State;
 using positronic_mission::test::MissionNodeTest;
 using rclcpp_action::ResultCode;
+using std::chrono_literals::operator""ms;
+using std::chrono_literals::operator""s;
 
 // ======================= Execution =======================
 
@@ -125,6 +127,81 @@ TEST_F(MissionNodeTest, RejectsGoalWhenInactive)
 
   EXPECT_EQ(send_goal(valid_pose()), nullptr);
   EXPECT_EQ(mock_->pose_calls, 0);
+}
+
+// ======================= Parking (#208) =======================
+
+namespace
+{
+using BoolPublisher = rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr;
+
+// thermal_park's flag: latched, true while it sends the arm to its rest pose.
+BoolPublisher parking_publisher(rclcpp::Node & node)
+{
+  return node.create_publisher<std_msgs::msg::Bool>(
+    "/thermal_park/parking", rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local());
+}
+
+void publish(const BoolPublisher & pub, bool parking)
+{
+  std_msgs::msg::Bool msg;
+  msg.data = parking;
+  pub->publish(msg);
+}
+}  // namespace
+
+TEST_F(MissionNodeTest, RejectsGoalWhileParkingThenAcceptsAfter)
+{
+  auto pub = parking_publisher(*client_node_);
+  publish(pub, true);
+  ASSERT_TRUE(wait_until([&pub] {
+      return pub->get_subscription_count() > 0;
+  }));
+  std::this_thread::sleep_for(300ms);  // the mission node's callback
+
+  EXPECT_EQ(send_goal(valid_pose()), nullptr);
+  EXPECT_EQ(mock_->pose_calls, 0);
+  EXPECT_TRUE(wait_for_state(State::IDLE));
+
+  // The park is over: goals go through again.
+  publish(pub, false);
+  std::this_thread::sleep_for(300ms);
+  auto handle = send_goal(valid_pose());
+  ASSERT_NE(handle, nullptr);
+  auto result = wait_result(handle);
+  ASSERT_TRUE(result.has_value());
+  EXPECT_EQ(result->result->code, GoToPose::Result::OK);
+  EXPECT_EQ(mock_->pose_calls, 1);
+}
+
+TEST_F(MissionNodeTest, ParkingFlagPublishedBeforeConfigureStillRejects)
+{
+  // A mission node (re)configured in the middle of a park learns it from the latched flag.
+  ASSERT_EQ(node_->deactivate().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(node_->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  auto pub = parking_publisher(*client_node_);
+  publish(pub, true);
+
+  ASSERT_EQ(node_->configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(node_->activate().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  ASSERT_TRUE(action_client_->wait_for_action_server(2s));
+  ASSERT_TRUE(wait_until([&pub] {
+      return pub->get_subscription_count() > 0;
+  }));
+  std::this_thread::sleep_for(300ms);
+
+  EXPECT_EQ(send_goal(valid_pose()), nullptr);
+  EXPECT_EQ(mock_->pose_calls, 0);
+}
+
+TEST_F(MissionNodeTest, NoParkingFlagMeansGoalsAreAccepted)
+{
+  // No thermal_park at all (simulation, tools): nothing is refused for parking.
+  auto handle = send_goal(valid_pose());
+  ASSERT_NE(handle, nullptr);
+  auto result = wait_result(handle);
+  ASSERT_TRUE(result.has_value());
+  EXPECT_EQ(result->result->code, GoToPose::Result::OK);
 }
 
 // ======================= Cancellation =======================

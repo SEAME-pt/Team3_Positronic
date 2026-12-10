@@ -39,6 +39,7 @@
 #include "rclcpp_action/server_goal_handle.hpp"
 #include "rclcpp_action/types.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
+#include "std_msgs/msg/bool.hpp"
 
 #include "positronic_interfaces/action/go_to_pose.hpp"
 #include "positronic_interfaces/msg/heartbeat.hpp"
@@ -135,6 +136,11 @@ private:
   // Ids that must be in move_group's planning scene before a goal is accepted (#205).
   // Read from the parameter of the same name in on_configure.
   std::vector<std::string> required_scene_objects_;
+
+  // True while thermal_park parks the arm (hot servo or idle, #208): goals are refused until
+  // it ends. Latched on thermal_park's side, so a node configured mid-park learns it at once.
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr parking_sub_{nullptr};
+  std::atomic<bool> parking_{false};
 };
 }  // namespace positronic_mission
 

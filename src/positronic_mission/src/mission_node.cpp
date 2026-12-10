@@ -99,6 +99,8 @@ void positronic_mission::MissionNode::reset_ptrs()
   reset_state_ = nullptr;
   emergency_stop_ = nullptr;
   timer_ = nullptr;
+  parking_sub_ = nullptr;
+  parking_ = false;
 }
 
 positronic_mission::CallbackReturn positronic_mission::MissionNode::on_configure(
@@ -117,6 +119,12 @@ positronic_mission::CallbackReturn positronic_mission::MissionNode::on_configure
 
   // Create everything here
   publisher_ = create_publisher<Heartbeat>("/mission/heartbeat", qos);
+  // thermal_park's flag, latched (reliable, transient local): true while it parks the arm.
+  parking_sub_ = create_subscription<std_msgs::msg::Bool>(
+    "/thermal_park/parking", rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local(),
+    [this](const std_msgs::msg::Bool & msg) {
+      parking_ = msg.data;
+    });
   reset_state_ = create_service<StateTrigger>(
     "/mission/reset", [this](
       const std::shared_ptr<StateTrigger::Request> & request,
@@ -286,6 +294,12 @@ rclcpp_action::GoalResponse positronic_mission::MissionNode::handle_goal(
   // never block here.
   if (state_ != State::IDLE) {
     RCLCPP_WARN(get_logger(), "Rejected, arm is not idle");
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+
+  // thermal_park is sending the arm to its rest pose (#208): a goal now would fight the park.
+  if (parking_) {
+    RCLCPP_WARN(get_logger(), "Rejected, arm is parking");
     return rclcpp_action::GoalResponse::REJECT;
   }
 
