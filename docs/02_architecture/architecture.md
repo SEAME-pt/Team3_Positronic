@@ -1,6 +1,14 @@
 # Architecture v1
 
-**Status:** small informational draft that grows with the project. Not accepted until one reviewer from each block has signed off (see [Review](#review)).
+**Status:** the M1 architecture document (#54). Not accepted until one reviewer from each block has signed off (see [Review](#review)).
+
+**How to read it.** Each section is one view of the same system, named as in ISO/IEC/IEEE 42010
+and arc42: the logical view (layers, §2), the deployment view (which node runs where, §3), the
+interfaces between nodes (§4, §5), the timing budget (§6), the runtime views (threads, a goal and a
+halt step by step, lifecycle states, §7), the safety view (§8), and the three rules of the M1
+architecture (§9). Every row says where its claim comes from: a file and line on `dev`, an issue, or
+a measured run. The node graph and the interface tables were checked on the running system
+(`backend:=fake`, CycloneDDS, `dev` at a0b14ce, 9 December 2026); the launch used is in §4.
 
 ## 1. Terminology: real-time vs low-latency
 
@@ -18,32 +26,32 @@ Use these terms exactly, in docs, code comments and reviews.
 
 **This system is low-latency with soft deadlines. It is not real-time.** The host runs a general-purpose Linux kernel, and the serial calls were measured blocking for up to 1.5 s in sprints 1 and 2 (see `docs/03_verification/serial_measurement/docs/serial_link.md`). Nothing in this stack may be described as "real-time" or "hard real-time". Say "30 Hz command stream", "p99 send to sync-write 26.9 ms" or "soft deadline" instead. If the project later adopts an RT-patched kernel, revisit this section. That would not bound firmware or serial stalls.
 
-## 2. Layers
+## 2. Layers (logical view)
 
-Our nodes in the layers of the Module 1 reference architecture (mission, ROS 2 middleware,
-hardware abstraction, real-time layer, sensors and actuators): [diagram](diagrams/layers.svg)
-(source: `diagrams/layers.drawio`). The table below is the earlier draft.
+Our nodes in the five layers of the Module 1 reference architecture: [diagram](diagrams/layers.svg)
+(source: `diagrams/layers.drawio`).
 
-```
-+--------------------------------------------------------------+
-| L4  Code quality, measurement             (Block C)          |
-+--------------------------------------------------------------+
-| L3  Planning / simulation                 (Block B)          |
-+--------------------------------------------------------------+
-| L2  Driver / I/O, ROS interface           (Block A)          |
-+--------------------------------------------------------------+
-| L1  Serial link + firmware                (/dev/ttyTHS1)     |
-+--------------------------------------------------------------+
-| L0  Arm hardware                          (myCobot 280)      |
-+--------------------------------------------------------------+
-```
+| Layer | What it does here | Our nodes and parts | Runs on | Evidence |
+|---|---|---|---|---|
+| Mission | Turns a goal into a planned, collision-free trajectory | mission_node (with its node positronic_mission_moveit), move_group (MoveIt 2), rviz2, planning_scene.py, go_to_point.py | laptop | ADR 0003; `src/positronic_moveit_config/launch/move_group.launch.py:39-66`; `src/positronic_bringup/launch/mission.launch.py:88` |
+| ROS 2 middleware | Carries every topic, action and service. The only layer that crosses the network between laptop and Jetson | DDS: CycloneDDS on every machine since #231 | both | `docker/cyclonedds.xml`; §4 |
+| Hardware abstraction | ros2_control: samples the trajectory every cycle and shows the arm as command and state interfaces | controller_manager (`ros2_control_node`, 30 Hz) with arm_controller, gripper_action_controller, joint_state_broadcaster; robot_state_publisher; wrist_camera.py | Jetson | `src/positronic_bringup/config/jetson_controllers.yaml:16`; `src/positronic_bringup/launch/driver.launch.py:212-260` |
+| Real-time layer (low-latency, soft deadlines: §1) | Everything with a deadline: the control loop, the plugin's `read()` and `write()`, the serial thread that alone owns the port | positronic_hardware plugin (the driver), its SerialArm thread, positronic_protocol frames; the Atom firmware in the arm's base | Jetson, arm | §6, §7.1; `src/positronic_hardware/README.md` |
+| Sensors and actuators | Move and sense | 6 joint servos, the gripper servo, the USB wrist camera | arm | `diagrams/layers.svg` |
+
+Across the layers, on the Jetson: **safety_supervisor** watches the mission and the driver and halts
+the hardware layer, and **thermal_park** parks a hot arm, then asks the supervisor to stop (§8).
 
 Rules:
-- Block C acts as a quality control for all blocks. It measures the arm (#20) but ships no code that talks to it.
-- Each layer talks only to the layer directly below it, through ROS interfaces.
-- Silence does not stop the arm (measured): if commands stop mid-motion, the arm finishes the move to the last commanded target.
-- Only L2 touches the serial port.
-- L2 converts firmware units (degrees) to ROS units (radians) at its boundary.
+- Each layer talks only to the layer directly below it, through ROS interfaces. Two exceptions, on
+  purpose: the supervisor commands the hardware layer from the side (§8), and thermal_park sends its
+  park straight to arm_controller.
+- Only the real-time layer touches the serial port: `/dev/ttyTHS1`, opened exclusive, used by one
+  thread (§7.1).
+- Degrees and firmware units exist only below the plugin; SI units above it (REP 103,
+  `docs/CONTRIBUTING.md`, Units).
+- Silence does not stop the arm (measured, #20): if commands stop mid-motion, the arm finishes the
+  move to its last target. Every stop has to be sent (§8, §9).
 
 ## 3. Nodes
 
