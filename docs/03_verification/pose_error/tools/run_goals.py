@@ -230,7 +230,7 @@ def run(args):
         GoToPose.Result.CANCELED: 'CANCELED',
         GoToPose.Result.STOPPED: 'STOPPED',
     }
-    needs_reset = ('ERROR', 'CANCELED', 'STOPPED')
+    goes_on = ('REJECTED', 'NOT_ACCEPTED')  # refused before any move
     on_arm = args.platform == 'arm'
 
     start, goals = load_goals(args.goals)
@@ -458,9 +458,9 @@ def run(args):
             if result != RESULT_OK:
                 append_row(args.out, make_row(goal.id, args.platform, result, stamp=stamp))
                 print(f'{goal.id}: {result}, written.')
-                if result in needs_reset:
-                    print(f'The mission refuses new goals until a reset. Check the arm, then\n'
-                          f'  {RESET_COMMAND}\nand go on with --only.')
+                if result not in goes_on:
+                    print(f'{result}: the run stops here. Check the arm, reset the mission if it '
+                          f'is STOPPED or in ERROR:\n  {RESET_COMMAND}\nand go on with --only.')
                     return 1
                 continue
             spin_for(args.settle)

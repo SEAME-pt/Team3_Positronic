@@ -41,19 +41,35 @@ arrive_margin_s, then the stop. A blocked arm heating fast can still reach the c
 
 One park per hot spell: the node parks again only after every servo went under
 rearm_below_c.
+
+Idle park (#208): with idle_park_s above 0, the same park runs when nothing has moved the arm
+for idle_park_s. Motion is a goal of arm_controller's follow_joint_trajectory action that is
+accepted or executing (MoveIt, RViz), a trajectory on /arm_controller/joint_trajectory until
+its last point is due, or the mission node in MOVING (a GoToPose goal). The idle time does not
+run while the supervisor is not monitoring, and starts again from 0 when it is. One park per
+idle spell: a park that went out, or one that could not (no valid /joint_states), is not tried
+again until the next motion. 0, the default, is off.
+
+From just before a park goes out (hot or idle) until the supervisor's stop has answered (at once
+when no stop is made), /thermal_park/parking (std_msgs/Bool, latched) is true, and the mission
+node refuses GoToPose goals (#208). Goals sent straight to arm_controller (RViz,
+the tools) do not go through the mission node and are not refused: they replace the park
+trajectory, and the stop still comes at the rest pose or at the park's deadline.
 """
 
 import math
 import sys
 
+from action_msgs.msg import GoalStatus, GoalStatusArray
 from builtin_interfaces.msg import Duration
 from diagnostic_msgs.msg import DiagnosticArray
-from positronic_interfaces.msg import SafetyStatus
+from positronic_interfaces.msg import Heartbeat, SafetyStatus
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -81,6 +97,10 @@ KEEP_JOINTS = ['joint2_to_joint1', 'joint6output_to_joint6']
 
 # Shortest park, s: a trajectory point the controller reaches at once would be a jump.
 MIN_PARK_S = 2.0
+
+# A mission MOVING heartbeat older than this, s, is a mission that went away. The heartbeat is
+# 25 Hz; gaps on the Wi-Fi reach about 300 ms.
+HEARTBEAT_STALE_S = 1.0
 
 # The working speed limit of arm_controller, rad/s (15 deg/s, positronic_bringup/config).
 MAX_SPEED_RAD_S = 0.26
@@ -188,6 +208,75 @@ class HotWatch:
         return None
 
 
+class IdleWatch:
+    """
+    Say when to park for idleness: nothing moved the arm for idle_s, once per idle spell.
+
+    The idle time starts when nothing moves and the arm can move, restarts at every motion, and
+    does not run while the arm cannot move (supervisor not monitoring). Once it has said park,
+    it says it again only after a motion: a park that could not go out is not retried.
+    """
+
+    def __init__(self, idle_s):
+        idle_s = float(idle_s)
+        if not math.isfinite(idle_s) or idle_s < 0.0:
+            raise ValueError(f'idle_park_s must be finite and 0 or more (0 is off), not {idle_s}')
+        self.idle_s = idle_s
+        self._since = None
+        self._fired = False
+
+    def moved(self):
+        """Restart the idle time on a motion, and allow a park again."""
+        self._since = None
+        self._fired = False
+
+    def update(self, moving, can_move, now_s):
+        """Return the idle time, s, when the arm must park, once per idle spell, else None."""
+        if self.idle_s == 0.0:
+            return None
+        if moving:
+            self.moved()
+            return None
+        if not can_move or self._fired:
+            self._since = None
+            return None
+        if self._since is None:
+            self._since = now_s
+        idle_s = now_s - self._since
+        if idle_s < self.idle_s:
+            return None
+        self._fired = True
+        self._since = None
+        return idle_s
+
+
+# Goal states of an action that mean the goal still owns the arm.
+ACTIVE_GOAL_STATES = (GoalStatus.STATUS_ACCEPTED, GoalStatus.STATUS_EXECUTING,
+                      GoalStatus.STATUS_CANCELING)
+
+
+def goals_active(message):
+    """Return True when a GoalStatusArray has a goal accepted, executing or canceling."""
+    return any(status.status in ACTIVE_GOAL_STATES for status in message.status_list)
+
+
+def trajectory_length_s(message):
+    """Return the time_from_start of a JointTrajectory's last point, s; 0 with no point."""
+    if not message.points:
+        return 0.0
+    last = message.points[-1].time_from_start
+    return last.sec + last.nanosec * 1e-9
+
+
+def is_park_trajectory(message, targets):
+    """Return True when a JointTrajectory is the park's own: one point at `targets`."""
+    if len(message.points) != 1 or list(message.joint_names) != ARM_JOINTS:
+        return False
+    positions = message.points[0].positions
+    return len(positions) == len(targets) and all(
+        abs(position - target) < 1e-9 for position, target in zip(positions, targets))
+
+
 def park_targets(current, rest=None, keep=None):
     """
     Return the 6 target positions: the rest pose, with the kept joints at `current`.
@@ -258,7 +347,16 @@ class ThermalPark(Node):
         # itself, so the type is left open and driver_cut_from() reads either.
         self.declare_parameter('cut_c', '', ParameterDescriptor(dynamic_typing=True))
         self.declare_parameter('status_topic', '/safety_supervisor/status')
+        # True while a park runs: the mission node refuses goals meanwhile (#208).
+        self.declare_parameter('parking_topic', '/thermal_park/parking')
+        # s without motion before the idle park (#208); 0 is off. A number from a launch or
+        # `-p idle_park_s:=60`, int or float, so the type is left open; IdleWatch checks it.
+        self.declare_parameter('idle_park_s', 0.0, ParameterDescriptor(dynamic_typing=True))
+        self.declare_parameter(
+            'goal_status_topic', '/arm_controller/follow_joint_trajectory/_action/status')
+        self.declare_parameter('mission_heartbeat_topic', '/mission/heartbeat')
         param = self.get_parameter
+        self._idle = IdleWatch(param('idle_park_s').value)
         self._watch = HotWatch(
             param('warn_c').value, param('hot_for_s').value, param('rearm_below_c').value)
         self._hardware_id = param('hardware_id').value
@@ -279,6 +377,15 @@ class ThermalPark(Node):
         self._joints = {}
         self._targets = None
         self._deadline_s = None
+        self._park_idle_s = None
+        self._arm_goals_active = False
+        self._mission_moving = False
+        self._heartbeat_s = None
+        self._topic_busy_until_s = None
+        # A goal or a trajectory of someone else came during the park: it replaced the park.
+        self._park_replaced = False
+        # True from the park's send until the stop has answered: /thermal_park/parking (#208).
+        self._parking_up = False
         self._publisher = self.create_publisher(
             JointTrajectory, param('trajectory_topic').value, 10)
         self._stop_client = self.create_client(Trigger, param('stop_service').value)
@@ -290,10 +397,27 @@ class ThermalPark(Node):
             durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(
             SafetyStatus, param('status_topic').value, self._on_status, latched)
+        # Latched too: a mission node that starts during a park learns it at once.
+        self._parking_publisher = self.create_publisher(
+            Bool, param('parking_topic').value, latched)
+        self._parking_publisher.publish(Bool(data=False))
+        # Goals and trajectories: motion for the idle park, and what replaced a park, for both.
+        self.create_subscription(
+            GoalStatusArray, param('goal_status_topic').value, self._on_goal_status, latched)
+        self.create_subscription(
+            JointTrajectory, param('trajectory_topic').value, self._on_trajectory, 10)
+        if self._idle.idle_s > 0.0:
+            self.create_subscription(
+                Heartbeat, param('mission_heartbeat_topic').value, self._on_heartbeat,
+                QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
         self.create_timer(0.2, self._check_arrival)
+        idle = 'idle park off'
+        if self._idle.idle_s > 0.0:
+            idle = f'after {self._idle.idle_s:g} s idle'
         self.get_logger().info(
             f'Parks the arm at {self._watch.warn_c} degC (for {self._watch.hot_for_s} s, driver '
-            f'cut {self._cut_c} degC), at {self._speed_rad_s} rad/s, no collision check')
+            f'cut {self._cut_c} degC) and {idle}, at {self._speed_rad_s} rad/s, no collision '
+            'check')
 
     def _now_s(self):
         return self.get_clock().now().nanoseconds * 1e-9
@@ -311,10 +435,59 @@ class ThermalPark(Node):
         if hot is not None:
             self._park(*hot)
 
+    def _on_goal_status(self, message):
+        self._arm_goals_active = goals_active(message)
+        # The park goes on the topic, never as a goal: a goal active now is someone else's.
+        if self._targets is not None and self._arm_goals_active:
+            self._park_replaced = True
+
+    def _on_trajectory(self, message):
+        if self._targets is not None:
+            # The park's own trajectory comes back here: only someone else's replaces it.
+            if not is_park_trajectory(message, self._targets):
+                self._park_replaced = True
+            return
+        self._topic_busy_until_s = self._now_s() + trajectory_length_s(message)
+        # Here too: a short trajectory can end between two checks.
+        self._idle.moved()
+
+    def _on_heartbeat(self, message):
+        self._mission_moving = message.state == Heartbeat.STATE_MOVING
+        self._heartbeat_s = self._now_s()
+
+    def _moving(self):
+        """Return True while a goal, a trajectory or the mission is moving the arm."""
+        topic_busy = (self._topic_busy_until_s is not None
+                      and self._now_s() <= self._topic_busy_until_s)
+        # A MOVING that is not repeated is a mission that went away (died, cleaned up): without
+        # this, the idle park would never run again (#208 review).
+        mission_moving = (self._mission_moving and self._heartbeat_s is not None
+                          and self._now_s() - self._heartbeat_s <= HEARTBEAT_STALE_S)
+        return topic_busy or self._arm_goals_active or mission_moving
+
+    def _check_idle(self):
+        if self._targets is not None:
+            return
+        idle_s = self._idle.update(
+            self._moving(), can_move(self._supervisor_mode), self._now_s())
+        if idle_s is None:
+            return
+        logger = self.get_logger()
+        logger.warn(f'No motion for {idle_s:.0f} s: parking the arm at its rest pose')
+        if not self._send_park():
+            logger.error(
+                'No valid /joint_states: not parking. The arm stays where it is; no park until '
+                'the next motion.')
+            return
+        self._park_idle_s = idle_s
+
     def _on_status(self, message):
         self._supervisor_mode = message.mode
         if can_move(message.mode):
             self._blocked_logged = False
+        elif self._parking_up and self._targets is None:
+            # The halt after the park came without the stop's answer: lower the flag anyway.
+            self._end_parking()
 
     def _park(self, joint, celsius):
         logger = self.get_logger()
@@ -329,46 +502,84 @@ class ThermalPark(Node):
             self._watch.cancel()
             return
         logger.warn(f'Servo {joint} at {celsius} degC: parking the arm at its rest pose')
-        targets = park_targets(self._joints)
-        if targets is None:
+        if not self._send_park():
             logger.error(
                 'No valid /joint_states: not parking now, trying again on the next hot second. '
                 'The driver cut still applies.')
             # Not latched: a park that never left must not wait for the arm to cool.
             self._watch.cancel()
             return
+        # A hot park during an idle one takes over its message.
+        self._park_idle_s = None
+
+    def _send_park(self):
+        """Send the park trajectory; False, and nothing sent, without valid /joint_states."""
+        targets = park_targets(self._joints)
+        if targets is None:
+            return False
         duration_s = park_duration_s(self._joints, targets, self._speed_rad_s)
-        self._publisher.publish(build_trajectory(targets, duration_s))
         self._targets = targets
         self._deadline_s = self._now_s() + duration_s + self._margin_s
-        logger.info(f'Park trajectory sent, {duration_s:.1f} s')
+        self._park_replaced = False
+        # The flag first: once the trajectory is out, no mission goal may slip in.
+        self._parking_publisher.publish(Bool(data=True))
+        self._parking_up = True
+        self._publisher.publish(build_trajectory(targets, duration_s))
+        self.get_logger().info(f'Park trajectory sent, {duration_s:.1f} s')
+        return True
 
     def _check_arrival(self):
         if self._targets is None:
+            self._check_idle()
             return
         if arrived(self._joints, self._targets, self._tolerance_rad):
-            self.get_logger().info('Arm parked at its rest pose')
+            if self._park_idle_s is None:
+                self.get_logger().info('Arm parked at its rest pose')
+            else:
+                self.get_logger().info(
+                    f'Arm parked at its rest pose: parked after {self._park_idle_s:.0f} s '
+                    'without goals')
         elif self._now_s() < self._deadline_s:
             return
+        elif self._park_replaced:
+            self.get_logger().error(
+                'The arm did not reach its rest pose in time: a goal or a trajectory of someone '
+                'else replaced the park. The driver cut still applies.')
         else:
             self.get_logger().error(
                 'The arm did not reach its rest pose in time. The driver cut still applies.')
         self._targets = None
-        self._stop()
+        self._park_idle_s = None
+        # With a stop on its way the flag stays up until the halt: lowered earlier, a mission
+        # goal could be accepted between the flag and the halt.
+        if not self._stop():
+            self._end_parking()
+
+    def _end_parking(self):
+        """Lower /thermal_park/parking: the mission node takes goals again."""
+        self._parking_publisher.publish(Bool(data=False))
+        self._parking_up = False
 
     def _stop(self):
-        """Ask the supervisor to halt: the arm holds with torque, no goal until activated."""
+        """
+        Ask the supervisor to halt: the arm holds with torque, no goal until activated.
+
+        Return True when the stop request went out, False when no stop is made.
+        """
         if not self._stop_after_park:
-            return
+            return False
         # No wait: this runs in a callback, and a blocking wait would hold /diagnostics.
         if not self._stop_client.service_is_ready():
             self.get_logger().warn(
                 'No safety supervisor stop service: the arm stays active. Wait for it to cool '
                 'before sending goals.')
-            return
+            return False
         self._stop_client.call_async(Trigger.Request()).add_done_callback(self._on_stopped)
+        return True
 
     def _on_stopped(self, future):
+        # The halt is done (or the call failed): goals may come again, the halt refuses them.
+        self._end_parking()
         self.get_logger().info(
             f'Supervisor stop: {future.result().message} Activate again once every servo is '
             'under the cut minus 5 degC.')
@@ -382,6 +593,13 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        # Stopped mid-park (Ctrl+C on the launch): try not to leave the mission refusing goals.
+        # Not guaranteed to arrive this late; a relaunch publishes False at start anyway.
+        if node._parking_up:
+            try:
+                node._end_parking()
+            except Exception:  # noqa: B902 shutting down: nothing to do about it
+                pass
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

@@ -300,9 +300,8 @@ data/2026-12-09_gazebo.csv`:
 
 | | |
 |---|---|
-| 2026-12-10, Leandro | 2026-12-09, Leandro |
-| Launch | `gazebo_moveit.launch.py` + `mission.launch.py use_sim_time:=true` |
-| Velocity scaling | 0.3 (`default_velocity_scaling_factor`, not changed) |
+| Date, who | 2026-12-09, Leandro |
+| Velocity scaling | 0.3 (`default_velocity_scaling_factor` at the time of the run. It is 1.0 on dev since #247) |
 | Runner | `run_goals.py --platform gazebo`, `--settle 3 --average 1` |
 | Interface, domain | CycloneDDS on `lo` (`POSITRONIC_DDS_INTERFACE=lo`), `ROS_DOMAIN_ID=42`: isolated from the arm |
 | CSV | [`data/2026-12-09_gazebo.csv`](data/2026-12-09_gazebo.csv) |
@@ -386,7 +385,7 @@ data/2026-12-10_arm.csv`:
 
 | | |
 |---|---|
-| 2026-12-10, Leandro | 2026-12-10, Leandro |
+| Date, who | 2026-12-10, Leandro |
 | Jetson | `supervised.launch.py` (driver, supervisor, `thermal_park`), servo gains of `servo_gains.yaml` |
 | Laptop | `move_group.launch.py use_sim_time:=false` + `mission.launch.py use_sim_time:=false` |
 | Speed | **velocity scaling 0.5, 7.5°/s per joint**, set for the session in `joint_limits.yaml` (not committed): at 1.0 J5 aborted on path tolerance |
