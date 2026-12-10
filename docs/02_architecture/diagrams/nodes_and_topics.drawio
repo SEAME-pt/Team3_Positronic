@@ -1,29 +1,32 @@
 <mxfile host="Electron">
   <diagram id="nodes" name="Nodes and topics">
-    <mxGraphModel dx="2417" dy="1095" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1220" pageHeight="1040" math="0" shadow="0">
+    <mxGraphModel dx="2417" dy="1095" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1320" pageHeight="1060" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
         <mxCell id="laptop" parent="1" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=14;arcSize=3;fillColor=#DAE8FC;strokeColor=#6C8EBF;" value="Laptop" vertex="1">
-          <mxGeometry height="260" width="1190" x="10" y="20" as="geometry" />
+          <mxGeometry height="260" width="1290" x="10" y="20" as="geometry" />
         </mxCell>
         <mxCell id="jetson" parent="1" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=14;arcSize=3;fillColor=#D5E8D4;strokeColor=#82B366;" value="&amp;nbsp; &amp;nbsp; Jetson Nano" vertex="1">
-          <mxGeometry height="510" width="1190" x="10" y="380" as="geometry" />
+          <mxGeometry height="510" width="1290" x="10" y="380" as="geometry" />
         </mxCell>
         <mxCell id="rviz" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;rviz2&lt;/b&gt;" vertex="1">
           <mxGeometry height="50" width="150" x="60" y="60" as="geometry" />
         </mxCell>
-        <mxCell id="pscene" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;planning_scene.py&lt;/b&gt;&lt;br&gt;table, walls" vertex="1">
-          <mxGeometry height="60" width="170" x="260" y="180" as="geometry" />
+        <mxCell id="pscene" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;dashed=1;" value="&lt;b&gt;planning_scene.py&lt;/b&gt;&lt;br&gt;one-shot: table, walls" vertex="1">
+          <mxGeometry height="60" width="170" x="230" y="180" as="geometry" />
         </mxCell>
         <mxCell id="movegroup" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;move_group&lt;/b&gt;&lt;br&gt;MoveIt 2" vertex="1">
-          <mxGeometry height="60" width="200" x="500" y="180" as="geometry" />
+          <mxGeometry height="60" width="170" x="470" y="180" as="geometry" />
         </mxCell>
-        <mxCell id="mission" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;mission_node&lt;/b&gt;&lt;br&gt;positronic_mission" vertex="1">
-          <mxGeometry height="60" width="200" x="900" y="180" as="geometry" />
+        <mxCell id="gtp" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;dashed=1;" value="&lt;b&gt;go_to_point.py&lt;/b&gt;&lt;br&gt;run by a person (#229)" vertex="1">
+          <mxGeometry height="55" width="190" x="760" y="45" as="geometry" />
         </mxCell>
-        <mxCell id="user" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=11;dashed=1;" value="you: ros2 action send_goal" vertex="1">
-          <mxGeometry height="40" width="180" x="910" y="60" as="geometry" />
+        <mxCell id="mission" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;mission_node&lt;/b&gt; (lifecycle)&lt;br&gt;positronic_mission&lt;br&gt;&lt;i&gt;+ node positronic_mission_moveit&lt;/i&gt;" vertex="1">
+          <mxGeometry height="70" width="240" x="1030" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="user" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=11;dashed=1;" value="you: ros2 action send_goal,&lt;br&gt;/mission/stop, /mission/reset,&lt;br&gt;ros2 lifecycle set (mission, supervisor)" vertex="1">
+          <mxGeometry height="75" width="270" x="1015" y="35" as="geometry" />
         </mxCell>
         <mxCell id="cm" parent="1" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=14;arcSize=3;fillColor=#FFFFFF;strokeColor=#82B366;fontSize=12;" value="ros2_control_node (controller_manager, 30 Hz): one process" vertex="1">
           <mxGeometry height="280" width="570" x="300" y="420" as="geometry" />
@@ -47,7 +50,7 @@
           <mxGeometry height="60" width="190" x="40" y="615" as="geometry" />
         </mxCell>
         <mxCell id="sup" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;safety_supervisor&lt;/b&gt;&lt;br&gt;positronic_safety (lifecycle)" vertex="1">
-          <mxGeometry height="60" width="230" x="930" y="480" as="geometry" />
+          <mxGeometry height="60" width="240" x="1030" y="480" as="geometry" />
         </mxCell>
         <mxCell id="atom" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E6E6E6;strokeColor=#333333;fontSize=12;" value="myCobot 280: Atom board, 6 servos + gripper servo" vertex="1">
           <mxGeometry height="45" width="530" x="320" y="930" as="geometry" />
@@ -56,24 +59,24 @@
           <mxGeometry height="45" width="190" x="40" y="930" as="geometry" />
         </mxCell>
         <mxCell id="park" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;thermal_park&lt;/b&gt;&lt;br&gt;positronic_bringup (parks at 63 °C)" vertex="1">
-          <mxGeometry height="60" width="230" x="930" y="790" as="geometry" />
+          <mxGeometry height="60" width="240" x="1030" y="790" as="geometry" />
         </mxCell>
-        <mxCell id="legend" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fontSize=11;" value="&lt;b&gt;Legend&lt;/b&gt;&lt;br&gt;── topic&lt;br&gt;&lt;font color=&#39;#B85450&#39;&gt;- - -  action&lt;/font&gt;&lt;br&gt;&lt;font color=&#39;#3D5A80&#39;&gt;·······  service&lt;/font&gt;&lt;br&gt;&lt;font color=&#39;#999999&#39;&gt;&lt;b&gt;━━&lt;/b&gt;&lt;/font&gt; command/state interfaces (in-process)&lt;br&gt;&lt;b&gt;━━&lt;/b&gt; wire" vertex="1">
-          <mxGeometry height="105" width="270" x="930" y="910" as="geometry" />
+        <mxCell id="legend" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fontSize=11;" value="&lt;b&gt;Legend&lt;/b&gt;&lt;br&gt;── topic&lt;br&gt;&lt;font color=&#39;#B85450&#39;&gt;- - -  action&lt;/font&gt;&lt;br&gt;&lt;font color=&#39;#3D5A80&#39;&gt;·······  service&lt;/font&gt;&lt;br&gt;&lt;font color=&#39;#999999&#39;&gt;&lt;b&gt;━━&lt;/b&gt;&lt;/font&gt; command/state interfaces (in-process)&lt;br&gt;══ wire (UART, USB)&lt;br&gt;dashed box: runs on demand, then exits" vertex="1">
+          <mxGeometry height="125" width="270" x="1000" y="910" as="geometry" />
         </mxCell>
         <mxCell id="e1" edge="1" parent="1" source="user" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=8 4;strokeColor=#B85450;fontColor=#B85450;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="mission" value="/mission/go_to_pose (GoToPose)">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e2" edge="1" parent="1" source="mission" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=8 4;strokeColor=#B85450;fontColor=#B85450;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="movegroup" value="move_action (MoveGroup)">
+        <mxCell id="e2" edge="1" parent="1" source="mission" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=8 4;strokeColor=#B85450;fontColor=#B85450;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="movegroup" value="from positronic_mission_moveit:&lt;br&gt;move_action (MoveGroup), /execute_trajectory: actions&lt;br&gt;&lt;font color=&#39;#3D5A80&#39;&gt;/get_planning_scene, /compute_cartesian_path: services&lt;/font&gt;&lt;br&gt;&lt;font color=&#39;#000000&#39;&gt;/trajectory_execution_event (stop): topic&lt;/font&gt;">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e3" edge="1" parent="1" source="pscene" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=2 3;strokeColor=#6C8EBF;fontColor=#3D5A80;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="movegroup" value="/apply_planning_scene">
+        <mxCell id="e3" edge="1" parent="1" source="pscene" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=2 3;strokeColor=#6C8EBF;fontColor=#3D5A80;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="movegroup" value="/apply_&lt;br&gt;planning_scene">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e4" edge="1" parent="1" source="movegroup" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=8 4;strokeColor=#B85450;fontColor=#B85450;exitX=0.1;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="jtc" value="/arm_controller/follow_joint_trajectory">
           <mxGeometry relative="1" x="-0.6" as="geometry">
             <Array as="points">
-              <mxPoint x="520" y="330" />
+              <mxPoint x="487" y="330" />
               <mxPoint x="405" y="330" />
             </Array>
           </mxGeometry>
@@ -81,7 +84,7 @@
         <mxCell id="e5" edge="1" parent="1" source="movegroup" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=8 4;strokeColor=#B85450;fontColor=#B85450;exitX=0.4;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="grip" value="/gripper_action_controller/gripper_cmd">
           <mxGeometry relative="1" x="0.4" as="geometry">
             <Array as="points">
-              <mxPoint x="580" y="360" />
+              <mxPoint x="538" y="360" />
               <mxPoint x="590" y="360" />
             </Array>
           </mxGeometry>
@@ -90,7 +93,7 @@
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="770" y="300" />
-              <mxPoint x="660" y="300" />
+              <mxPoint x="606" y="300" />
             </Array>
           </mxGeometry>
         </mxCell>
@@ -118,23 +121,31 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e10" edge="1" parent="1" source="mission" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" target="sup" value="/mission/heartbeat">
+        <mxCell id="e10" edge="1" parent="1" source="mission" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="sup" value="/mission/heartbeat">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e11" edge="1" parent="1" source="jsb" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="sup" value="/dynamic_joint_states&lt;br&gt;(fault GPIO)">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" x="-0.45" as="geometry" />
         </mxCell>
-        <mxCell id="e12" edge="1" parent="1" source="sup" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="hw" value="/safety_supervisor/heartbeat&lt;br&gt;(dead-man check, #136)">
-          <mxGeometry relative="1" as="geometry" />
+        <mxCell id="e12" edge="1" parent="1" source="sup" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="hw" value="/safety_supervisor/heartbeat (dead-man check, #136)">
+          <mxGeometry relative="1" x="0.35" as="geometry" />
         </mxCell>
         <mxCell id="e13" edge="1" parent="1" source="hw" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.8;exitDx=0;exitDy=0;entryX=0.6;entryY=1;entryDx=0;entryDy=0;" target="sup" value="/diagnostics">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" x="-0.75" as="geometry" />
         </mxCell>
-        <mxCell id="e14" edge="1" parent="1" source="sup" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=2 3;strokeColor=#6C8EBF;fontColor=#3D5A80;exitX=0.9;exitY=1;exitDx=0;exitDy=0;entryX=0.9;entryY=1;entryDx=0;entryDy=0;" target="cm" value="halt: set_hardware_component_state,&lt;br&gt;switch_controller">
-          <mxGeometry relative="1" as="geometry">
+        <mxCell id="e14" edge="1" parent="1" source="sup" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=2 3;strokeColor=#6C8EBF;fontColor=#3D5A80;exitX=0.9;exitY=1;exitDx=0;exitDy=0;entryX=0.9;entryY=1;entryDx=0;entryDy=0;" target="cm" value="halt: set_hardware_component_state, switch_controller">
+          <mxGeometry relative="1" x="0.35" as="geometry">
             <Array as="points">
-              <mxPoint x="1137" y="740" />
+              <mxPoint x="1246" y="740" />
               <mxPoint x="813" y="740" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e23" edge="1" parent="1" source="sup" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=8 4;strokeColor=#B85450;fontColor=#B85450;exitX=0.1;exitY=0;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;" target="jtc" value="halt: cancel all goals (follow_joint_trajectory)">
+          <mxGeometry relative="1" x="-0.55" as="geometry">
+            <Array as="points">
+              <mxPoint x="1054" y="465" />
+              <mxPoint x="448" y="465" />
             </Array>
           </mxGeometry>
         </mxCell>
@@ -147,10 +158,10 @@
         <mxCell id="e17" edge="1" parent="1" source="jsb" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=none;strokeWidth=3;strokeColor=#999999;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.85;entryY=0;entryDx=0;entryDy=0;" target="hw" value="">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e18" edge="1" parent="1" source="hw" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=none;strokeWidth=3;strokeColor=#333333;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="atom" value="UART /dev/ttyTHS1">
+        <mxCell id="e18" edge="1" parent="1" source="hw" style="html=1;rounded=0;shape=link;width=4;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=none;strokeWidth=1.5;strokeColor=#333333;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="atom" value="UART /dev/ttyTHS1">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e19" edge="1" parent="1" source="usb" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=none;strokeWidth=3;strokeColor=#333333;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="cam" value="USB">
+        <mxCell id="e19" edge="1" parent="1" source="usb" style="html=1;rounded=0;shape=link;width=4;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=none;strokeWidth=1.5;strokeColor=#333333;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="cam" value="USB">
           <mxGeometry relative="1" y="35" as="geometry" />
         </mxCell>
         <mxCell id="e20" edge="1" parent="1" source="hw" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.9;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="park" value="/diagnostics (temperatures)">
@@ -163,14 +174,56 @@
         <mxCell id="e21" edge="1" parent="1" source="park" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;" target="jtc" value="/arm_controller/joint_trajectory (park)">
           <mxGeometry relative="1" x="-0.2" as="geometry">
             <Array as="points">
-              <mxPoint x="1045" y="870" />
+              <mxPoint x="1150" y="870" />
               <mxPoint x="285" y="870" />
               <mxPoint x="285" y="521" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="e22" edge="1" parent="1" source="park" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=2 3;strokeColor=#6C8EBF;fontColor=#3D5A80;exitX=0.4;exitY=0;exitDx=0;exitDy=0;entryX=0.4;entryY=1;entryDx=0;entryDy=0;" target="sup" value="/safety_supervisor/stop">
-          <mxGeometry relative="1" x="-0.75" as="geometry" />
+          <mxGeometry relative="1" x="-0.3" as="geometry" />
+        </mxCell>
+        <mxCell id="e24" edge="1" parent="1" source="sup" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.8;exitY=1;exitDx=0;exitDy=0;entryX=0.8;entryY=0;entryDx=0;entryDy=0;" target="park" value="/safety_supervisor/status&lt;br&gt;(latched)">
+          <mxGeometry relative="1" x="0.75" as="geometry" />
+        </mxCell>
+        <mxCell id="e25" edge="1" parent="1" source="jsb" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.25;entryDx=0;entryDy=0;" target="park" value="/joint_states">
+          <mxGeometry relative="1" x="0.75" as="geometry">
+            <Array as="points">
+              <mxPoint x="1010" y="494" />
+              <mxPoint x="1010" y="805" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e26" edge="1" parent="1" source="cm" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=9;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.57;exitDx=0;exitDy=0;entryX=0;entryY=0.85;entryDx=0;entryDy=0;" target="sup" value="/controller_manager/&lt;br&gt;activity (latched, #228)">
+          <mxGeometry relative="1" x="-0.5" as="geometry">
+            <Array as="points">
+              <mxPoint x="985" y="580" />
+              <mxPoint x="985" y="531" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e27" edge="1" parent="1" source="rsp" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.6;entryDx=0;entryDy=0;" target="cm" value="/robot_description">
+          <mxGeometry relative="1" x="0.2" as="geometry">
+            <Array as="points">
+              <mxPoint x="135" y="588" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e28" edge="1" parent="1" source="gtp" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=8 4;strokeColor=#B85450;fontColor=#B85450;exitX=0.8;exitY=1;exitDx=0;exitDy=0;entryX=0.1;entryY=0;entryDx=0;entryDy=0;" target="mission" value="/mission/go_to_pose">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="912" y="145" />
+              <mxPoint x="1054" y="145" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e29" edge="1" parent="1" source="gtp" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=2 3;strokeColor=#6C8EBF;fontColor=#3D5A80;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=0.8;entryY=0;entryDx=0;entryDy=0;" target="movegroup" value="/compute_fk">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="798" y="135" />
+              <mxPoint x="606" y="135" />
+            </Array>
+          </mxGeometry>
         </mxCell>
       </root>
     </mxGraphModel>
