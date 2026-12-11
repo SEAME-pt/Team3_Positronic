@@ -31,6 +31,15 @@
 #   end to end with read_bag replaced.
 #   Then: a run that starts at home, where the move to home only corrects about 1 deg, is lined
 #   up on the trajectory and not on that small move (real_2 and real_3 on the arm).
+#   Then (#53): the warnings for goal runs (record_run.sh --goal): the same goal gives none,
+#   another goal or goals.yaml gives one, a goal run mixed with a trajectory.yaml run gives one,
+#   and a run_info.txt without the keys gives none.
+#   Then (#53): goal runs, home -> goal, a hold, goal -> home: both move starts are found, two
+#   runs whose return starts 68 ms apart (two control periods) give no gap per move but do as
+#   one piece, a run that never leaves the goal is an error that names the move back, main()
+#   prints one table per move only when every run is a goal run, and the plot per move.
+#   Then: the y-axis of a panel with a flat line is at least 0.1 deg tall and has no offset
+#   notation; a panel with a larger range keeps it; exactly 0.1 deg is left as it is.
 
 """Unit tests for the sim-to-real comparison of issue #37 (no ROS 2 needed)."""
 
@@ -197,6 +206,46 @@ def test_warnings_for_failed_runs_and_other_trajectories(tmp_path):
     assert len(found) == 1 and 'failed run' in found[0]
 
 
+def write_info(folder, **info):
+    folder.mkdir()
+    (folder / 'run_info.txt').write_text(
+        'world: x\n' + ''.join(f'{key}: {value}\n' for key, value in info.items()))
+    return str(folder)
+
+
+def test_no_warning_for_runs_of_the_same_goal(tmp_path):
+    sim = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    real = write_info(tmp_path / 'G1_real_1', goal='G1', goals_sha256='aaa')
+    assert compare.warnings([sim, real]) == []
+
+
+def test_warning_for_runs_of_different_goals(tmp_path):
+    sim = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    real = write_info(tmp_path / 'G2_real_1', goal='G2', goals_sha256='aaa')
+    found = compare.warnings([sim, real])
+    assert len(found) == 1 and 'different goals' in found[0] and 'G2' in found[0]
+
+
+def test_warning_for_runs_of_different_goals_files(tmp_path):
+    sim = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    real = write_info(tmp_path / 'G1_real_1', goal='G1', goals_sha256='bbb')
+    found = compare.warnings([sim, real])
+    assert len(found) == 1 and 'different goals.yaml files' in found[0]
+
+
+def test_warning_for_a_goal_run_mixed_with_a_trajectory_run(tmp_path):
+    goal = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    trajectory = write_info(tmp_path / 'sim_1', trajectory_sha256='ccc')
+    found = compare.warnings([goal, trajectory])
+    assert len(found) == 1 and 'trajectory.yaml runs and some are goal runs' in found[0]
+
+
+def test_no_warning_without_the_keys(tmp_path):
+    first = write_info(tmp_path / 'a')
+    second = write_info(tmp_path / 'b')
+    assert compare.warnings([first, second]) == []
+
+
 def test_main_prints_the_tables(monkeypatch, capsys):
     runs = {'sim_6': fake_run('sim_6'), 'real_1': fake_run('real_1', rate_hz=30.0, offset=0.01)}
     monkeypatch.setattr(compare, 'read_bag', lambda folder: runs[folder])
@@ -219,3 +268,124 @@ def test_plot_writes_a_png(tmp_path):
     path = tmp_path / 'figure.png'
     compare.plot(fake_run('sim'), [fake_run('real', rate_hz=30.0, offset=0.02)], HOME, str(path))
     assert path.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
+
+
+GOAL = np.array([0.35, -0.2, -1.0, 0.5, 0.3, 0.0])
+
+
+def goal_run(name, back_s=9.0, rate_hz=30.0, clock_s=500.0, length_s=16.0, offset=0.0):
+    """Return a goal run (#53): home -> GOAL in 4 s from 1 s, hold, back in 4 s from back_s."""
+    seconds = np.arange(0.0, length_s, 1.0 / rate_hz)
+    out = np.clip((seconds - 1.0) / 4.0, 0.0, 1.0)
+    back = np.clip((seconds - back_s) / 4.0, 0.0, 1.0)
+    reference = np.outer(out - back, GOAL)
+    stamps = ((clock_s + seconds) * compare.NS_PER_S).astype(np.int64)
+    return compare.Run(name, list(JOINTS), stamps, reference, reference + offset)
+
+
+def test_goal_pose_is_the_farthest_point():
+    run = goal_run('a')
+    assert np.allclose(compare.goal_pose(run.reference, HOME, 0), GOAL)
+
+
+def test_move_windows_find_both_starts():
+    run = goal_run('a', back_s=9.0)
+    (out_label, out_start, out_end), (back_label, back_start, back_end) = \
+        compare.move_windows(run, HOME)
+    assert (out_label, back_label) == ('home -> goal', 'goal -> home')
+    assert (out_start / compare.NS_PER_S - 500.0) == pytest.approx(1.0, abs=0.01)
+    assert out_end == back_start
+    assert (back_start / compare.NS_PER_S - 500.0) == pytest.approx(9.0, abs=0.01)
+    assert back_end == run.stamp_ns[-1]
+
+
+def test_a_later_return_gives_no_gap_per_move():
+    a, b = goal_run('a', back_s=9.0), goal_run('b', back_s=9.068)
+    moves = compare.compare_moves(a, b, HOME)
+    assert [label for label, *_ in moves] == ['home -> goal', 'goal -> home']
+    for _, _, _, per_joint in moves:
+        assert max(values['max abs'] for values in per_joint.values()) < 1e-3
+    _, _, as_one = compare.compare(a, b, HOME)
+    assert as_one['joint2_to_joint1']['max abs'] > 0.005  # 0.35 rad / 4 s * 68 ms = 0.006
+
+
+def test_an_offset_shows_in_both_moves():
+    moves = compare.compare_moves(goal_run('a'), goal_run('b', offset=0.1), HOME)
+    for _, _, _, per_joint in moves:
+        assert per_joint['joint2_to_joint1']['signed mean'] == pytest.approx(0.1)
+
+
+def test_a_run_that_never_leaves_the_goal_is_an_error():
+    stuck = goal_run('stuck', back_s=100.0)
+    with pytest.raises(ValueError, match='stuck, the move back from the goal pose'):
+        compare.move_windows(stuck, HOME)
+
+
+def test_main_prints_one_table_per_move_for_goal_runs(tmp_path, monkeypatch, capsys):
+    a = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    b = write_info(tmp_path / 'G1_real_1', goal='G1', goals_sha256='aaa')
+    runs = {a: goal_run('G1_sim_1'), b: goal_run('G1_real_1', back_s=9.068)}
+    monkeypatch.setattr(compare, 'read_bag', lambda folder: runs[folder])
+    assert compare.main([a, b]) == 0
+    out = capsys.readouterr().out
+    assert '### G1_real_1 - G1_sim_1, home -> goal, feedback' in out
+    assert '### G1_real_1 - G1_sim_1, goal -> home, feedback' in out
+
+
+def test_main_compares_as_one_piece_when_a_run_is_not_a_goal_run(tmp_path, monkeypatch, capsys):
+    a = write_info(tmp_path / 'G1_sim_1', goal='G1', goals_sha256='aaa')
+    b = write_info(tmp_path / 'sim_1', trajectory_sha256='ccc')
+    runs = {a: goal_run('G1_sim_1'), b: goal_run('sim_1')}
+    monkeypatch.setattr(compare, 'read_bag', lambda folder: runs[folder])
+    assert compare.main([a, b]) == 0
+    out = capsys.readouterr().out
+    assert '### sim_1 - G1_sim_1, feedback' in out and 'home -> goal' not in out
+
+
+def test_plot_per_move_writes_a_png(tmp_path):
+    pytest.importorskip('matplotlib')
+    path = tmp_path / 'figure.png'
+    compare.plot(goal_run('sim'), [goal_run('real', back_s=9.068, offset=0.02)], HOME,
+                 str(path), moves=True)
+    assert path.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
+
+
+def pyplot():
+    matplotlib = pytest.importorskip('matplotlib')
+    matplotlib.use('Agg')  # no display in CI
+    import matplotlib.pyplot as plt
+    return plt
+
+
+def axis_with(values):
+    plt = pyplot()
+    figure, axis = plt.subplots()
+    axis.plot(range(len(values)), values)
+    compare.readable_y_axis(axis)
+    figure.canvas.draw()
+    return plt, figure, axis
+
+
+def test_a_flat_line_gets_a_readable_axis():
+    plt, figure, axis = axis_with([-0.96 + 1e-10, -0.96, -0.96 - 1e-10])
+    low, high = axis.get_ylim()
+    assert high - low == pytest.approx(compare.MIN_SPAN_DEG)
+    assert (low + high) / 2.0 == pytest.approx(-0.96)
+    assert axis.yaxis.get_offset_text().get_text() == ''
+    plt.close(figure)
+
+
+def test_a_larger_range_is_kept():
+    plt, figure, axis = axis_with([-3.5, 0.0, 2.0])
+    low, high = axis.get_ylim()
+    assert low <= -3.5 and high >= 2.0
+    plt.close(figure)
+
+
+def test_a_range_exactly_at_the_minimum_is_kept():
+    plt = pyplot()
+    figure, axis = plt.subplots()
+    axis.set_ylim(1.0, 1.0 + compare.MIN_SPAN_DEG)
+    compare.readable_y_axis(axis)
+    assert axis.get_ylim() == pytest.approx((1.0, 1.0 + compare.MIN_SPAN_DEG))
+    plt.close(figure)
