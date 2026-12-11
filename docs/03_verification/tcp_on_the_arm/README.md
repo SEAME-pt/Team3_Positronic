@@ -64,7 +64,7 @@ Data: [`data/2026-12-11_arm.csv`](data/2026-12-11_arm.csv), and the Gazebo run o
 
 ### Seen, not part of #200
 
-- Every stop is about 15 mm short of 160 in x on the bench, and 9 to 10 mm short of the FK
+- Every stop is about 15 mm short of 160 in x on the bench, and 7.4 to 11.8 mm short of the FK
   of the measured joints. It is the same at both orientations, so it is not the `tcp`: the joint
   zeros (J2, #201 PARTIAL, measured in #245), backlash or sag under the gripper. For #44 and #245.
 - The FK alone is 5.6 to 7.7 mm from the goal, and 1.9 to 2.6° off in orientation: the joints stop
