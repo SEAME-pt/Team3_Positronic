@@ -121,7 +121,7 @@ The hardware component is set inactive first, then `arm_controller` is deactivat
 - **One bag for the whole session**, not one per run. A `ros2 bag record` started next to an active supervisor could halt the arm by itself, so the bag was started on the Jetson (`record_session.py` of #198) before the supervisor was activated. The run times above locate each run in it.
 - **Bag topics:**
   - recorded: `/joint_states`, `/mission/heartbeat`, `/safety_supervisor/status`, `/safety_supervisor/heartbeat`, `/arm_controller/controller_state`, `/dynamic_joint_states` and `/diagnostics`
-  - not recorded: `/rosout`. The logs replaced it (not inclused in git).
+  - - not recorded: `/rosout`. The Jetson launch log (`data/supervised_218.txt`) and the MoveIt log (`data/goals/move_group.txt`) replace it.
 - **Kill output:** `kill_run1.txt`, the goal output of kill run 1, is empty. The CSV, the Jetson log and the bag cover that run.
 - **Before pose A**, the arm was moved out of its folded pose with one trajectory sent straight to `arm_controller`. MoveIt refused the folded start pose (`CheckStartStateCollision`, joint1–joint3 in contact in the model).
 
