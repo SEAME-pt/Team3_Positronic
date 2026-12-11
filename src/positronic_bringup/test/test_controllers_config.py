@@ -34,9 +34,13 @@
 #   controller that is not a broadcaster), a resume only activates declared controllers and
 #   includes joint_state_broadcaster, and every timeout is positive, with the check period at
 #   most a quarter of the timeouts it watches.
+# Follow-up prompt (#232):
+#   Joint 4's trajectory tolerance goes to 7 deg. Check that every trajectory tolerance stays
+#   at or under 7 deg, 1 deg under the driver's 8 deg tracking check, so the JTC aborts first.
 
 """Check the controllers config of the real arm against what the safety supervisor needs."""
 
+import math
 import os
 
 import yaml
@@ -56,6 +60,15 @@ def test_gazebo_jtc_has_the_jetson_tolerances_and_rate():
             == jetson['arm_controller']['ros__parameters']['constraints'])
     assert (gazebo['controller_manager']['ros__parameters']['update_rate']
             == jetson['controller_manager']['ros__parameters']['update_rate'])
+
+
+def test_every_trajectory_tolerance_is_under_the_driver_check():
+    """Check every joint's trajectory tolerance is at most 7 deg, under the driver's 8 (#232)."""
+    constraints = load_config()['arm_controller']['ros__parameters']['constraints']
+    joints = [name for name, value in constraints.items() if isinstance(value, dict)]
+    assert len(joints) == 6
+    for joint in joints:
+        assert 0.0 < constraints[joint]['trajectory'] <= math.radians(7.0), joint
 
 
 def load_config():

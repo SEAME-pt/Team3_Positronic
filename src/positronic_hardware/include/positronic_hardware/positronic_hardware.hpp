@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,10 +41,12 @@
 #include "positronic_hardware/echo_timeout_report.hpp"
 #include "positronic_hardware/fake_arm.hpp"
 #include "positronic_hardware/fault_code.hpp"
+#include "positronic_hardware/heartbeat_senders.hpp"
 #include "positronic_hardware/joint_limit_check.hpp"
 #include "positronic_hardware/link_watchdog.hpp"
 #include "positronic_hardware/parameters.hpp"
 #include "positronic_hardware/serial_arm.hpp"
+#include "positronic_hardware/servo_gains.hpp"
 #include "positronic_hardware/servo_temperature.hpp"
 #include "positronic_hardware/tracking_check.hpp"
 #include "positronic_hardware/velocity_estimator.hpp"
@@ -59,6 +62,13 @@ namespace positronic_hardware
 inline constexpr std::string_view FAULT_GPIO{"driver"};
 inline constexpr std::string_view FAULT_STATE{"fault_code"};
 
+/// Prefix of the key of each servo temperature on /diagnostics, followed by the joint name
+/// ("temperature_c/joint2_to_joint1"), value in whole degC. thermal_park.py reads them.
+inline constexpr std::string_view TEMPERATURE_KEY_PREFIX{"temperature_c/"};
+/// Key of the number of the reading those temperatures come from, on the same status, so
+/// thermal_park.py counts a reading once, not once per message (#243). Absent with a backend
+/// that does not count (the fake arm).
+inline constexpr std::string_view TEMPERATURE_READING_KEY{"temperature_reading"};
 /// #120: the age of the pose read() publishes, in seconds (SI), on the same gpio: the time from the
 /// arrival of the reply that carried the pose to the read() that publishes it. NaN until the
 /// first pose. Optional: exported only when the <gpio name="driver"> declares it, as
@@ -67,6 +77,9 @@ inline constexpr std::string_view POSE_AGE_STATE{"pose_age_s"};
 
 /// Where the safety supervisor publishes its heartbeat (#136), every check of its timer.
 inline constexpr std::string_view SUPERVISOR_HEARTBEAT_TOPIC{"/safety_supervisor/heartbeat"};
+/// The only node whose heartbeats count (ADR 0009, #209): while it is the topic's only publisher.
+/// The supervisor's name in safety_supervisor.cpp and supervised.launch.py.
+inline constexpr std::string_view SUPERVISOR_NODE{"/safety_supervisor"};
 
 class RobotSystem : public hardware_interface::SystemInterface
 {
@@ -126,6 +139,10 @@ private:
   /// on_activate's wait for a link that died after the first reply (#35, #121): true once the
   /// arm answers again before `deadline`, false with one log line if it stays silent.
   bool link_alive_by(std::chrono::steady_clock::time_point deadline);
+  /// on_activate's wait for the first gripper reading, when the URDF has a gripper: true once
+  /// one comes before `deadline`. False, with one log line, if it does not, or at once if the
+  /// arm answers above GRIPPER_OPEN_VALUE (no gripper on the arm, #184).
+  bool gripper_answered_by(std::chrono::steady_clock::time_point deadline);
 
   /// Refuses a bad command (#34): asks the backend to stop the arm and logs the joint name and
   /// value. write() then returns ERROR, which takes the component out of ACTIVE.
@@ -133,11 +150,23 @@ private:
 
   /// on_activate's report after power_on (#133): the fresh mode frames sent and acknowledged.
   void report_power_on() const;
+  /// on_activate asks SCHED_FIFO at serial_priority for the serial thread (#186) and logs INFO
+  /// with the priority it got, or WARN with the error when the kernel refused. A refusal changes
+  /// nothing else.
+  void request_scheduling();
 
   /// on_activate's temperature check, before the servos get torque: waits for the first reading
   /// and refuses an arm that was cut or is within ACTIVATE_COOLDOWN_C of the limit. False, with
   /// the reason logged, when activation must not go on.
   bool temperatures_allow_activation();
+
+  // #160: the servo gains are checked and set before the servos get torque. A gain that can't
+  // be read or doesn't stick means the arm would run on unknown tuning: not activated.
+  bool servo_gains_allow_activation();
+
+  /// #160: parses servo_gains_file into servo_gains_. True when the file is empty (check off) or
+  /// accepted; false, with the reason logged, when it is refused.
+  bool load_servo_gains();
 
   /// read()'s temperature check. ERROR, with one log line, when the serial thread has cut the
   /// arm for an overheat (after latching FaultCode::OVERHEAT), or when the component is active
@@ -155,6 +184,10 @@ private:
   /// the subscription to the supervisor's heartbeat. False, with the reason logged, when the
   /// check is on but the component has no ROS node to subscribe with.
   bool start_supervisor_check();
+  /// The graph timer of the dead-man check (#209): reads the publishers of
+  /// SUPERVISOR_HEARTBEAT_TOPIC and keeps whether the heartbeats count. Logs, at most once a
+  /// second, while another node publishes there. On the executor, never in read().
+  void check_supervisor_senders();
   /// on_activate's part: waits up to supervisor_timeout_ms for a heartbeat. True at once when
   /// the check is off.
   bool supervisor_allows_activation();
@@ -164,6 +197,9 @@ private:
   /// read()'s report of the load reliefs (#183), while active: one line each, INFO for a relief,
   /// WARN for a refusal outside the URDF limits.
   void report_load_reliefs();
+  /// read()'s report of the get_angles replies the backend refused (#206), in every state: one
+  /// warning line with the total, at most once a second.
+  void report_refused_replies();
   /// True while the component is ACTIVE: the only state in which targets go out and faults count.
   [[nodiscard]] bool is_active() const;
 
@@ -204,6 +240,7 @@ private:
   EchoTimeoutReport echo_report_;
   /// The number of the last load relief logged. Reset with every new backend, which counts from 1.
   std::uint64_t reported_reliefs_{0};
+  std::uint64_t reported_refusals_{0};
 
   /// Position limits of J1..J6 from the URDF, read once in on_init. write() checks every
   /// command against them before it reaches the arm.
@@ -215,24 +252,45 @@ private:
   JointHandles gripper_handles_{};
   double gripper_previous_{0.0};
   bool gripper_previous_valid_{false};
+  /// The gripper value measured at the last activate, -1 once a command more than
+  /// GRIPPER_HOLD_BAND off it went out (or without a gripper). Until then write() sends the
+  /// gripper nothing: sending the measured value would end the grip (see the README, Gripper).
+  /// Atomic: on_activate and write() may run on different threads.
+  std::atomic<int> gripper_hold_{-1};
 
   /// The time of the supervisor's last heartbeat (#136), the same lock-free watchdog as the
   /// link's: the subscription callback writes it on an executor thread, read() reads it on the
   /// control loop. Empty while the check is off.
   std::optional<LinkWatchdog> supervisor_watchdog_;
+  /// Who publishes on SUPERVISOR_HEARTBEAT_TOPIC (#209, ADR 0009). The callback feeds the
+  /// watchdog only while it is EXPECTED_ONLY. Written by the graph timer, read by the
+  /// subscription: atomic, whatever executor the controller manager runs.
+  std::atomic<Senders> supervisor_senders_{Senders::NONE};
+  /// The last value check_supervisor_senders() saw, for its log: the timer's thread only.
+  Senders reported_senders_{Senders::NONE};
   /// Created once in on_init and kept until the plugin is destroyed: a subscription made again
   /// at each configure would have to be discovered again before on_activate. Declared after the
   /// watchdog, so it goes first and its callback never sees the watchdog gone.
   rclcpp::Subscription<positronic_interfaces::msg::Heartbeat>::SharedPtr heartbeat_subscription_;
+  /// Runs check_supervisor_senders(). After the members it uses, so it goes first.
+  rclcpp::TimerBase::SharedPtr supervisor_senders_timer_;
 
   // #121, last so they go first: their callbacks read the members above. Both run on the
   // node's default callback group, never at the same time, so diagnosed_ needs no atomic.
   /// The fault diagnose() last published.
   FaultCode diagnosed_{FaultCode::NONE};
+  /// The last temperature reading, copied by read() for diagnose(): the backend's buffer is read
+  /// from the control loop only. One copy under one lock, so the temperatures and their number
+  /// always go out together (#243). read() only tries the lock and copies on the next cycle when
+  /// diagnose() holds it.
+  std::mutex temperatures_mutex_;
+  std::optional<TemperatureReading> temperatures_;
   /// Null without a node: a resource manager loaded without an executor (most tests).
   std::unique_ptr<diagnostic_updater::Updater> diagnostics_;
   /// Publishes a new fault at once instead of at the next once-a-second status.
   rclcpp::TimerBase::SharedPtr fault_watch_;
+  // Table with the new PID values
+  ServoGainsTable servo_gains_{};
 };
 
 }  // namespace positronic_hardware

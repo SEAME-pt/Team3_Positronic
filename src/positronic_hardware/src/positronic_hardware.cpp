@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <iterator>
 #include <limits>
@@ -34,6 +35,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -112,6 +114,8 @@ constexpr double to_state(FaultCode code)
 /// apart, so the throttle drops none. A relief overwritten before read() takes it is not logged:
 /// the numbers in the log show the gap.
 constexpr int RELIEF_LOG_PERIOD_MS{20};
+// #206: at most one line a second about refused get_angles replies; the count says how many.
+constexpr int REFUSAL_LOG_PERIOD_MS{1000};
 
 /// How long on_activate waits for the arm's first reply. One get_angles round trip takes a few
 /// milliseconds, so this is generous; the arm not answering at all is what it catches.
@@ -127,6 +131,11 @@ constexpr double RAD_TO_DEG{180.0 / 3.14159265358979323846};
 /// How often the component's node looks for a new fault to put on /diagnostics at once (#121).
 /// The supervisor halts on the code; the reason follows within this.
 constexpr std::chrono::milliseconds FAULT_WATCH_PERIOD{50};
+/// #209, ADR 0009: how often the publishers of the supervisor's heartbeat topic are read. A new
+/// publisher stops the heartbeats counting at most this much after the graph shows it.
+constexpr std::chrono::milliseconds SENDERS_CHECK_PERIOD{100};
+/// At most one line this often while another node publishes on that topic.
+constexpr int SENDERS_LOG_PERIOD_MS{1000};
 
 /// Logs a refused check (#34) as "<what>: joint '<name>' = <rad> rad (<deg> deg), <fault>
 /// [<lower>, <upper>] rad.", the joint name and value the issue asks for.
@@ -146,6 +155,11 @@ void log_fault(
     info.joints.at(check.joint).name.c_str(), check.value, check.value * RAD_TO_DEG,
     to_string(check.fault), limit.lower, limit.upper);
 }
+
+/// How far, in gripper units (0..100), a command after an activate may be from the value measured
+/// then and still not go out: the controller reads its hold after the plugin, and a settling
+/// servo can move one unit in between.
+constexpr int GRIPPER_HOLD_BAND{1};
 
 std::uint8_t to_gripper_value(double radians, double closed, double open)
 {
@@ -231,6 +245,11 @@ CallbackReturn RobotSystem::on_init(
     return CallbackReturn::ERROR;
   }
 
+  // Check if the file is valid, only if we receive a file parameter
+  if (!load_servo_gains()) {
+    return CallbackReturn::ERROR;
+  }
+
   start_diagnostics(info.name);
 
   if (!start_supervisor_check()) {
@@ -266,13 +285,24 @@ bool RobotSystem::start_supervisor_check()
   heartbeat_subscription_ = node->create_subscription<positronic_interfaces::msg::Heartbeat>(
     std::string{SUPERVISOR_HEARTBEAT_TOPIC}, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort(),
     [this](const positronic_interfaces::msg::Heartbeat & /*message*/) {
+      // #209: only while the supervisor is the topic's only publisher. A bag being played or a
+      // second node there leaves the deadline to run out, and read() halts the arm.
+      if (supervisor_senders_.load() != Senders::EXPECTED_ONLY) {
+        return;
+      }
       // When it arrived on this machine's steady clock, not the stamp it carries: a clock that
       // jumps, or sim time, cannot fake or hide a heartbeat.
       supervisor_watchdog_->on_reply(LinkWatchdog::Clock::now());
     });
+  check_supervisor_senders();
+  supervisor_senders_timer_ = node->create_wall_timer(SENDERS_CHECK_PERIOD, [this]() {
+        check_supervisor_senders();
+  });
   RCLCPP_INFO(
-    get_logger(), "Dead-man check on: the arm halts after %d ms without a heartbeat on %s.",
-    config_.supervisor_timeout_ms, std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str());
+    get_logger(),
+    "Dead-man check on: the arm halts after %d ms without a heartbeat on %s from %s alone.",
+    config_.supervisor_timeout_ms, std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str(),
+    std::string{SUPERVISOR_NODE}.c_str());
   return true;
 }
 
@@ -471,14 +501,8 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
 
-  while (has_gripper_ && !arm_->read_gripper().has_value()) {
-    if (std::chrono::steady_clock::now() >= deadline) {
-      RCLCPP_ERROR(
-        get_logger(), "The gripper did not answer within %d ms; not activating.",
-        static_cast<int>(FIRST_SAMPLE_TIMEOUT.count()));
-      return CallbackReturn::ERROR;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  if (!gripper_answered_by(deadline)) {
+    return CallbackReturn::ERROR;
   }
 
   // #35: never activate on a silent link; one that comes back before the deadline is waited for.
@@ -502,6 +526,10 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     return CallbackReturn::ERROR;
   }
 
+  if (!servo_gains_allow_activation()) {
+    return CallbackReturn::ERROR;
+  }
+
   // "Power the servos on" (#36), after the first reply: a released arm still answers
   // get_angles, so the wait above does not need torque, and a silent arm fails there first.
   // power_on() also lets targets out again after a halt(). If the arm does not acknowledge it,
@@ -514,9 +542,14 @@ CallbackReturn RobotSystem::on_activate(const rclcpp_lifecycle::State & /*previo
     return CallbackReturn::ERROR;
   }
   report_power_on();
+  request_scheduling();
 
   // dt = 0: no time has passed, so the velocity estimate is held, not recomputed.
   update_states(0.0);
+  // The controller's first commands hold the gripper where it is measured: on an object, that
+  // value as a target would end the squeeze. Nothing goes out until a command leaves the band.
+  const std::optional<std::uint8_t> gripper{has_gripper_ ? arm_->read_gripper() : std::nullopt};
+  gripper_hold_.store(gripper.has_value() ? static_cast<int>(gripper.value()) : -1);
   for (const auto & [name, description] : joint_command_interfaces_) {
     set_command(name, get_state(name));
   }
@@ -569,10 +602,19 @@ return_type RobotSystem::read(const rclcpp::Time & /*time*/, const rclcpp::Durat
     control_time_ns_.fetch_add(period.nanoseconds());
   }
   update_states(period.seconds());
+  // For /diagnostics (thermal_park.py): a copy every cycle the lock is free.
+  if (const std::optional<TemperatureReading> latest{arm_->read_temperature_reading()}) {
+    const std::unique_lock<std::mutex> lock{temperatures_mutex_, std::try_to_lock};
+    if (lock.owns_lock()) {
+      temperatures_ = latest;
+    }
+  }
   // First, before the link check: the power off of an overheat cut silences the arm, so a link
   // timeout can follow the cut, and only the first fault is kept. The cause must win. Also
   // before the fault is written, so OVERHEAT is on the interface in the cycle that returns ERROR.
   const return_type temperatures{check_temperatures()};
+  // #206: in every state, so a refusal while inactive is in the log too.
+  report_refused_replies();
   // #35: a link that goes silent while active is a fault. While inactive nothing can move the
   // arm, and on_activate refuses a silent link anyway.
   const bool active{is_active()};
@@ -627,15 +669,52 @@ bool RobotSystem::supervisor_allows_activation()
     if (LinkWatchdog::Clock::now() >= deadline) {
       RCLCPP_ERROR(
         get_logger(),
-        "No heartbeat from the safety supervisor on %s for %d ms; not activating. Activate the "
-        "supervisor, which asks for this activate, or set supervisor_timeout_ms:=0 for a run "
+        "No heartbeat from the safety supervisor on %s for %d ms (%s); not activating. Activate "
+        "the supervisor, which asks for this activate, or set supervisor_timeout_ms:=0 for a run "
         "without it.",
-        std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str(), config_.supervisor_timeout_ms);
+        std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str(), config_.supervisor_timeout_ms,
+        to_string(supervisor_senders_.load()));
       return false;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
   return true;
+}
+
+void RobotSystem::check_supervisor_senders()
+{
+  const rclcpp::Node::SharedPtr node{get_node()};
+  const std::string topic{SUPERVISOR_HEARTBEAT_TOPIC};
+  const std::string expected{SUPERVISOR_NODE};
+  const std::vector<rclcpp::TopicEndpointInfo> publishers{
+    node->get_publishers_info_by_topic(topic)};
+  std::vector<std::string> nodes;
+  nodes.reserve(publishers.size());
+  for (const rclcpp::TopicEndpointInfo & publisher : publishers) {
+    nodes.push_back(full_node_name(publisher.node_namespace(), publisher.node_name()));
+  }
+  const Senders senders{classify_senders(nodes, expected)};
+  supervisor_senders_.store(senders);
+  const auto refused = [](Senders value) {
+      return value == Senders::OTHER_PUBLISHER || value == Senders::EXPECTED_TWICE;
+    };
+  if (refused(senders)) {
+    // No publisher at all is normal while the supervisor is stopped: read() and on_activate
+    // already say when that matters.
+    std::string names;
+    for (const std::string & name : nodes) {
+      names += names.empty() ? name : ", " + name;
+    }
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), SENDERS_LOG_PERIOD_MS,
+      "Supervisor heartbeats on %s do not count: %s (publishers: %s). Only %s may publish there.",
+      topic.c_str(), to_string(senders), names.c_str(), expected.c_str());
+  } else if (senders == Senders::EXPECTED_ONLY && refused(reported_senders_)) {
+    RCLCPP_INFO(
+      get_logger(), "Supervisor heartbeats on %s count again: only %s publishes there.",
+      topic.c_str(), expected.c_str());
+  }
+  reported_senders_ = senders;
 }
 
 bool RobotSystem::supervisor_silent() const
@@ -675,6 +754,27 @@ void RobotSystem::report_power_on() const
     fresh.sent, fresh.acked);
 }
 
+void RobotSystem::request_scheduling()
+{
+  // #186: asked at every activation, so the log always says what the thread runs at now. The
+  // fake arm has no thread and serial_priority 0 asks nothing, so nothing to say.
+  const ThreadScheduling scheduling{arm_->request_priority(config_.serial_priority)};
+  if (scheduling.requested == 0) {
+    return;
+  }
+  if (scheduling.error == 0) {
+    RCLCPP_INFO(get_logger(), "Serial thread at SCHED_FIFO priority %d.", scheduling.requested);
+    return;
+  }
+  RCLCPP_WARN(
+    get_logger(),
+    "Serial thread could not get SCHED_FIFO priority %d: %s (%d). It runs at normal priority. "
+    "Check the container's --ulimit rtprio=99 (ulimit -r) and, on a kernel with real-time group "
+    "scheduling, its cpu.rt_runtime_us; or set serial_priority to 0 to stop asking.",
+    scheduling.requested, std::system_category().message(scheduling.error).c_str(),
+    scheduling.error);
+}
+
 void RobotSystem::report_load_reliefs()
 {
   const std::optional<ReliefEvent> relief{arm_->last_load_relief()};
@@ -699,6 +799,23 @@ void RobotSystem::report_load_reliefs()
     ": joint '%s' stood still %.1f deg from its target pushing with load "
     "%d at %d degC, but where it stands is outside its URDF limits: not relieved.",
     relief->number, joint, residual_deg, relief->load, relief->celsius);
+}
+
+void RobotSystem::report_refused_replies()
+{
+  // The count only grows within a backend; a configure builds a new one that counts from 0, so
+  // any change is news, a smaller number included.
+  const std::uint64_t refused{arm_->refused_replies()};
+  if (refused == reported_refusals_) {
+    return;
+  }
+  reported_refusals_ = refused;
+  RCLCPP_WARN_THROTTLE(
+    get_logger(), *get_clock(), REFUSAL_LOG_PERIOD_MS,
+    "get_angles reply refused (%" PRIu64
+    " so far): a joint outside its URDF limits by more than the margin, or a jump from the last "
+    "pose that no repeat confirmed. Not published; counted as no reply.",
+    refused);
 }
 
 bool RobotSystem::temperatures_allow_activation()
@@ -822,7 +939,13 @@ return_type RobotSystem::write(const rclcpp::Time & /*time*/, const rclcpp::Dura
 
   arm_->write_angles(commands);
   if (gripper_read) {
-    arm_->write_gripper(to_gripper_value(gripper_target, gripper_closed_, gripper_open_));
+    const std::uint8_t value{to_gripper_value(gripper_target, gripper_closed_, gripper_open_)};
+    const int hold{gripper_hold_.load()};
+    if (hold >= 0 && std::abs(static_cast<int>(value) - hold) <= GRIPPER_HOLD_BAND) {
+      return return_type::OK;
+    }
+    gripper_hold_.store(-1);
+    arm_->write_gripper(value);
   }
   return return_type::OK;
 }
@@ -916,6 +1039,28 @@ bool RobotSystem::link_alive_by(std::chrono::steady_clock::time_point deadline)
   return true;
 }
 
+bool RobotSystem::gripper_answered_by(std::chrono::steady_clock::time_point deadline)
+{
+  while (has_gripper_ && !arm_->read_gripper().has_value()) {
+    if (const std::optional<std::uint8_t> reply{arm_->gripper_reply_out_of_range()}) {
+      RCLCPP_ERROR(
+        get_logger(),
+        "The arm answered %u to get_gripper_value (0x65): no gripper on the arm, but the URDF "
+        "has '%s'. Not activating.",
+        static_cast<unsigned>(reply.value()), info_.joints.at(NUM_JOINTS).name.c_str());
+      return false;
+    }
+    if (std::chrono::steady_clock::now() >= deadline) {
+      RCLCPP_ERROR(
+        get_logger(), "The gripper did not answer within %d ms; not activating.",
+        static_cast<int>(FIRST_SAMPLE_TIMEOUT.count()));
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  }
+  return true;
+}
+
 void RobotSystem::diagnose(diagnostic_updater::DiagnosticStatusWrapper & status)
 {
   diagnosed_ = fault_.load();
@@ -924,6 +1069,21 @@ void RobotSystem::diagnose(diagnostic_updater::DiagnosticStatusWrapper & status)
     level = diagnostic_msgs::msg::DiagnosticStatus::OK;
   }
   status.summary(level, std::string{describe_fault(diagnosed_)});
+  std::optional<TemperatureReading> temperatures{};
+  {
+    const std::lock_guard<std::mutex> lock{temperatures_mutex_};
+    temperatures = temperatures_;
+  }
+  if (!temperatures.has_value()) {
+    return;  // no reading yet
+  }
+  if (temperatures->number > 0) {
+    status.add(std::string{TEMPERATURE_READING_KEY}, temperatures->number);
+  }
+  for (std::size_t joint{0}; joint < NUM_JOINTS; ++joint) {
+    const int celsius{temperatures->celsius.at(joint)};
+    status.add(std::string{TEMPERATURE_KEY_PREFIX} + info_.joints.at(joint).name, celsius);
+  }
 }
 
 void RobotSystem::refuse(const CommandCheck & check)
@@ -980,6 +1140,57 @@ void RobotSystem::set_pose_age(std::optional<std::chrono::steady_clock::duration
   }
   // wait_until_set = false, as for the joints: never block on a controller reading the handle.
   std::ignore = set_state(pose_age_handle_, age_s, false);
+}
+
+bool RobotSystem::servo_gains_allow_activation()
+{
+  if (config_.servo_gains_file.empty()) {
+    return true;  // #160 off: no file, no register read
+  }
+
+  const ServoGainsResult result{arm_->apply_servo_gains(servo_gains_)};
+  using Status = ServoGainsResult::Status;
+  if (result.status == Status::OK || result.status == Status::SKIPPED) {
+    if (result.status == Status::SKIPPED) {
+      RCLCPP_INFO(get_logger(), "Servo gains: not checked, this backend has no servos.");
+      return true;
+    }
+    if (result.status == Status::OK) {
+      RCLCPP_INFO(
+        get_logger(), "Servo gains: %d already set, %d written.", result.already_set,
+        result.written);
+      return true;
+    }
+  }
+  if (result.status == Status::TIMEOUT) {
+    RCLCPP_ERROR(
+      get_logger(), "Servo gains not checked within %d ms; not activating.",
+      static_cast<int>(ArmBackend::SERVO_GAINS_TIMEOUT.count()));
+  } else if (result.status == Status::MISMATCH) {
+    RCLCPP_ERROR(
+      get_logger(), "Servo gains: joint %zu register %d is %d after writing %d; not activating.",
+      result.joint, result.address, result.read, result.expected);
+  } else {  // NO_ANSWER, INTERRUPTED
+    RCLCPP_ERROR(
+      get_logger(), "Servo gains: joint %zu register %d %s; not activating.", result.joint,
+      result.address,
+      result.status == Status::NO_ANSWER ? "did not answer" : "check interrupted by a halt");
+  }
+  return false;
+}
+
+bool RobotSystem::load_servo_gains()
+{
+  if (config_.servo_gains_file.empty()) {
+    return true;
+  }
+  std::string error{};
+  if (!parse_servo_gains(config_.servo_gains_file, servo_gains_, error)) {
+    RCLCPP_ERROR(
+      get_logger(), "servo_gains_file %s: %s", config_.servo_gains_file.c_str(), error.c_str());
+    return false;
+  }
+  return true;
 }
 
 }  // namespace positronic_hardware

@@ -9,7 +9,9 @@ terminal on your machine or in your editor's dev container terminal (see the REA
 - **Your Machine**: you edit code in `src/`, and build, test and format it in the `positronic-dev:jazzy` container.
 - **The Jetson** (`ssh nano`): only code that needs the arm runs there, in the `positronic-runtime:nano` container.
   Each person has their own copy of the repo in `~/positronic/<your machine username>`.
-- Both containers use ROS 2 Jazzy and `ROS_DOMAIN_ID=17`, so nodes on your machine and the Jetson see each other.
+- Both containers use ROS 2 Jazzy, CycloneDDS and `ROS_DOMAIN_ID=17`, so nodes on your machine and the Jetson see each other.
+  CycloneDDS uses one network interface only: set yours in `.env` as `POSITRONIC_DDS_INTERFACE` (see `.env.example`;
+  why: [pauses.md](03_verification/rt_profile/pauses.md), #142).
 
 **What runs where on the real arm.** The Jetson runs the driver, `controller_manager` and the joint trajectory
 controller: the loop that talks to the servos. Your machine runs MoveIt (`move_group`), RViz and Gazebo.
@@ -160,7 +162,8 @@ The Jetson starts a container called `positronic-driver` at boot, with nobody lo
 a systemd unit: [`docker/jetson/positronic-driver.service`](../docker/jetson/positronic-driver.service).
 For now it only keeps a ROS 2 container alive with the arm's serial port mapped; the driver
 replaces that placeholder once it exists (#21-#23). It doesn't open the serial port and has its
-own name, so `make nano-shell` works as before.
+own name, so `make nano-shell` works as before. Both containers start with `--ulimit rtprio=99`,
+so the control loop and the driver's serial thread can get the real-time priority they ask for (#186).
 
 **Install or update it** (needs the Jetson's sudo password, once per change of the unit file):
 
@@ -234,6 +237,8 @@ Put per-machine values in `.env` (copy `.env.example`), or override one run with
 | `NANO` | `nano` (from `~/.ssh/config`) | `make NANO=10.20.118.0 nano-shell` if `nano.local` doesn't resolve |
 | `NANO_DIR` | `positronic/<your username>` | `make NANO_DIR=positronic/test nano-build` for a separate copy |
 | `ROS_DOMAIN_ID` | `17` | Must be the same on both sides, and different from other teams |
+| `POSITRONIC_DDS_INTERFACE` | empty (`wlan0`) | `POSITRONIC_DDS_INTERFACE=wlp0s20f3` in `.env`: your interface, from `ip -br addr` |
+| `RMW_IMPLEMENTATION` | `rmw_cyclonedds_cpp` | `RMW_IMPLEMENTATION=rmw_fastrtps_cpp` in `.env` goes back to Fast DDS (also change the boot service) |
 | `ARM_IP` | empty | `ARM_IP=10.20.118.0` in `.env`, or `make ARM_IP=10.20.118.0 doctor` |
 | `GPU` | empty | `GPU=sw` in `.env`, or `make GPU=sw shell` (see above) |
 
@@ -243,6 +248,7 @@ Put per-machine values in `.env` (copy `.env.example`), or override one run with
 | --- | --- |
 | Anything strange | `make doctor` first |
 | `ros2 topic echo` on your machine shows nothing from the Jetson | Same `ROS_DOMAIN_ID` on both sides? |
+| Every ROS 2 node fails with `rmw_create_node: failed to create domain` | `POSITRONIC_DDS_INTERFACE` in `.env` is missing or wrong: `make doctor` |
 | `positronic-arm` is already in use | Someone has the arm. Ask before running `ssh nano docker rm -f positronic-arm` |
 | `Could not resolve hostname nano.local` | Use the IP: `NANO=<ip> make ...`, or put the IP in `~/.ssh/config` |
 | `Permission denied` on the Jetson's `/ws` | The Jetson image is out of date: `make nano-image` |

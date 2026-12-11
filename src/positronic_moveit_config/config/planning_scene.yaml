@@ -1,3 +1,5 @@
+# The mission node refuses every goal until move_group has all these ids: mission.launch.py
+# passes them as its required_scene_objects parameter (#205).
 frame_id: g_base
 
 objects:

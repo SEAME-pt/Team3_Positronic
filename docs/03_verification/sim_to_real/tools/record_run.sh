@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Copyright 2026 Positronic. MIT license, see LICENSE at the repository root.
 #
-# Record one sim-to-real run for #37: one command, one run, one folder.
-#   bash docs/03_verification/sim_to_real/tools/record_run.sh sim 1    # -> runs/sim_1/
-#   bash docs/03_verification/sim_to_real/tools/record_run.sh real 1   # -> runs/real_1/
+# Record one sim-to-real run: one command, one run, one folder.
+#   bash docs/03_verification/sim_to_real/tools/record_run.sh sim 1    # -> runs/sim_1/ (#37)
+#   bash docs/03_verification/sim_to_real/tools/record_run.sh real 1   # -> runs/real_1/ (#37)
+#   bash docs/03_verification/sim_to_real/tools/record_run.sh sim 1 --goal G1   # -> runs/G1_sim_1/
 #
-# It records /joint_states and /arm_controller/controller_state while run_trajectory.py sends
-# trajectory.yaml, then closes the bag. A run whose sender failed is renamed <world>_<n>_FAILED
-# so compare_runs.py never reads it by mistake. Set RUNS_DIR to write somewhere else (on the
-# Jetson: under /ws, the only folder that outlives the container).
+# It records /joint_states and /arm_controller/controller_state while the sender moves the arm,
+# then closes the bag. Without --goal the sender is run_trajectory.py with trajectory.yaml (#37).
+# With --goal NAME it is send_goals.py with goal NAME of goals.yaml, planned live by Pilz PTP
+# (#53); move_group and planning_scene.py must then be running on the same domain. A run whose
+# sender failed is renamed <folder>_FAILED so compare_runs.py never reads it by mistake. Set
+# RUNS_DIR to write somewhere else (on the Jetson: under /ws, the only folder that outlives the
+# container). Set POSITRONIC_COMMIT to the commit when the repo has no .git (on the Jetson).
 #
 # "real" MOVES THE ARM. Follow the safety checklist on the Sprint 02 page first.
 #
@@ -22,18 +26,32 @@
 #   bag still closes, exit with the sender's code, and rename a failed run to _FAILED.
 #   Then: wait up to 30 s for a message on each topic instead of only checking that the topic
 #   exists, so a Gazebo that is still loading does not fail the run.
+#   Then (#53): an optional --goal NAME runs goal NAME of goals.yaml with
+#   "ros2 run positronic_moveit_config send_goals.py" instead of run_trajectory.py. The
+#   pre-check is send_goals.py --plan-only, the folder is <goal>_<world>_<n>, run_info.txt gets
+#   the goal, the goals.yaml sha256 and the planner, and the commit falls back to
+#   POSITRONIC_COMMIT when there is no .git. Without --goal nothing changes.
 set -euo pipefail
 
 TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${TOOLS_DIR}/../../../.." && pwd)"
 TOPICS=(/joint_states /arm_controller/controller_state)
+GOALS_FILE="${TOOLS_DIR}/goals.yaml"
 
 usage() {
-  echo "Usage: $0 <sim|real> <run number>   e.g. $0 sim 1" >&2
+  echo "Usage: $0 <sim|real> <run number> [--goal NAME]   e.g. $0 sim 1 --goal G1" >&2
   exit 1
 }
 
-[ $# -eq 2 ] || usage
+GOAL=""
+case $# in
+  2) ;;
+  4) [ "$3" = "--goal" ] || usage
+     GOAL="$4"
+     # A name only: it becomes part of the folder name.
+     [[ "${GOAL}" =~ ^[A-Za-z0-9_]+$ ]] || usage ;;
+  *) usage ;;
+esac
 WORLD="$1"
 RUN="$2"
 case "${WORLD}" in
@@ -51,14 +69,26 @@ if [ "${ROS_DOMAIN_ID:-}" != "${EXPECTED_DOMAIN}" ]; then
   exit 1
 fi
 
-OUT_DIR="${RUNS_DIR:-${REPO_DIR}/runs}/${WORLD}_${RUN}"
+if [ -n "${GOAL}" ]; then
+  OUT_DIR="${RUNS_DIR:-${REPO_DIR}/runs}/${GOAL}_${WORLD}_${RUN}"
+  SENDER=(ros2 run positronic_moveit_config send_goals.py --goals "${GOALS_FILE}"
+          --goal "${GOAL}")
+else
+  OUT_DIR="${RUNS_DIR:-${REPO_DIR}/runs}/${WORLD}_${RUN}"
+  SENDER=(python3 "${TOOLS_DIR}/run_trajectory.py")
+fi
 if [ -e "${OUT_DIR}" ] || [ -e "${OUT_DIR}_FAILED" ]; then
   echo "${OUT_DIR} already exists: pick another run number." >&2
   exit 1
 fi
 
-# Refuse a bad trajectory before anything starts, so no empty run folder is left behind.
-python3 "${TOOLS_DIR}/run_trajectory.py" --check-only
+# Refuse a bad trajectory or goal before anything starts, so no empty run folder is left behind.
+# --plan-only asks move_group for the Pilz plans and checks them without moving the arm.
+if [ -n "${GOAL}" ]; then
+  "${SENDER[@]}" --plan-only
+else
+  "${SENDER[@]}" --check-only
+fi
 
 # Wait for one real message on each topic, not only for the topic to exist: a topic shows up as
 # soon as a node announces it, while Gazebo can still be loading and sending nothing (sim_1, the
@@ -86,8 +116,15 @@ mkdir -p "${OUT_DIR}"
   echo "run: ${RUN}"
   echo "ros_domain_id: ${ROS_DOMAIN_ID}"
   echo "host: $(hostname)"
-  echo "commit: $(git -C "${REPO_DIR}" rev-parse --short HEAD 2> /dev/null || echo unknown)"
-  echo "trajectory_sha256: $(sha256sum "${TOOLS_DIR}/trajectory.yaml" | cut -d' ' -f1)"
+  echo "commit: $(git -C "${REPO_DIR}" rev-parse --short HEAD 2> /dev/null \
+    || echo "${POSITRONIC_COMMIT:-unknown}")"
+  if [ -n "${GOAL}" ]; then
+    echo "goal: ${GOAL}"
+    echo "goals_sha256: $(sha256sum "${GOALS_FILE}" | cut -d' ' -f1)"
+    echo "planner: pilz_industrial_motion_planner/PTP"
+  else
+    echo "trajectory_sha256: $(sha256sum "${TOOLS_DIR}/trajectory.yaml" | cut -d' ' -f1)"
+  fi
   echo "update_rate: $(ros2 param get /controller_manager update_rate 2>&1)"
 } > "${OUT_DIR}/run_info.txt"
 
@@ -106,7 +143,7 @@ stop_bag() {
   wait "${BAG_PID}" 2> /dev/null || true
 }
 
-# A Ctrl+C reaches run_trajectory.py (it cancels the goal) and this script, not the recorder's
+# A Ctrl+C reaches the sender (it cancels the goal) and this script, not the recorder's
 # own group: forward it, so the bag still closes, and keep the run marked as failed.
 trap 'echo; echo "Stopping..."; stop_bag; mv "${OUT_DIR}" "${OUT_DIR}_FAILED"; exit 130' INT TERM HUP
 
@@ -126,8 +163,7 @@ sleep 1  # the bag has the arm still before the motion
 # With pipefail the pipe's code is the sender's. tee -i ignores Ctrl+C, so the sender can still
 # print while it cancels the goal.
 SENDER_EXIT=0
-python3 "${TOOLS_DIR}/run_trajectory.py" 2>&1 | tee -i "${OUT_DIR}/sender.log" \
-  || SENDER_EXIT=$?
+"${SENDER[@]}" 2>&1 | tee -i "${OUT_DIR}/sender.log" || SENDER_EXIT=$?
 sleep 1  # and the last messages after it
 stop_bag
 trap - INT TERM HUP

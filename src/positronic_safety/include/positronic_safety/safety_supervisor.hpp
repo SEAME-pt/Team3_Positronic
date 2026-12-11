@@ -34,12 +34,14 @@
 
 #include "control_msgs/action/follow_joint_trajectory.hpp"
 #include "control_msgs/msg/dynamic_joint_state.hpp"
+#include "controller_manager_msgs/msg/controller_manager_activity.hpp"
 #include "controller_manager_msgs/srv/set_hardware_component_state.hpp"
 #include "controller_manager_msgs/srv/switch_controller.hpp"
 #include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "positronic_interfaces/msg/heartbeat.hpp"
 #include "positronic_interfaces/msg/safety_status.hpp"
 #include "positronic_safety/deadline_watchdog.hpp"
+#include "positronic_safety/heartbeat_senders.hpp"
 #include "positronic_safety/supervisor_logic.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
@@ -59,7 +61,9 @@ namespace positronic_safety
 ///
 /// Triggers: the ~/stop service, no mission heartbeat for heartbeat_timeout_ms, a
 /// driver/fault_code other than 0, no usable fault code for fault_timeout_ms, and a person
-/// deactivating the supervisor.
+/// deactivating the supervisor. A mission heartbeat counts only while heartbeat_node is the only
+/// publisher on heartbeat_topic (ADR 0009, #209): a bag being played or a second node there
+/// cannot keep the arm alive.
 ///
 /// This class only talks to ROS. What to do next is decided by SupervisorLogic, and "too long
 /// ago" by DeadlineWatchdog; both are tested without ROS. Every callback runs on one thread
@@ -84,8 +88,9 @@ public:
   /// whether they are there.
   CallbackReturn on_configure(const rclcpp_lifecycle::State & previous_state) override;
 
-  /// Starts the resume. Refused while a halt is still running, without a mission heartbeat,
-  /// or without the controller manager.
+  /// Starts the resume. Refused while a halt is still running, after a halt on a dead link
+  /// until the driver is restarted (#202), without a mission heartbeat, or without the
+  /// controller manager.
   CallbackReturn on_activate(const rclcpp_lifecycle::State & previous_state) override;
 
   /// Runs the halt, unless the supervisor is deactivating itself at the end of one.
@@ -106,6 +111,7 @@ public:
 
 private:
   using Clock = DeadlineWatchdog::Clock;
+  using ControllerManagerActivity = controller_manager_msgs::msg::ControllerManagerActivity;
   using DynamicJointState = control_msgs::msg::DynamicJointState;
   using DiagnosticArray = diagnostic_msgs::msg::DiagnosticArray;
   using FollowJointTrajectory = control_msgs::action::FollowJointTrajectory;
@@ -133,6 +139,8 @@ private:
     /// Controllers a halt deactivates: every controller that writes a command interface.
     std::vector<std::string> controllers_to_stop;
     std::string heartbeat_topic;
+    /// The only node whose heartbeats count, by full name (ADR 0009).
+    std::string heartbeat_node;
     /// Where joint_state_broadcaster publishes every state interface, the driver gpio included.
     std::string fault_topic;
     std::string fault_gpio;
@@ -158,6 +166,13 @@ private:
   /// comes within 50 ms of the code, before or after it, so it has a line of its own.
   void on_diagnostics(const DiagnosticArray & message);
 
+  /// The controller manager's ~/activity, latched and sent at every change of a hardware
+  /// component or controller state (#202). The hardware component UNCONFIGURED or FINALIZED
+  /// with a controller of controllers_to_stop ACTIVE: no resume until the driver is restarted,
+  /// as after a halt on a dead link. Then the component INACTIVE and none of them ACTIVE: the
+  /// driver was restarted, and a resume is allowed again.
+  void on_activity(const ControllerManagerActivity & message);
+
   /// The timer: gives up on a request that was not answered, then checks the heartbeat and
   /// the fault data.
   void check();
@@ -178,6 +193,14 @@ private:
   /// left: its answer comes later. A value when the outcome is known at once, because the
   /// request cannot be sent: true or false is what the logic must be told.
   std::optional<bool> send(const Order & order);
+
+  /// on_configure's part of the heartbeat check: the subscription, fed only while
+  /// check_senders() allows it, and the timer that runs check_senders() (ADR 0009, #209).
+  void start_heartbeat_check(const rclcpp::QoS & qos);
+
+  /// The graph timer (#209): reads the publishers of heartbeat_topic and keeps whether the
+  /// heartbeats count. Logs, at most once a second, while another node publishes there.
+  void check_senders();
 
   /// Called when the logic moved to another mode.
   void on_mode_changed();
@@ -206,6 +229,10 @@ private:
   Config config_{};
   SupervisorLogic logic_{};
   DeadlineWatchdog heartbeat_watchdog_{std::chrono::milliseconds{0}};
+  /// Who publishes on heartbeat_topic, read every SENDERS_CHECK_PERIOD (#209). A heartbeat feeds
+  /// heartbeat_watchdog_ only while it is EXPECTED_ONLY. Same thread as the subscription: no
+  /// atomic.
+  Senders senders_{Senders::NONE};
   DeadlineWatchdog fault_watchdog_{std::chrono::milliseconds{0}};
   /// Counts the wait for the answer to the request in flight.
   DeadlineWatchdog step_watchdog_{std::chrono::milliseconds{0}};
@@ -220,6 +247,7 @@ private:
   rclcpp::Subscription<Heartbeat>::SharedPtr heartbeat_subscription_;
   rclcpp::Subscription<DynamicJointState>::SharedPtr fault_subscription_;
   rclcpp::Subscription<DiagnosticArray>::SharedPtr diagnostics_subscription_;
+  rclcpp::Subscription<ControllerManagerActivity>::SharedPtr activity_subscription_;
   /// The driver's reason last logged, "" without a fault: the status comes once a second.
   std::string driver_reason_;
   /// A plain publisher, not a lifecycle one: the status must also go out while INACTIVE.
@@ -233,6 +261,8 @@ private:
   SwitchClient::SharedPtr switch_client_;
   TrajectoryClient::SharedPtr trajectory_client_;
   rclcpp::TimerBase::SharedPtr timer_;
+  /// Runs check_senders().
+  rclcpp::TimerBase::SharedPtr senders_timer_;
 
   // halt_before_exit() (#136). exit_requested_ and the three under exit_mutex_ are shared with
   // the signal thread; exit_halt_started_ is the executor thread's alone.

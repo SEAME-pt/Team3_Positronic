@@ -23,12 +23,18 @@
 Start the mission node with the MoveIt parameters it needs.
 
 The MoveIt configuration is built the same way as in move_group.launch.py, so
-both launches load the same robot. Only robot_description, the SRDF and
-kinematics.yaml are passed to the node: its MoveIt backend reads them on an
-internal node to build MoveGroupInterface. The node starts unconfigured; bring
+both launches load the same robot. Only robot_description, the SRDF,
+kinematics.yaml and joint_limits.yaml are passed to the node: its MoveIt backend
+reads them on an internal node to build MoveGroupInterface. joint_limits.yaml
+gives it the default velocity and acceleration scaling; without it MoveIt falls
+back to 0.1 (#214). The node starts unconfigured; bring
 it up with `ros2 lifecycle set /mission_node configure` and `activate`.
 Activation fails if move_group isn't reachable. Set use_sim_time:=true when
 Gazebo provides the clock.
+
+required_scene_objects gets the ids of positronic_moveit_config's
+planning_scene.yaml: the node refuses every goal until move_group's planning
+scene has all of them (#205).
 """
 
 import os
@@ -39,6 +45,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
+import yaml
 
 
 def build_moveit_config():
@@ -61,6 +68,17 @@ def build_moveit_config():
     )
 
 
+def scene_object_ids():
+    """Return the ids of the objects in positronic_moveit_config's planning_scene.yaml."""
+    path = os.path.join(
+        get_package_share_directory('positronic_moveit_config'),
+        'config',
+        'planning_scene.yaml',
+    )
+    with open(path, encoding='utf-8') as file:
+        return [obj['id'] for obj in yaml.safe_load(file)['objects']]
+
+
 def launch_setup(context, *args, **kwargs):
     use_sim_time = (
         LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
@@ -70,13 +88,14 @@ def launch_setup(context, *args, **kwargs):
     mission_node = Node(
         package='positronic_mission',
         executable='mission_node',
-        name='mission_node',
         output='screen',
         parameters=[
             config.robot_description,
             config.robot_description_semantic,
             config.robot_description_kinematics,
+            config.joint_limits,
             {'use_sim_time': use_sim_time},
+            {'required_scene_objects': scene_object_ids()},
         ],
     )
     return [mission_node]

@@ -25,6 +25,7 @@
 #include "positronic_mission/mission_node.hpp"
 #include "positronic_mission/motion_backend.hpp"
 #include "positronic_mission/moveit_backend.hpp"
+#include "positronic_mission/scene_check.hpp"
 
 using namespace std::chrono_literals;
 
@@ -32,6 +33,9 @@ positronic_mission::MissionNode::MissionNode(const rclcpp::NodeOptions & options
 : LifecycleNode("mission_node", options)
 {
   RCLCPP_INFO(get_logger(), "IN constructor");
+  // The obstacles MoveIt must know before the arm moves: without them it plans through the
+  // bench and the walls (#205). mission.launch.py passes the ids of planning_scene.yaml.
+  declare_parameter("required_scene_objects", default_scene_objects());
 }
 
 positronic_mission::MissionNode::~MissionNode()
@@ -95,6 +99,8 @@ void positronic_mission::MissionNode::reset_ptrs()
   reset_state_ = nullptr;
   emergency_stop_ = nullptr;
   timer_ = nullptr;
+  parking_sub_ = nullptr;
+  parking_ = false;
 }
 
 positronic_mission::CallbackReturn positronic_mission::MissionNode::on_configure(
@@ -103,8 +109,22 @@ positronic_mission::CallbackReturn positronic_mission::MissionNode::on_configure
   auto qos = rclcpp::QoS(rclcpp::KeepLast(1)).best_effort();
 
   RCLCPP_INFO(get_logger(), "IN on_configure");
+
+  // An empty list would turn the scene check off: refuse it instead.
+  required_scene_objects_ = get_parameter("required_scene_objects").as_string_array();
+  if (required_scene_objects_.empty()) {
+    RCLCPP_ERROR(get_logger(), "required_scene_objects is empty: the scene check needs ids");
+    return CallbackReturn::FAILURE;
+  }
+
   // Create everything here
   publisher_ = create_publisher<Heartbeat>("/mission/heartbeat", qos);
+  // thermal_park's flag, latched (reliable, transient local): true while it parks the arm.
+  parking_sub_ = create_subscription<std_msgs::msg::Bool>(
+    "/thermal_park/parking", rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local(),
+    [this](const std_msgs::msg::Bool & msg) {
+      parking_ = msg.data;
+    });
   reset_state_ = create_service<StateTrigger>(
     "/mission/reset", [this](
       const std::shared_ptr<StateTrigger::Request> & request,
@@ -266,6 +286,30 @@ rclcpp_action::GoalResponse positronic_mission::MissionNode::handle_goal(
   const std::string reason = validate_input(goal);
   if (!reason.empty()) {
     RCLCPP_WARN(get_logger(), "Rejected, %s", reason.c_str());
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+
+  // Only an idle arm asks move_group for its scene (below, up to SCENE_QUERY_TIMEOUT). This
+  // callback shares its thread with the e-stop service, so a goal sent while the arm moves must
+  // never block here.
+  if (state_ != State::IDLE) {
+    RCLCPP_WARN(get_logger(), "Rejected, arm is not idle");
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+
+  // Asked before every goal, not once: a move_group that restarts comes back without the
+  // obstacles, and MoveIt would plan through them (#205).
+  const std::string scene_reason =
+    check_scene_objects(required_scene_objects_, backend_->world_object_ids());
+  if (!scene_reason.empty()) {
+    RCLCPP_WARN(get_logger(), "Rejected, %s", scene_reason.c_str());
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+
+  // thermal_park is sending the arm to its rest pose (#208): a goal now would fight the park.
+  // Read last, after the scene query (up to SCENE_QUERY_TIMEOUT), so the latest flag counts.
+  if (parking_) {
+    RCLCPP_WARN(get_logger(), "Rejected, arm is parking");
     return rclcpp_action::GoalResponse::REJECT;
   }
 

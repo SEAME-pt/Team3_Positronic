@@ -1,0 +1,48 @@
+== trial 1
+16:52:57.976  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:52:57.976  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:52:59.723  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:52:59.901  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:52:59.926  Case: wlp2s0 down for 5 s mid-motion.
+16:52:59.926  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:52:59.926  lines that came during the question, if any:
+16:53:00.489  move sent
+16:53:02.061  FAULT: ip link set wlp2s0 down
+16:53:07.088  wlp2s0 up again
+16:53:11.340  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:53:11.341  cut -> supervisor STOPPED: 391 ms
+16:53:11.341  speed at the fault 2.6 deg/s, travel after it 2.64 deg
+16:53:11.341  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+== trial 2
+16:54:02.764  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:54:02.764  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:54:06.687  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:54:06.834  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:54:06.861  Case: wlp2s0 down for 5 s mid-motion.
+16:54:06.861  The move: J1 from +1.1 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:54:06.861  lines that came during the question, if any:
+16:54:07.369  move sent
+16:54:08.919  FAULT: ip link set wlp2s0 down
+16:54:13.942  wlp2s0 up again
+16:54:18.706  safety_supervisor: No mission heartbeat for 305 ms (limit 300 ms).
+16:54:18.707  safety_supervisor: HALT (HEARTBEAT_LOST).
+16:54:18.708  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:54:18.708  cut -> supervisor STOPPED: 377 ms
+16:54:18.708  speed at the fault 2.7 deg/s, travel after it 2.11 deg
+16:54:18.708  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:54:18.922  the cancel was NOT confirmed: watch the arm, use the plug if it moves
+== trial 3
+16:55:05.166  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:55:05.166  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:55:06.856  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:55:07.007  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:55:07.043  Case: wlp2s0 down for 5 s mid-motion.
+16:55:07.044  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:55:07.044  lines that came during the question, if any:
+16:55:07.556  move sent
+16:55:09.114  FAULT: ip link set wlp2s0 down
+16:55:14.140  wlp2s0 up again
+16:55:18.365  supervisor: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes
+16:55:18.365  cut -> supervisor STOPPED: 359 ms
+16:55:18.365  speed at the fault 5.1 deg/s, travel after it 2.28 deg
+16:55:18.365  supervisor at the end: STOPPED, reason HEARTBEAT_LOST, fault code 0, hardware stopped yes

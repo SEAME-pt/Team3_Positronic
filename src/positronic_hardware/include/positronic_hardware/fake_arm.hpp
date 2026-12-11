@@ -207,6 +207,12 @@ public:
     return gripper_;
   }
 
+  /// The simulated gripper is always there.
+  [[nodiscard]] std::optional<std::uint8_t> gripper_reply_out_of_range() const override
+  {
+    return std::nullopt;
+  }
+
   /// INSTANT has nothing to interrupt. MEASURED stops every joint where it is. False after
   /// cut_link(): the stop never reaches the arm.
   [[nodiscard]] bool halt() override
@@ -251,10 +257,10 @@ public:
     return cut_ && silence_.timed_out(now_());
   }
 
-  /// The fake servos never warm up.
-  [[nodiscard]] std::optional<ServoTemperatures> read_temperatures() const override
+  /// The fake servos never warm up, and the readings are not counted.
+  [[nodiscard]] std::optional<TemperatureReading> read_temperature_reading() const override
   {
-    return TEMPERATURES;
+    return TemperatureReading{0, TEMPERATURES};
   }
 
   /// So they never overheat either.

@@ -1,0 +1,51 @@
+== trial 1
+16:04:03.928  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:04:03.928  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:04:05.795  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:04:05.973  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:04:06.004  Case: stop command mid-motion.
+16:04:06.004  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:04:06.004  lines that came during the question, if any:
+16:04:06.515  move sent
+16:04:08.019  FAULT: /safety_supervisor/stop called
+16:04:08.028  supervisor: HALTING, reason STOP_SERVICE, fault code 0, hardware stopped no
+16:04:08.028  safety_supervisor: HALT (STOP_SERVICE).
+16:04:08.139  supervisor: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+16:04:09.381  fault -> zero velocity: 284 ms
+16:04:09.382  fault -> error line: 9 ms: HALT (STOP_SERVICE).
+16:04:09.382  speed at the fault 5.7 deg/s, travel after it 0.70 deg
+16:04:09.382  supervisor at the end: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+== trial 2
+16:05:00.032  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:05:00.032  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:05:02.035  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:05:02.164  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:05:02.192  Case: stop command mid-motion.
+16:05:02.192  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:05:02.192  lines that came during the question, if any:
+16:05:02.714  move sent
+16:05:04.217  FAULT: /safety_supervisor/stop called
+16:05:04.268  safety_supervisor: HALT (STOP_SERVICE).
+16:05:04.269  supervisor: HALTING, reason STOP_SERVICE, fault code 0, hardware stopped no
+16:05:04.401  supervisor: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+16:05:05.712  fault -> zero velocity: 345 ms
+16:05:05.712  fault -> error line: 51 ms: HALT (STOP_SERVICE).
+16:05:05.712  speed at the fault 6.3 deg/s, travel after it 1.06 deg
+16:05:05.712  supervisor at the end: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+== trial 3
+16:05:55.821  supervisor: STOPPED, reason NONE, fault code nan, hardware stopped no
+16:05:55.821  waiting for: ros2 lifecycle set /safety_supervisor activate
+16:05:57.382  supervisor: RESUMING, reason NONE, fault code 0, hardware stopped no
+16:05:57.526  supervisor: MONITORING, reason NONE, fault code 0, hardware stopped no
+16:05:57.556  Case: stop command mid-motion.
+16:05:57.556  The move: J1 from +1.0 deg, up to +20 deg at 5 deg/s.
+Bench clear, one person at the plug? Enter starts, Ctrl+C gives up. 16:05:57.556  lines that came during the question, if any:
+16:05:58.064  move sent
+16:05:59.566  FAULT: /safety_supervisor/stop called
+16:05:59.570  safety_supervisor: HALT (STOP_SERVICE).
+16:05:59.570  supervisor: HALTING, reason STOP_SERVICE, fault code 0, hardware stopped no
+16:05:59.691  supervisor: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes
+16:06:01.023  fault -> zero velocity: 389 ms
+16:06:01.023  fault -> error line: 4 ms: HALT (STOP_SERVICE).
+16:06:01.024  speed at the fault 5.2 deg/s, travel after it 0.79 deg
+16:06:01.024  supervisor at the end: STOPPED, reason STOP_SERVICE, fault code 0, hardware stopped yes

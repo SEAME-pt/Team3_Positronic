@@ -135,8 +135,33 @@
 //   set to an hour, so a status that comes is a change: a silent arm gives ERROR LINK_TIMEOUT
 //   with its reason at once, and an activate right after the arm answers again brings OK back:
 //   activate waits for the link to come back, as for the first reply, instead of refusing.
+// Follow-up prompt (servo temperatures on /diagnostics):
+//   The status now also carries each servo's last temperature, key "temperature_c/<joint>",
+//   whole degC, for thermal_park.py. Test that the LINK_TIMEOUT status has the six, at the
+//   30 degC the pseudo-terminal arm answers.
+// Follow-up prompt (gripper: keep the grip through a resume, recognise an arm without it):
+//   With the gripper in the URDF, an arm that answers 255 to get_gripper_value is not activated
+//   (no power_on, refused before the wait runs out). After an activate, and again after a
+//   deactivate and an activate, commands at the measured gripper value or one unit off it send
+//   no set_gripper_value; a command two units off sends one.
 // Follow-up prompt (#133):
 //   send_speed loads at 50 and is refused at 0, 101, a fraction and NaN.
+// Follow-up prompt (#186):
+//   serial_priority loads at 40 and is refused at 50, -1 and NaN.
+// Follow-up prompt (#243):
+//   The status also carries "temperature_reading", the number of the reading the temperatures
+//   come from: present and above 0 once the pseudo-terminal arm answered.
+// Follow-up prompt (#160, servo gains):
+//   With servo_gains_file set, activate writes the gains that differ before the power_on and
+//   reads them back; on an arm whose servos already hold them it writes nothing. A servo that
+//   answers 255 refuses the activate, with no power_on. Without the file no register is read.
+// Follow-up prompt (#209, ADR 0009):
+//   A supervisor heartbeat now counts only while /safety_supervisor is the only publisher on
+//   its topic. Name the stand-in supervisor safety_supervisor. Add a node that publishes the
+//   heartbeat on an executor of its own, and test: another node next to the supervisor halts an
+//   active arm with fault 4; two nodes named safety_supervisor halt it too; another node alone
+//   (the supervisor not running) cannot activate the arm; once the other node leaves, the
+//   supervisor's heartbeats count again and the arm activates.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -151,9 +176,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -167,6 +194,7 @@
 #include "ament_index_cpp/get_package_share_directory.hpp"
 #include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "diagnostic_msgs/msg/diagnostic_status.hpp"
+#include "diagnostic_msgs/msg/key_value.hpp"
 #include "hardware_interface/resource_manager.hpp"
 #include "hardware_interface/types/lifecycle_state_names.hpp"
 #include "hardware_interface/types/resource_manager_params.hpp"
@@ -428,7 +456,8 @@ public:
     return count_frames(18, 0x22);
   }
 
-  /// How many 5-byte request frames with command `id` arrived (stop 0x29, power_on 0x10).
+  /// How many 5-byte request frames with command `id` arrived (stop 0x29, power_on 0x10). One
+  /// lock, so one snapshot: received() twice in an assert can see two different lengths.
   std::size_t received_requests(std::uint8_t id)
   {
     return count_frames(5, id);
@@ -484,6 +513,49 @@ public:
   void set_silent_after_power_off(bool silent)
   {
     silent_after_power_off_.store(silent);
+  }
+
+  /// What the arm answers to get_gripper_value (0x65) from now on, -1 for nothing (default).
+  void set_gripper(int value)
+  {
+    gripper_.store(value);
+  }
+
+  /// How many set_gripper_value frames (FE FE 04 67 ...) arrived since this arm started.
+  std::size_t received_gripper_sets()
+  {
+    return count_frames(7, 0x67);
+  }
+
+  /// #160: the value servo `joint` holds in register `address` (0 until set or written).
+  void set_register(std::uint8_t joint, std::uint8_t address, std::uint8_t value)
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    registers_[{joint, address}] = value;
+  }
+
+  std::uint8_t register_value(std::uint8_t joint, std::uint8_t address)
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return registers_[{joint, address}];
+  }
+
+  /// #160: the servo that answers 255 to every read (0: none).
+  void set_silent_servo(std::uint8_t joint)
+  {
+    silent_servo_.store(joint);
+  }
+
+  /// #160: how many get_servo_data (FE FE 04 53 ...) and set_servo_data (FE FE 05 52 ...) frames
+  /// arrived.
+  std::size_t received_servo_reads()
+  {
+    return count_frames(7, 0x53);
+  }
+
+  std::size_t received_servo_writes()
+  {
+    return count_frames(8, 0x52);
   }
 
   /// Every byte the driver wrote to the arm so far.
@@ -543,6 +615,33 @@ private:
       }
       return;
     }
+    if (id == 0x65) {
+      const int gripper{gripper_.load()};
+      if (gripper >= 0) {
+        put(controller, {0xFE, 0xFE, 0x03, 0x65, static_cast<std::uint8_t>(gripper), 0xFA});
+      }
+      return;
+    }
+    if (id == 0x53 && frame.size() == 7) {
+      // #160: get_servo_data, the register's value, or 255 from the silent servo.
+      const bool silent{frame[4] == silent_servo_.load()};
+      std::uint8_t value{255};
+      if (!silent) {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        value = registers_[{frame[4], frame[5]}];
+      }
+      put(controller, {0xFE, 0xFE, 0x03, 0x53, value, 0xFA});
+      return;
+    }
+    if (id == 0x52 && frame.size() == 8) {
+      // #160: set_servo_data, kept and acked.
+      {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        registers_[{frame[4], frame[5]}] = frame[6];
+      }
+      put(controller, {0xFE, 0xFE, 0x03, 0x52, 0x01, 0xFA});
+      return;
+    }
     if (id == 0x20) {
       put(controller, poll);
       put(controller, {RECORDED_REPLY.begin(), RECORDED_REPLY.end()});
@@ -587,6 +686,9 @@ private:
   std::atomic<bool> silent_after_power_off_{false};
   std::atomic<bool> powered_off_{false};
   std::atomic<std::uint8_t> celsius_{30};
+  std::atomic<int> gripper_{-1};
+  std::map<std::pair<std::uint8_t, std::uint8_t>, std::uint8_t> registers_;
+  std::atomic<std::uint8_t> silent_servo_{0};
   std::atomic<bool> stop_{false};
   std::atomic<bool> ack_requests_{true};
   std::atomic<std::chrono::milliseconds> ack_delay_{std::chrono::milliseconds{0}};
@@ -605,6 +707,57 @@ std::size_t find_request(
   return static_cast<std::size_t>(
     std::distance(bytes.begin(), std::search(start, bytes.end(), frame.begin(), frame.end())));
 }
+
+/// #209: a node that publishes on HEARTBEAT_TOPIC every 20 ms, like the supervisor, on an
+/// executor and a thread of its own, so a test can make it leave the graph while the driver's
+/// executor spins: a bag being played, or a second supervisor.
+class OtherPublisher
+{
+public:
+  explicit OtherPublisher(const std::string & name)
+  : node_{std::make_shared<rclcpp::Node>(name)},
+    publisher_{node_->create_publisher<positronic_interfaces::msg::Heartbeat>(
+      std::string{HEARTBEAT_TOPIC}, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort())}
+  {
+    timer_ = node_->create_wall_timer(std::chrono::milliseconds{20}, [this]() {
+          publisher_->publish(positronic_interfaces::msg::Heartbeat{});
+    });
+    executor_.add_node(node_);
+    spinner_ = std::thread{[this]() {
+        executor_.spin();
+      }};
+  }
+
+  OtherPublisher(const OtherPublisher &) = delete;
+  OtherPublisher & operator=(const OtherPublisher &) = delete;
+
+  /// Stops its executor before the node goes, so no callback runs during the destruction.
+  ~OtherPublisher()
+  {
+    executor_.cancel();
+    spinner_.join();
+  }
+
+  /// True once the driver's subscription has matched this publisher. Waits at most 5 s.
+  bool heard()
+  {
+    const auto deadline{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
+    while (publisher_->get_subscription_count() == 0) {
+      if (std::chrono::steady_clock::now() >= deadline) {
+        return false;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+    return true;
+  }
+
+private:
+  rclcpp::Node::SharedPtr node_;
+  rclcpp::Publisher<positronic_interfaces::msg::Heartbeat>::SharedPtr publisher_;
+  rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+  std::thread spinner_;
+};
 
 class LoadRobotSystem : public ::testing::Test
 {
@@ -641,20 +794,23 @@ protected:
 
   /// load() with an executor spun on a thread of its own, as the controller manager does it, so
   /// the component gets the node the dead-man check (#136) subscribes with. The same executor
-  /// spins a stand-in for the supervisor, which publishes a heartbeat every 20 ms, like the real
-  /// one, while beating_ is true.
-  void load_with_node(const std::string & urdf)
+  /// spins a stand-in for the supervisor, named like the real one (#209), which publishes a
+  /// heartbeat every 20 ms, like the real one, while beating_ is true. Without
+  /// `with_supervisor` there is no stand-in at all: the supervisor is not running.
+  void load_with_node(const std::string & urdf, bool with_supervisor = true)
   {
     executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
-    supervisor_ = std::make_shared<rclcpp::Node>("fake_safety_supervisor");
-    heartbeat_ = supervisor_->create_publisher<positronic_interfaces::msg::Heartbeat>(
-      std::string{HEARTBEAT_TOPIC}, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort());
-    beat_timer_ = supervisor_->create_wall_timer(std::chrono::milliseconds{20}, [this]() {
-          if (beating_) {
-            heartbeat_->publish(positronic_interfaces::msg::Heartbeat{});
-          }
-    });
-    executor_->add_node(supervisor_);
+    if (with_supervisor) {
+      supervisor_ = std::make_shared<rclcpp::Node>("safety_supervisor");
+      heartbeat_ = supervisor_->create_publisher<positronic_interfaces::msg::Heartbeat>(
+        std::string{HEARTBEAT_TOPIC}, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort());
+      beat_timer_ = supervisor_->create_wall_timer(std::chrono::milliseconds{20}, [this]() {
+            if (beating_) {
+              heartbeat_->publish(positronic_interfaces::msg::Heartbeat{});
+            }
+      });
+      executor_->add_node(supervisor_);
+    }
     load(urdf, executor_);
     spinner_ = std::thread{[this]() {
         executor_->spin();
@@ -725,7 +881,8 @@ protected:
   /// (that is configure). The controller side is in controller_, for a ReplyingArm to answer
   /// on, or for a test to close. False when the terminal could not be opened or the plugin did
   /// not load.
-  [[nodiscard]] bool load_on_pseudo_terminal(const rclcpp::Executor::SharedPtr & executor = nullptr)
+  [[nodiscard]] bool load_on_pseudo_terminal(
+    const rclcpp::Executor::SharedPtr & executor = nullptr, std::string_view extra_parameters = {})
   {
     std::array<char, 128> port{};
     controller_ = open_pseudo_terminal(port);
@@ -733,7 +890,9 @@ protected:
       return false;
     }
     load(
-      urdf_with(all_good_joints(), param("backend", "serial") + param("port", port.data())),
+      urdf_with(
+        all_good_joints(),
+        param("backend", "serial") + param("port", port.data()) + std::string{extra_parameters}),
       executor);
     return loaded_;
   }
@@ -742,6 +901,21 @@ protected:
   hardware_interface::return_type read_once()
   {
     return resource_manager_->read(clock_.now(), rclcpp::Duration::from_seconds(0.01)).result;
+  }
+
+  /// #209: read() every 30 ms, like the control loop, until it is not OK or `limit` has passed.
+  /// The last result.
+  hardware_interface::return_type read_until_halted(std::chrono::milliseconds limit)
+  {
+    const auto deadline{std::chrono::steady_clock::now() + limit};
+    hardware_interface::return_type result{read_once()};
+    while (result == hardware_interface::return_type::OK &&
+      std::chrono::steady_clock::now() < deadline)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds{30});
+      result = read_once();
+    }
+    return result;
   }
 
   /// The value a controller would see for `joint`/`interface`.
@@ -965,7 +1139,7 @@ TEST_F(LoadRobotSystem, InitAcceptsEveryParameter)
                          param("baud", "115200") + param("velocity_filter_alpha", "0.5") +
                          param("moving_period_ms", "40") + param("echo_timeout_ms", "45") +
                          param("pose_from_poll", "false") + param("servo_temp_limit_c", "50") +
-                         param("send_speed", "50")));
+                         param("send_speed", "50") + param("serial_priority", "40")));
 
   EXPECT_TRUE(loaded_);
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
@@ -991,7 +1165,7 @@ TEST_F(LoadRobotSystem, InitRejectsBadParameters)
     {"echo_timeout_ms", "slow"},        // not a number
     {"send_settle_ms", "30"},           // no parameter since #150: the settle is a constant
     {"pose_from_poll", "maybe"},        // true or false only (#170)
-    {"servo_temp_limit_c", "61"},       // the limit can only be lowered
+    {"servo_temp_limit_c", "66"},       // the limit can only be lowered
     {"servo_temp_limit_c", "29"},       // a cool arm would be cut at once
     {"servo_temp_limit_c", "55.5"},     // whole degrees only
     {"servo_temp_limit_c", "hot"},      // not a number
@@ -1000,6 +1174,9 @@ TEST_F(LoadRobotSystem, InitRejectsBadParameters)
     {"send_speed", "101"},              // above the firmware maximum
     {"send_speed", "30.5"},             // a whole byte only
     {"send_speed", "nan"},              // from_chars reads it, the range check must not
+    {"serial_priority", "50"},          // #186: never at or above the control loop's 50
+    {"serial_priority", "-1"},          // 0 is the lowest: it asks nothing
+    {"serial_priority", "nan"},
   };
   for (const auto & [name, value] : bad) {
     SCOPED_TRACE(::testing::Message{} << name << "=" << value);
@@ -1457,14 +1634,14 @@ TEST_F(LoadRobotSystem, DeactivateFailsWhenTheStopCannotLeaveAndTheComponentIsCo
 
 TEST_F(LoadRobotSystem, ActivateRefusesAHotArm)
 {
-  // Every servo at 57 degC: under the 60 degC cut, but within the 5 degC cool-down margin. The
+  // Every servo at 62 degC: under the 65 degC cut, but within the 5 degC cool-down margin. The
   // servos are not powered on.
   ASSERT_TRUE(load_on_pseudo_terminal());
   auto arm{std::make_unique<ReplyingArm>(controller_)};
-  arm->set_temperature(57);
+  arm->set_temperature(62);
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
-  EXPECT_EQ(find_request(arm->received(), 0x10), arm->received().size());  // no power_on
+  EXPECT_EQ(arm->received_requests(0x10), 0U);  // no power_on
 
   resource_manager_.reset();
   arm.reset();
@@ -1486,6 +1663,101 @@ TEST_F(LoadRobotSystem, ActivateRefusesAnArmThatDoesNotReportItsTemperature)
   ::close(controller_);
 }
 
+namespace
+{
+
+/// #160: a servo_gains_file with joint_5 only, P 32 D 8 I 2 start_force 25 dead zones 3, in the
+/// temp directory. Returns its path.
+std::string write_gains_file()
+{
+  const std::filesystem::path path{
+    std::filesystem::temp_directory_path() / "positronic_test_load_servo_gains.yaml"};
+  std::ofstream file{path};
+  file << "joint_5: {p: 32, d: 8, i: 2, start_force: 25, dead_zone_cw: 3, dead_zone_ccw: 3}\n";
+  return path.string();
+}
+
+/// joint_5's registers in that file, address and value.
+const std::vector<std::pair<std::uint8_t, std::uint8_t>> JOINT_5_GAINS{{21, 32}, {22, 8}, {23, 2},
+  {24, 25}, {26, 3}, {27, 3}};
+
+}  // namespace
+
+// #160: the servos hold factory values (0 here): activate writes the file's gains, confirms them,
+// and only then powers the servos on.
+TEST_F(LoadRobotSystem, ActivateWritesTheServoGainsBeforeThePowerOn)
+{
+  ASSERT_TRUE(load_on_pseudo_terminal(nullptr, param("servo_gains_file", write_gains_file())));
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  EXPECT_EQ(activate(), hardware_interface::return_type::OK);
+  EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  for (const auto & [address, value] : JOINT_5_GAINS) {
+    EXPECT_EQ(arm->register_value(5, address), value) << "r" << int{address};
+  }
+  EXPECT_EQ(arm->received_servo_writes(), JOINT_5_GAINS.size());
+  // Every write is on the wire before the power_on.
+  const std::vector<std::uint8_t> bytes{arm->received()};
+  const std::size_t power_on{find_request(bytes, 0x10)};
+  ASSERT_LT(power_on, bytes.size());
+  const std::array<std::uint8_t, 4> write_start{0xFE, 0xFE, 0x05, 0x52};
+  const auto first_after{std::search(
+    std::next(bytes.begin(), static_cast<std::ptrdiff_t>(power_on)), bytes.end(),
+    write_start.begin(), write_start.end())};
+  EXPECT_EQ(first_after, bytes.end());
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+// #160: the servos already hold the gains: they are read, nothing is written.
+TEST_F(LoadRobotSystem, ActivateWritesNothingWhenTheServosAlreadyHoldTheGains)
+{
+  ASSERT_TRUE(load_on_pseudo_terminal(nullptr, param("servo_gains_file", write_gains_file())));
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  for (const auto & [address, value] : JOINT_5_GAINS) {
+    arm->set_register(5, address, value);
+  }
+  EXPECT_EQ(activate(), hardware_interface::return_type::OK);
+  EXPECT_EQ(arm->received_servo_reads(), JOINT_5_GAINS.size());
+  EXPECT_EQ(arm->received_servo_writes(), 0U);
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+// #160: a servo that does not answer its gains: the arm would run on unknown tuning, so it is not
+// activated and the servos get no torque.
+TEST_F(LoadRobotSystem, ActivateRefusesWhenAServoDoesNotAnswerItsGains)
+{
+  ASSERT_TRUE(load_on_pseudo_terminal(nullptr, param("servo_gains_file", write_gains_file())));
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  arm->set_silent_servo(5);
+  EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
+  EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  EXPECT_EQ(arm->received_requests(0x10), 0U);  // no power_on
+  EXPECT_EQ(arm->received_servo_writes(), 0U);
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+// #160: an empty servo_gains_file (the default) turns the check off: no register is read.
+TEST_F(LoadRobotSystem, ActivateReadsNoRegisterWithoutAGainsFile)
+{
+  ASSERT_TRUE(load_on_pseudo_terminal());
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  EXPECT_EQ(activate(), hardware_interface::return_type::OK);
+  EXPECT_EQ(arm->received_servo_reads(), 0U);
+  EXPECT_EQ(arm->received_servo_writes(), 0U);
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
 TEST_F(LoadRobotSystem, AnOverheatCutsTheArmAndTakesTheComponentOutOfService)
 {
   ASSERT_TRUE(load_on_pseudo_terminal());
@@ -1494,9 +1766,9 @@ TEST_F(LoadRobotSystem, AnOverheatCutsTheArmAndTakesTheComponentOutOfService)
   ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
   const std::size_t before_heat{arm->received().size()};
 
-  // The servos reach 61 degC. Two readings, one a second, then the serial thread cuts the arm
+  // The servos reach 66 degC. Two readings, one a second, then the serial thread cuts the arm
   // on its own, and the next read() reports it.
-  arm->set_temperature(61);
+  arm->set_temperature(66);
   hardware_interface::return_type result{hardware_interface::return_type::OK};
   const auto deadline{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
   while (result == hardware_interface::return_type::OK &&
@@ -1546,7 +1818,7 @@ TEST_F(LoadRobotSystem, AnOverheatIsStillTheFaultWhenTheArmGoesSilentAfterTheCut
       const std::vector<std::uint8_t> sent{arm->received()};
       return find_request(sent, 0x11) < sent.size();
     }};
-  arm->set_temperature(61);
+  arm->set_temperature(66);
   const auto deadline{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
   while (!powered_off() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
@@ -2066,12 +2338,95 @@ TEST_F(LoadRobotSystem, ActivateFailsWhenTheGripperNeverAnswers)
   ASSERT_TRUE(loaded_);
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
-  EXPECT_LT(find_request(arm->received(), 0x65), arm->received().size());
-  EXPECT_EQ(find_request(arm->received(), 0x10), arm->received().size());
+  EXPECT_GT(arm->received_requests(0x65), 0U);
+  EXPECT_EQ(arm->received_requests(0x10), 0U);
 
   resource_manager_.reset();
   arm.reset();
   ::close(controller);
+}
+
+namespace
+{
+
+/// The radians a controller writes for gripper value `value` (0 closed .. 100 open).
+double gripper_radians(int value)
+{
+  return GRIPPER_CLOSED + value / 100.0 * (GRIPPER_OPEN - GRIPPER_CLOSED);
+}
+
+/// How long the serial thread gets to send a set_gripper_value that is due: it serves the
+/// gripper after a get_angles reply, every 20 to 40 ms, so 300 ms is several turns.
+constexpr std::chrono::milliseconds GRIPPER_TURNS{300};
+
+}  // namespace
+
+TEST_F(LoadRobotSystem, ActivateRefusesAnArmThatAnswers255ForTheGripper)
+{
+  std::array<char, 128> port{};
+  controller_ = open_pseudo_terminal(port);
+  ASSERT_GE(controller_, 0);
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  arm->set_gripper(255);
+
+  load(urdf_with(
+    all_good_joints() + good_joint(GRIPPER),
+    param("backend", "serial") + param("port", port.data()), read_gripper_description()));
+  ASSERT_TRUE(loaded_);
+  const auto start{std::chrono::steady_clock::now()};
+  EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
+  EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  EXPECT_EQ(arm->received_requests(0x10), 0U);  // no power_on
+  // Refused on the 255, not after the wait for an answer runs out (FIRST_SAMPLE_TIMEOUT, 2 s).
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds{1500});
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+TEST_F(LoadRobotSystem, AfterActivateTheGripperHoldGoesOutOnlyWhenItLeavesTheMeasuredValue)
+{
+  constexpr int MEASURED{30};  // fingers stopped on an object, target still closed
+  std::array<char, 128> port{};
+  controller_ = open_pseudo_terminal(port);
+  ASSERT_GE(controller_, 0);
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  arm->set_gripper(MEASURED);
+  load(urdf_with(
+    all_good_joints() + good_joint(GRIPPER),
+    param("backend", "serial") + param("port", port.data()), read_gripper_description()));
+  ASSERT_TRUE(loaded_);
+
+  // Twice: the first activate, then a halt and a resume (deactivate, activate).
+  for (int round{0}; round < 2; ++round) {
+    ASSERT_EQ(activate(), hardware_interface::return_type::OK) << round;
+    const std::size_t before{arm->received_gripper_sets()};
+    // The controller's hold: the measured value, or one unit off it.
+    for (const int value : {MEASURED, MEASURED - 1, MEASURED + 1, MEASURED}) {
+      ASSERT_TRUE(command(GRIPPER, gripper_radians(value)));
+      ASSERT_TRUE(cycles(2)) << round << " " << value;
+    }
+    std::this_thread::sleep_for(GRIPPER_TURNS);
+    EXPECT_EQ(arm->received_gripper_sets(), before) << round;
+
+    // A new goal, two units off: it goes out, once.
+    ASSERT_TRUE(command(GRIPPER, gripper_radians(MEASURED - 2)));
+    ASSERT_TRUE(cycles(2)) << round;
+    std::this_thread::sleep_for(GRIPPER_TURNS);
+    EXPECT_EQ(arm->received_gripper_sets(), before + 1) << round;
+
+    ASSERT_EQ(
+      go_to(
+        lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
+        hardware_interface::lifecycle_state_names::INACTIVE),
+      hardware_interface::return_type::OK)
+      << round;
+  }
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
 }
 
 // #136, the dead-man check. The tests sleep because the plugin reads the real clock; the exact
@@ -2229,6 +2584,95 @@ TEST_F(LoadRobotSystem, ALinkTimeoutKeepsItsFaultWhenTheSupervisorGoesSilentAfte
   ::close(controller_);
 }
 
+// #209, ADR 0009: a heartbeat counts only while /safety_supervisor is the topic's only
+// publisher. The halt comes once the graph timer (100 ms) has seen the other node and the
+// 200 ms timeout has run out; the 5 s limit is the margin for discovery and a loaded runner,
+// not a requirement. The arm keeps beating all along, so only the other node can halt it.
+constexpr std::chrono::milliseconds HALT_WAIT{5000};
+/// Two periods of the graph timer: after it, the driver has read a graph that shows the other
+/// node, once its subscription has matched that node's publisher.
+constexpr std::chrono::milliseconds TWO_GRAPH_READS{200};
+
+TEST_F(LoadRobotSystem, AnotherPublisherNextToTheSupervisorHaltsTheArm)
+{
+  load_with_node(urdf_with(all_good_joints(), std::string{FAKE_BACKEND} + std::string{SUPERVISED}));
+  ASSERT_TRUE(loaded_);
+  beating_ = true;
+  ASSERT_TRUE(driver_listens());
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
+  ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
+
+  // A bag with /safety_supervisor/heartbeat played while the supervisor runs.
+  OtherPublisher bag{"rosbag2_player"};
+  EXPECT_EQ(read_until_halted(HALT_WAIT), hardware_interface::return_type::ERROR);
+  ASSERT_EQ(configure(), hardware_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(state("driver", "fault_code").value_or(std::nan("")), SUPERVISOR_LOST_FAULT);
+  // Still there: the supervisor's own heartbeats do not count, so no activate.
+  EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
+  stop_spinning();
+}
+
+TEST_F(LoadRobotSystem, TwoSupervisorsHaltTheArm)
+{
+  load_with_node(urdf_with(all_good_joints(), std::string{FAKE_BACKEND} + std::string{SUPERVISED}));
+  ASSERT_TRUE(loaded_);
+  beating_ = true;
+  ASSERT_TRUE(driver_listens());
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
+  ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
+
+  // A second supervisor left running: the driver cannot tell the real one.
+  OtherPublisher second{"safety_supervisor"};
+  EXPECT_EQ(read_until_halted(HALT_WAIT), hardware_interface::return_type::ERROR);
+  ASSERT_EQ(configure(), hardware_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(state("driver", "fault_code").value_or(std::nan("")), SUPERVISOR_LOST_FAULT);
+  stop_spinning();
+}
+
+TEST_F(LoadRobotSystem, AnotherNodeAloneCannotActivateTheArm)
+{
+  // No supervisor running; a bag plays its heartbeat.
+  load_with_node(
+    urdf_with(all_good_joints(), std::string{FAKE_BACKEND} + std::string{SUPERVISED}), false);
+  ASSERT_TRUE(loaded_);
+  OtherPublisher bag{"rosbag2_player"};
+  ASSERT_TRUE(bag.heard());
+  std::this_thread::sleep_for(TWO_GRAPH_READS);
+
+  EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
+  EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  stop_spinning();
+}
+
+TEST_F(LoadRobotSystem, SupervisorHeartbeatsCountAgainOnceTheOtherPublisherLeaves)
+{
+  load_with_node(urdf_with(all_good_joints(), std::string{FAKE_BACKEND} + std::string{SUPERVISED}));
+  ASSERT_TRUE(loaded_);
+  beating_ = true;
+  ASSERT_TRUE(driver_listens());
+  {
+    OtherPublisher bag{"rosbag2_player"};
+    ASSERT_TRUE(bag.heard());
+    // The last heartbeat that counted came before the graph timer saw the bag: the activate is
+    // refused only once the timeout has run out after it.
+    std::this_thread::sleep_for(TWO_GRAPH_READS + PAST_THE_SUPERVISOR_TIMEOUT);
+    EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
+  }
+  // The bag ended (a clean exit leaves the graph at once): the supervisor alone again. The
+  // activate waits up to the timeout for a heartbeat; ask until it accepts, at most 5 s, as the
+  // graph timer needs one period to see the bag gone.
+  hardware_interface::return_type result{hardware_interface::return_type::ERROR};
+  const auto deadline{std::chrono::steady_clock::now() + HALT_WAIT};
+  while (result != hardware_interface::return_type::OK &&
+    std::chrono::steady_clock::now() < deadline)
+  {
+    result = activate();
+  }
+  EXPECT_EQ(result, hardware_interface::return_type::OK);
+  EXPECT_EQ(read_once(), hardware_interface::return_type::OK);
+  stop_spinning();
+}
+
 TEST_F(FaultDiagnostics, ALinkTimeoutIsOnDiagnosticsAtOnceAndActivateBringsOkBack)
 {
   using diagnostic_msgs::msg::DiagnosticStatus;
@@ -2250,6 +2694,26 @@ TEST_F(FaultDiagnostics, ALinkTimeoutIsOnDiagnosticsAtOnceAndActivateBringsOkBac
   ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
   EXPECT_EQ(
     newest(DiagnosticStatus::ERROR), "LINK_TIMEOUT: no valid reply from the arm; targets held");
+  // The temperatures read() copied while the arm still answered, one key per joint.
+  for (const auto & joint : JOINTS) {
+    const auto & values{statuses_.back().values};
+    const auto found{std::find_if(
+      values.begin(), values.end(), [&joint](const diagnostic_msgs::msg::KeyValue & value) {
+          return value.key == "temperature_c/" + joint;
+      })};
+    ASSERT_NE(found, values.end()) << joint;
+    EXPECT_EQ(found->value, "30") << joint;
+  }
+  // And the number of the reading they come from, for thermal_park.py (#243).
+  {
+    const auto & values{statuses_.back().values};
+    const auto found{
+      std::find_if(values.begin(), values.end(), [](const diagnostic_msgs::msg::KeyValue & value) {
+          return value.key == "temperature_reading";
+      })};
+    ASSERT_NE(found, values.end());
+    EXPECT_GT(std::stoull(found->value), 0U);
+  }
 
   // The arm answers again and a person reactivates at once: activate waits for a fresh reply
   // (the requests queued while it was silent get late answers, which the driver drops).

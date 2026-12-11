@@ -34,6 +34,16 @@
 #   trajectory files or a run is _FAILED.
 #   Then: t = 0 is the departure from home that goes more than 5 deg, so a move to home that
 #   only corrects the last run's 1 deg rest error is not taken for the trajectory (real_2).
+#   Then (#53): runs made by record_run.sh --goal write goal and goals_sha256 to run_info.txt
+#   instead of trajectory_sha256. Warn when the runs have different goals or goals.yaml files,
+#   or when trajectory.yaml runs and goal runs are mixed.
+#   Then (#53): goal runs have two moves, home -> goal and goal -> home, with a 2 s wall-clock
+#   hold and a new plan in between, so the return starts one or two control periods (34 ms)
+#   apart from run to run, about 1 deg on a joint at 15 deg/s. When every run is a goal run,
+#   line up each move on its own start (the return starts where the reference leaves the goal
+#   pose, found like the start from home) and print one table per move.
+#   Then: label the figure's y-axes in plain degrees, at least 0.1 deg tall, so a joint that
+#   holds still (J5 in G1 and G2) is not drawn as "1e-10 -9.6e-1".
 """Compare sim-to-real runs: per joint gap between two recordings of one trajectory (#37)."""
 
 # How the runs are lined up:
@@ -45,10 +55,14 @@
 #     crossing is interpolated between the two samples around it; what is left is the jitter of
 #     the stamps (Gazebo 10 ms period, the Jetson 33 ms).
 #   - Both runs are resampled onto one grid (100 Hz) from 0 to the end of the shorter run.
+#   - Goal runs (record_run.sh --goal, #53) are lined up per move: home -> goal from the start
+#     above, goal -> home from where the reference leaves the goal pose. The two moves are
+#     separate plans sent after a wall-clock hold, so their spacing differs between runs.
 #
 # The first run is the baseline A; every other run is compared with it (B - A).
 #   python3 compare_runs.py runs/sim_6 runs/sim_7                   sim vs sim (noise floor)
 #   python3 compare_runs.py runs/sim_6 runs/real_1 --plot fig.png   real vs sim, plus a figure
+#   python3 compare_runs.py runs/G1_sim_1 runs/G1_real_1 --plot fig.png   one #53 goal
 # Run it inside the ROS 2 container, where rosbag2_py and control_msgs exist.
 # Exit code 0 when every run could be compared, 1 otherwise.
 
@@ -68,6 +82,7 @@ START_THRESHOLD = 1e-4  # rad, "leaves the home pose"
 TRAJECTORY_DEPARTURE = math.radians(5.0)
 GRID_RATE_HZ = 100.0
 NS_PER_S = 1_000_000_000
+MIN_SPAN_DEG = 0.1  # the smallest y-range of a figure panel, so a flat line stays a flat line
 METRICS = ('max abs', 'mean abs', 'signed mean', 'RMS', 'final abs')
 
 
@@ -179,6 +194,56 @@ def compare(run_a, run_b, home, rate_hz=GRID_RATE_HZ):
                               for j, name in enumerate(run_a.joint_names)}
 
 
+def goal_pose(reference, home, first):
+    """Return the reference row farthest from home from index first on: the goal pose.
+
+    Pilz PTP moves every joint monotonically and all of them end together, so the farthest
+    point of home -> goal -> home is the goal, where the reference holds.
+    """
+    distance = np.max(np.abs(reference[first:] - np.asarray(home)), axis=1)
+    return reference[first + int(np.argmax(distance))]
+
+
+def move_windows(run, home):
+    """Return [(label, start ns, end ns)] of the two moves of a goal run (#53).
+
+    home -> goal starts where the reference leaves home (find_start); goal -> home starts where
+    it leaves the goal pose, found the same way, and ends with the recording.
+    """
+    out_start = find_start(run.stamp_ns, run.reference, home)
+    first = int(np.searchsorted(run.stamp_ns, out_start))
+    goal = goal_pose(run.reference, home, first)
+    try:
+        back_start = find_start(run.stamp_ns[first:], run.reference[first:], goal)
+    except ValueError as error:
+        raise ValueError(f'{run.name}, the move back from the goal pose: {error}') from None
+    return [('home -> goal', out_start, back_start),
+            ('goal -> home', back_start, float(run.stamp_ns[-1]))]
+
+
+def compare_moves(run_a, run_b, home, rate_hz=GRID_RATE_HZ):
+    """Return [(label, grid, B - A feedback, {joint: metrics})], one per move, in radians.
+
+    Each move is lined up on its own start; its grid ends at the end of the shorter of the two
+    runs' moves.
+    """
+    run_a = increasing(run_a)
+    run_b = increasing(ordered(run_b, run_a.joint_names))
+    found = []
+    windows = zip(move_windows(run_a, home), move_windows(run_b, home))
+    for (label, start_a, end_a), (_, start_b, end_b) in windows:
+        times_a = relative_time(run_a.stamp_ns, start_a)
+        times_b = relative_time(run_b.stamp_ns, start_b)
+        grid = common_grid(times_a, times_b, rate_hz)
+        grid = grid[grid <= min(end_a - start_a, end_b - start_b) / NS_PER_S]
+        difference = (resample(times_b, run_b.feedback, grid)
+                      - resample(times_a, run_a.feedback, grid))
+        found.append((label, grid, difference,
+                      {name: metrics(difference[:, j])
+                       for j, name in enumerate(run_a.joint_names)}))
+    return found
+
+
 def tracking(run, home):
     """Return {joint: metrics} of feedback - reference from t = 0 on, in radians."""
     times, run = aligned(run, home)
@@ -212,11 +277,20 @@ def warnings(folders):
     for folder in folders:
         if os.path.basename(os.path.normpath(folder)).endswith('_FAILED'):
             found.append(f'{folder} is a failed run')
-    hashes = {folder: run_info(folder).get('trajectory_sha256') for folder in folders}
-    if len({value for value in hashes.values() if value}) > 1:
-        found.append('the runs used different trajectory.yaml files: '
-                     + ', '.join(f'{folder} {value[:12]}' for folder, value in hashes.items()
-                                 if value))
+    infos = {folder: run_info(folder) for folder in folders}
+    # A #37 run has trajectory_sha256, a #53 run (record_run.sh --goal) has goal and goals_sha256.
+    if len({'goal' in info for info in infos.values()}) > 1:
+        found.append('some runs are trajectory.yaml runs and some are goal runs: '
+                     + ', '.join(f'{folder} {info.get("goal", "trajectory.yaml")}'
+                                 for folder, info in infos.items()))
+    for key, what, width in (('trajectory_sha256', 'trajectory.yaml files', 12),
+                             ('goal', 'goals', None),
+                             ('goals_sha256', 'goals.yaml files', 12)):
+        values = {folder: info.get(key) for folder, info in infos.items()}
+        if len({value for value in values.values() if value}) > 1:
+            found.append(f'the runs used different {what}: '
+                         + ', '.join(f'{folder} {value[:width]}'
+                                     for folder, value in values.items() if value))
     return found
 
 
@@ -248,8 +322,38 @@ def read_bag(folder):
                np.array(stamps, dtype=np.int64), np.array(reference), np.array(feedback))
 
 
-def plot(baseline, others, home, path):
-    """Save one figure: per joint, positions (left) and B - A (right), in degrees."""
+def differences(baseline, other, home, moves):
+    """Return [(times on the baseline's axis, B - A)]: one piece, or one per move."""
+    if not moves:
+        grid, difference, _ = compare(baseline, other, home)
+        return [(grid, difference)]
+    baseline = increasing(baseline)
+    out_start = move_windows(baseline, home)[0][1]
+    windows = {label: start for label, start, _ in move_windows(baseline, home)}
+    return [(grid + (windows[label] - out_start) / NS_PER_S, difference)
+            for label, grid, difference, _ in compare_moves(baseline, other, home)]
+
+
+def readable_y_axis(axis, min_span=MIN_SPAN_DEG):
+    """Label the y-axis in plain degrees, at least min_span tall.
+
+    A joint that holds still gives a flat line (J5 in G1 and G2: a constant -0.96 deg). Without
+    this, matplotlib zooms into the 1e-10 rounding noise around it and labels the axis
+    "1e-10 -9.6e-1", an offset notation nobody can read.
+    """
+    axis.ticklabel_format(axis='y', useOffset=False, style='plain')
+    low, high = axis.get_ylim()
+    if high - low < min_span:
+        middle = (low + high) / 2.0
+        axis.set_ylim(middle - min_span / 2.0, middle + min_span / 2.0)
+
+
+def plot(baseline, others, home, path, moves=False):
+    """Save one figure: per joint, positions (left) and B - A (right), in degrees.
+
+    moves: B - A of a goal run per move, each move lined up on its own start (#53), drawn on
+    the baseline's time axis.
+    """
     try:
         import matplotlib
         matplotlib.use('Agg')  # no display in the container
@@ -267,15 +371,18 @@ def plot(baseline, others, home, path):
         axes[j][0].set_ylabel(f'{name}\ndeg')
     for other in others:
         times_b, run_b = aligned(ordered(other, joints), home)
-        grid, difference, _ = compare(baseline, other, home)
+        pieces = differences(baseline, other, home, moves)
         for j in range(len(joints)):
-            axes[j][0].plot(times_b, np.degrees(run_b.feedback[:, j]), label=run_b.name)
-            axes[j][1].plot(grid, np.degrees(difference[:, j]),
-                            label=f'{run_b.name} - {run_a.name}')
+            line = axes[j][0].plot(times_b, np.degrees(run_b.feedback[:, j]),
+                                   label=run_b.name)[0]
+            for number, (grid, difference) in enumerate(pieces):
+                axes[j][1].plot(grid, np.degrees(difference[:, j]), color=line.get_color(),
+                                label=f'{run_b.name} - {run_a.name}' if number == 0 else None)
     for j in range(len(joints)):
         for column in (0, 1):
             axes[j][column].grid(True, alpha=0.3)
             axes[j][column].set_xlim(left=-1.0)
+            readable_y_axis(axes[j][column])
     axes[0][0].legend(fontsize='small')
     axes[0][1].legend(fontsize='small')
     axes[0][0].set_title('Position (feedback), t = 0 at the trajectory start')
@@ -301,6 +408,8 @@ def main(argv=None):
         home = load_trajectory(trajectory_file.read())['home']
     for warning in warnings(args.runs):
         print(f'WARNING: {warning}')
+    # Goal runs (#53) are compared per move, each lined up on its own start.
+    moves = all('goal' in run_info(folder) for folder in args.runs)
 
     try:
         runs = [read_bag(folder) for folder in args.runs]
@@ -312,6 +421,12 @@ def main(argv=None):
             lines.append(f'{clean.name}: {len(times)} messages, period {period_ms:.1f} ms, '
                          f'{times[-1]:.1f} s after the start')
         for other in runs[1:]:
+            if moves:
+                for label, grid, _, per_joint in compare_moves(baseline, other, home):
+                    lines += ['', *table(f'{other.name} - {baseline.name}, {label}, feedback, '
+                                         f'degrees ({grid[-1]:.1f} s at {GRID_RATE_HZ:g} Hz)',
+                                         per_joint)]
+                continue
             grid, _, per_joint = compare(baseline, other, home)
             lines += ['', *table(f'{other.name} - {baseline.name}, feedback, degrees '
                                  f'({grid[-1]:.1f} s at {GRID_RATE_HZ:g} Hz)', per_joint)]
@@ -320,7 +435,7 @@ def main(argv=None):
                                  tracking(run, home))]
         print('\n'.join(lines))
         if args.plot:
-            plot(baseline, runs[1:], home, args.plot)
+            plot(baseline, runs[1:], home, args.plot, moves)
     except (ValueError, RuntimeError) as error:  # RuntimeError: rosbag2 cannot open a bag
         print(f'ERROR: {error}', file=sys.stderr)
         return 1

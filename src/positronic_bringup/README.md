@@ -24,8 +24,12 @@ Files:
   average and the maximum delay, as laptop time minus the message stamp.
 - `scripts/wrist_camera.py`: the camera node of `camera.launch.py`: reads the USB camera with
   OpenCV, turns the frame upright and publishes image, `camera_info` and the jpeg.
+- `scripts/thermal_park.py`: parks the arm at its rest pose before the over-temperature cut;
+  started by `driver.launch.py` (see Park before the over-temperature cut).
 - `config/wrist_camera.yaml`: the camera calibration (`camera_calibration`'s `ost.yaml`), read by
   `camera.launch.py`. Without it `camera_info` carries only the image size.
+- `scripts/record_session.py`: records the same topics in every arm session into a bag, with a
+  `session.txt` next to it (#128). See [Recording a session](#recording-a-session).
 
 ## Arm in Gazebo
 
@@ -170,6 +174,79 @@ the power switch. The procedure of the fault-injection tests is in
 `driver.launch.py` alone still starts everything active, with no supervisor: for bench tests
 only.
 
+## Park before the over-temperature cut
+
+`driver.launch.py` starts `thermal_park.py` next to the driver, so every way of bringing the
+arm up (`supervised.launch.py` included) has it, with no terminal of its own, and it reads the
+temperatures on the same machine as the driver.
+
+- It reads the servo temperatures the driver publishes on `/diagnostics`
+  (`temperature_c/<joint>`, once a second). The status repeats the last reading until a new
+  one comes, and a repeat does not count (`temperature_reading`, #243): one false reading
+  published two or three times no longer parks the arm. The driver reads once a second at
+  rest and with every send while moving, but with the gripper on the J4 frames often come
+  broken and a moving arm is read every 3 s: the park then needs two readings 3 s apart. If
+  new readings stop, it does not act on the last one: the driver halts a moving arm after 10 s
+  without a plausible reading.
+- The false readings come from the servos. On 8 Dec 2026 a serial tap between the driver and
+  the Atom saw jumps of one reading in the servos' status frames, with a valid checksum: J3 up
+  to 150 degC while the arm moved, J1 up to 70 while moving and up to 48 at rest. The driver
+  drops a reading above 99 degC and takes the others, so a false 63 to 99 degC reaches
+  `/diagnostics`: the same day a false 90 degC on J3 (real 34), published in three messages,
+  did not park the arm.
+- When one servo stays at `park_warn_c` (63 degC) in new readings for 1 s, it publishes one
+  trajectory on `/arm_controller/joint_trajectory` to the rest pose, at 0.078 rad/s (0.3 of
+  the working limit of `arm_controller`). J1 and J6 stay where they are. **No collision
+  check**: keep the path to the rest pose clear.
+- Once the arm is there (or after the move time plus 5 s), it calls `/safety_supervisor/stop`:
+  the arm holds the pose and takes no goal until it is activated again, which the driver allows
+  only under the cut minus 5 degC. With `driver.launch.py` alone there is no supervisor: the
+  arm stays parked, active, and it warns.
+- While the supervisor is not monitoring (stopped, resuming, halting), `arm_controller` is not
+  active and would drop the trajectory: no park is sent and none is counted; it tries again on
+  the next hot second. With `driver.launch.py` alone there is no supervisor and nothing changes.
+- One park per hot spell: again only after every servo went under `park_rearm_below_c`
+  (60 degC).
+- `park_warn_c` must stay under `servo_temp_limit_c`; `driver.launch.py` passes the cut to the
+  node, which refuses to start otherwise (the cut would come first and the park never run).
+- A blocked path is not detected: the arm pushes against the obstacle (no tracking error, no
+  halt) until the move time plus 5 s, then the stop. A blocked arm heating fast can still reach
+  the cut and fall.
+- The driver's cut (65 degC, `servo_temp_limit_c`) stays the last line of defence. The rest
+  pose is folded so the arm stays put when the servos lose their torque.
+
+To try it on a cool arm, lower both, the park under the cut:
+
+```bash
+ros2 launch positronic_bringup driver.launch.py servo_temp_limit_c:=55 park_warn_c:=48 park_rearm_below_c:=46
+```
+
+`thermal_park:=false` leaves it out; only the driver's cut remains. The rest pose is also the
+`rest` group_state of `positronic_moveit_config`, to try the path in RViz.
+
+### Park after idle_park_s without motion (#208)
+
+`idle_park_s:=60` runs the same park, same stop, when nothing has moved the arm for 60 s. 0, the
+default, is off; keep it off in measurement sessions (#44, #52).
+
+- Motion: an `arm_controller` `follow_joint_trajectory` goal accepted or executing (MoveIt,
+  RViz), a trajectory on `/arm_controller/joint_trajectory` until its last point, or
+  `/mission/heartbeat` in MOVING (a MOVING not repeated for 1 s is a mission that went away and
+  no longer counts). Jogging with `forward_position_controller` is not seen.
+- The idle time does not run while the supervisor is not monitoring, and starts from 0 when it
+  is again.
+- One park per idle spell. A park that cannot go out (no valid `/joint_states`) is logged once
+  and not tried again until the next motion.
+- From just before any park goes out (hot or idle) until the supervisor's stop has answered (at
+  once without a stop), `/thermal_park/parking` (`std_msgs/Bool`, latched) is true and the
+  mission node refuses `GoToPose` goals: `Rejected, arm is parking`. A goal sent straight to
+  `arm_controller` (RViz, the tools) skips the mission node and is not refused: it replaces the
+  park trajectory, and the stop still comes at the rest pose or at the park's deadline. At the
+  deadline the log says a goal or a trajectory of someone else replaced the park.
+- Jogging for longer than `idle_park_s` is not motion either: the park can start under it.
+- At the rest pose: `parked after N s without goals`. A negative or non-finite value: the node
+  refuses to start.
+
 ## Real wrist camera
 
 `camera.launch.py` publishes the USB camera on the wrist on the topics of the Gazebo camera,
@@ -221,6 +298,58 @@ SAVE, then copy `ost.yaml` out of `/tmp/calibrationdata.tar.gz` to `config/wrist
 and run `make nano-build` again. The node refuses a file made for another image size, with a
 warning, rather than publish a wrong `camera_info`.
 
+## Recording a session
+
+Every arm session is recorded with the same script, so each PR has its evidence and module 2
+has data (#128). Start it in its own terminal, before or after the launch but before the
+supervisor is activated: a ros2 process starting next to an active supervisor can halt the arm
+by itself:
+
+```bash
+ros2 run positronic_bringup record_session.py --issue 134 --who rui \
+    --what "T3 of #33 at update_rate 50, speed of #133"
+```
+
+It records until Ctrl+C, then waits for `ros2 bag` to close the bag. Each session gets its own
+folder, `bags/<date>_<time>_issue-<n>/`:
+
+- `session.txt`: who ran it, the issue, what was run, the host, the topics, start and stop.
+- `bag/`: the bag (MCAP).
+
+The topics, the same every time: `/joint_states`, `/arm_controller/joint_trajectory`,
+`/arm_controller/controller_state`, `/dynamic_joint_states` (where `driver/fault_code` is),
+`/diagnostics`, `/mission/heartbeat`, and the safety supervisor's `/safety_supervisor/status`
+(mode and halt reason) and `/safety_supervisor/heartbeat` (followed by the driver's dead-man
+check, #176). A topic nobody publishes yet is picked up when it
+appears. The goals MoveIt sends are actions, which `ros2 bag` does not record in Jazzy: what
+`arm_controller` does with them is on `controller_state`. `--dry-run` prints the folder and
+the command without recording.
+
+**Where the bags are kept.** Never in git: `bags/` is in `.gitignore`. In the containers it is
+`/ws/bags`, the only folder that outlives them; `make nano-sync` leaves it alone on the Jetson.
+Record on the Jetson, where no message is lost on the Wi-Fi, and copy the session to a laptop
+afterwards:
+
+```bash
+rsync -a nano:positronic/<you>/bags/ bags/
+```
+
+Size: 31 MiB for 10 minutes on the arm (31.4 MiB in 609 s, `supervised.launch.py`, 30 Hz, the
+supervisor active for half of it), so about 190 MiB an hour. Check the Jetson's free disk
+(`ssh nano df -h ~`) before a long session, and delete a session there once it is copied.
+
+**Play it back in RViz**, on a laptop: the mirror launch draws `/joint_states` as if the arm
+were there. Both terminals on a ROS domain of their own: the bag holds command topics
+(`/arm_controller/joint_trajectory`), and played back on the arm's domain (17) they would reach
+the driver.
+
+```bash
+export ROS_DOMAIN_ID=42                   # in both terminals, never 17
+ros2 launch positronic_bringup mirror.launch.py
+ros2 bag play bags/<session>/bag --rate 5 # in a second terminal; 5 times faster
+ros2 bag info bags/<session>/bag          # topics, message counts, duration
+```
+
 ## Troubleshooting
 
 | Problem | Cause and fix |
@@ -234,6 +363,7 @@ warning, rather than publish a wrong `camera_info`.
 | Model in RViz has no meshes | RViz cannot find `package://positronic_description`: `source install/setup.bash` before `rviz2` |
 | Delay in the billions of ms | The stamp is zero or in simulation time: driver not stamping, or a simulation publishing `/joint_states` (close Gazebo) |
 | Model jumps around | Two publishers on `/joint_states`: close `joint_state_publisher_gui` or the simulation |
+| `thermal_park` never parks | No `temperature_c/...` keys on `/diagnostics` (`ros2 topic echo /diagnostics --field status`), or `park_warn_c` at or above `servo_temp_limit_c`: the cut comes first |
 | Camera node: `cannot open /dev/video0` | Camera unplugged, another process has it, or another number: `v4l2-ctl --list-devices` on the Jetson, then `make nano-camera NANO_CAMERA=/dev/videoN` and `device:=/dev/videoN` |
 | Camera node: `calibration ... not used` | No `config/wrist_camera.yaml` yet, or made for another size than the published one (480 x 640 by default). Calibrate again at that size |
 | Wrist camera image black or missing in RViz on the laptop | No `compressed_image_transport` on the laptop (`ros-jazzy-image-transport-plugins`, in the dev image), or a different `ROS_DOMAIN_ID` |

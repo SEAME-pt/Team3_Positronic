@@ -129,6 +129,21 @@
 //   frame after the last reply (it publishes before it writes), bound the age only from above by
 //   the time since the reply went out, and prove growth and drop by comparing two reads of the
 //   same reply, or the age against the time since a newer reply.
+// Follow-up prompt (gripper: keep the grip through a resume, recognise an arm without it):
+//   An arm without its gripper answers get_gripper_value with 255. Check: a reply above 100
+//   (101, 255) is no reading and drops the last one, 100 still is, and a reading again clears it.
+// Follow-up prompt (#188):
+//   With the pose from the poll, servo 7's frame is the gripper reading: (steps - 1430) / 6.18,
+//   cut to a whole number and kept in 0..100, as the Atom answers 0x65. Check the conversion at
+//   the pairs measured on the arm (2 Dec and 23 Nov 2026) and at its edges; in a stream with
+//   servo 7's frame the reading comes from it and no get_gripper_value goes out; with the frame
+//   missing, or implausible, the request comes back; without a gripper the frame is ignored.
+// Follow-up prompt (#186):
+//   The constructor asks for SCHED_FIFO at thread_priority and keeps the answer in scheduling().
+//   Check: nothing asked by default; 45 is granted or refused with EPERM; 100 is refused with
+//   EINVAL on every machine; the thread sends a target either way.
+//   Then: request_priority(n) asks instead of the constructor (a seventh constructor parameter
+//   broke clang-tidy's limit of six) and returns the answer. Same checks, with 0 for nothing.
 // Follow-up prompt (#133):
 //   The speed byte is the constructor's send_speed: check it on the wire at 50 and 70. The
 //   thread sends set_fresh_mode 1 right before every power_on and counts it; an arm that does
@@ -137,6 +152,43 @@
 //   A halt that lands during the fresh mode wait keeps the power off: no power_on frame, the
 //   stop goes out, power_on() is false. A power_on resent because the arm did not ack it sends
 //   its fresh mode once, and the next request its own.
+// Follow-up prompt (#243, the reading counter):
+//   The reading number goes up with each plausible reading only: replies of 0 and 200 degC
+//   move it by at most the one already on its way, good replies move it again, and an arm that
+//   never answers 0xE5 leaves it at 0.
+// Follow-up prompt (#160, servo gains):
+//   apply_servo_gains() against a transport that holds a register per servo: registers that
+//   already match are only read; one that differs is written and read back; a joint missing from
+//   the table is never touched; an empty table sends nothing. A servo that answers 255, an Atom
+//   that never replies, a write without its ack and a write that does not stick each fail with
+//   the joint and register, and nothing after them is sent. A halt during the check interrupts
+//   it and the stop still goes out; the arm powers on after a check.
+// Follow-up prompt (#160, write settle):
+//   On the arm, with the read-back sent right after a write's ack, a write was lost: J1's I
+//   stayed 0 and its lock was left at 0 (7 Dec 2026). With a 50 ms wait after each write, 28
+//   writes all held. The thread now waits servo_write_settle after each write. Give the fake
+//   Atom a window after the ack in which a frame loses the write and leaves the lock open (the
+//   effect seen on the arm, not a model of the Atom's internals). Check: the read-back goes out
+//   no sooner than the settle; with the settle, J1's three factory gains hold and the lock is
+//   closed; with no settle the fake reproduces the failure as a mismatch.
+// Follow-up prompt (#160, timeout):
+//   On TIMEOUT apply_servo_gains() now withdraws the request, and refuses a new call (TIMEOUT)
+//   while the withdrawn check is still finishing its register. With a settle that makes the
+//   check outlast SERVO_GAINS_TIMEOUT, check: the call returns TIMEOUT after the timeout and no
+//   write goes out after it (the register in flight wrote before it); a second call right after
+//   is refused at once and none of its values goes out; once the old check is done, the next
+//   call runs.
+// Follow-up prompt (#206):
+//   A get_angles reply now goes through a range check (URDF limits + POSE_LIMIT_MARGIN_RAD) and
+//   the poll's jump check (MAX_POLL_JUMP_RAD) before it is published; a refused reply is no
+//   reply, and AGREEING_REPLIES replies that agree take a jump. Let ScriptedArm hand out scripted
+//   replies and check: out of range and a jump are not published; the last centidegree inside
+//   limit + margin is, the next one is not (both ends); a step of 2979 centidegrees is published
+//   and 2980 is not; the first reply gets the range check only and one out of range leaves no
+//   sample; a jump that stays is taken after AGREEING_REPLIES, a shorter one is not; refusals
+//   that never agree end in the link timeout; after a halt a far pose is taken after
+//   AGREEING_REPLIES and power_on works; refused_replies() counts every refusal. The limits come
+//   with the relief, as the plugin builds it; the default's all-zero limits check no range.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -145,6 +197,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -152,6 +205,7 @@
 #include <cstdlib>
 #include <future>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -176,6 +230,9 @@ using positronic_hardware::NUM_JOINTS;
 using positronic_hardware::PosixSerialPort;
 using positronic_hardware::SerialArm;
 using positronic_hardware::SerialTransport;
+using positronic_hardware::ServoGains;
+using positronic_hardware::ServoGainsResult;
+using positronic_hardware::ServoGainsTable;
 
 constexpr std::uint8_t STOP_ID{static_cast<std::uint8_t>(positronic_protocol::CommandId::STOP)};
 constexpr std::uint8_t FRESH_MODE_ID{
@@ -194,6 +251,10 @@ constexpr std::uint8_t SET_GRIPPER_ID{
   static_cast<std::uint8_t>(positronic_protocol::CommandId::SET_GRIPPER_VALUE)};
 /// What the replayed arm answers to get_gripper_value when set_answer_gripper(true).
 constexpr std::uint8_t GRIPPER_REPLY_VALUE{50};
+constexpr std::uint8_t GET_SERVO_DATA_ID{
+  static_cast<std::uint8_t>(positronic_protocol::CommandId::GET_SERVO_DATA)};
+constexpr std::uint8_t SET_SERVO_DATA_ID{
+  static_cast<std::uint8_t>(positronic_protocol::CommandId::SET_SERVO_DATA)};
 
 /// The Atom's sync-write to the six servos, recorded on the arm on 13 Nov 2026 right after a
 /// send_angles: `FF FF FE 34 83 29 07` + per servo (id, acc, goal, time, speed) + checksum. It
@@ -223,6 +284,11 @@ constexpr std::string_view RECORDED_POLL_FRAMES{
 constexpr std::array<std::uint16_t, 6> RECORDED_POLL_STEPS{2024, 2050, 2123, 2112, 2068, 2271};
 /// The temperatures in those frames (byte 7 of each frame's data), degC.
 constexpr std::array<std::uint8_t, 6> RECORDED_POLL_TEMPS{35, 32, 31, 32, 30, 34};
+/// Servo 7's status frame (the gripper) in a poll recorded on the arm on 2 Dec 2026 (#188): 1738
+/// steps, 7.3 V, 32 degC. The Atom answered 49 to the get_gripper_value that followed it.
+constexpr std::string_view RECORDED_GRIPPER_FRAME{
+  "ff ff 07 11 00 ca 06 00 00 12 04 49 20 00 00 00 cb 06 03 80 44"};
+constexpr std::uint8_t RECORDED_GRIPPER_VALUE{49};
 
 std::vector<std::uint8_t> parse_hex(std::string_view hex);
 
@@ -247,6 +313,19 @@ public:
     // The Atom drops a frame that comes while it still answers a request (24 Nov 2026).
     if (!queued_.empty() && queued_.front().silences && now < queued_.front().due) {
       ++written_while_busy_;
+    }
+    // #160: a set_servo_data within its window after the ack. A frame inside the window loses
+    // the write and leaves the EPROM lock (register 55) open, the effect seen on J1 on 7 Dec 2026
+    // without a wait; a frame after it finds the value written and the lock closed. Settled
+    // first, so a read-back sees the result.
+    if (storing_.has_value()) {
+      if (now >= storing_->due) {
+        registers_[{storing_->joint, storing_->address}] = storing_->value;
+        registers_[{storing_->joint, 55}] = 1;
+      } else {
+        registers_[{storing_->joint, 55}] = 0;
+      }
+      storing_.reset();
     }
     if (count == 5) {
       const std::uint8_t id{*std::next(data, 3)};
@@ -276,6 +355,31 @@ public:
       // #133: set_fresh_mode. Whether the Atom acks it is open; ack_fresh_mode_ picks.
       if (ack_fresh_mode_.load()) {
         queued_.push_back({now, {0xFE, 0xFE, 0x03, FRESH_MODE_ID, 0x01, 0xFA}, true});
+      }
+    } else if (count == 7 && *std::next(data, 3) == GET_SERVO_DATA_ID) {
+      // #160: get_servo_data, answered at once with the register, or 255 from a silent servo.
+      const std::uint8_t joint{*std::next(data, 4)};
+      const std::uint8_t address{*std::next(data, 5)};
+      if (answer_servo_data_.load()) {
+        const bool silent{joint == silent_servo_.load()};
+        const std::uint8_t value{silent ? std::uint8_t{255} : registers_[{joint, address}]};
+        queued_.push_back(
+          {now + servo_data_delay_.load(),
+            {0xFE, 0xFE, 0x03, GET_SERVO_DATA_ID, value, 0xFA},
+            true});
+      }
+    } else if (count == 8 && *std::next(data, 3) == SET_SERVO_DATA_ID) {
+      // #160: set_servo_data, acked with 1; the register keeps the value unless writes_stick_ is
+      // off (a servo that takes the frame and keeps its old value).
+      if (ack_servo_writes_.load()) {
+        const std::chrono::milliseconds busy{servo_write_busy_.load()};
+        if (servo_writes_stick_.load() && busy.count() > 0) {
+          storing_ =
+            Storing{*std::next(data, 4), *std::next(data, 5), *std::next(data, 6), now + busy};
+        } else if (servo_writes_stick_.load()) {
+          registers_[{*std::next(data, 4), *std::next(data, 5)}] = *std::next(data, 6);
+        }
+        queued_.push_back({now, {0xFE, 0xFE, 0x03, SET_SERVO_DATA_ID, 0x01, 0xFA}, true});
       }
     } else if (count == 18 && *std::next(data, 3) == 0x22) {
       // A send_angles: the ack at once, the sync-write to the servos ~20 ms later, with the
@@ -396,6 +500,57 @@ public:
     return written_;
   }
 
+  /// #160: the value servo `joint` holds in register `address` (0 until set).
+  void set_register(std::uint8_t joint, std::uint8_t address, std::uint8_t value)
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    registers_[{joint, address}] = value;
+  }
+
+  std::uint8_t register_value(std::uint8_t joint, std::uint8_t address)
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return registers_[{joint, address}];
+  }
+
+  /// #160: the servo that answers 255 to every read, as the Atom does for a servo that is not
+  /// there (0: none).
+  void set_silent_servo(std::uint8_t joint)
+  {
+    silent_servo_.store(joint);
+  }
+
+  /// #160: how long a get_servo_data reply takes, the line silent until then (default 0).
+  void set_servo_data_delay(std::chrono::milliseconds delay)
+  {
+    servo_data_delay_.store(delay);
+  }
+
+  /// #160: an Atom that never replies to get_servo_data (default: it does).
+  void set_answer_servo_data(bool answer)
+  {
+    answer_servo_data_.store(answer);
+  }
+
+  /// #160: an Atom that never acks set_servo_data (default: it does).
+  void set_ack_servo_writes(bool ack)
+  {
+    ack_servo_writes_.store(ack);
+  }
+
+  /// #160: a servo that acks the write and keeps its old value (default: it takes it).
+  void set_servo_writes_stick(bool stick)
+  {
+    servo_writes_stick_.store(stick);
+  }
+
+  /// #160: the window after a set_servo_data ack in which a frame loses the write and leaves the
+  /// lock open (default 0: the write holds at once).
+  void set_servo_write_busy(std::chrono::milliseconds busy)
+  {
+    servo_write_busy_.store(busy);
+  }
+
   /// A silent arm: read() hands out nothing until set_silent(false).
   void set_silent(bool silent)
   {
@@ -451,6 +606,22 @@ private:
   std::atomic<std::chrono::milliseconds> ack_delay_{std::chrono::milliseconds{0}};
   std::atomic<std::chrono::milliseconds> angles_delay_{std::chrono::milliseconds{0}};
   std::atomic<bool> answer_gripper_{false};
+  std::map<std::pair<std::uint8_t, std::uint8_t>, std::uint8_t> registers_;
+  std::atomic<std::uint8_t> silent_servo_{0};
+  std::atomic<bool> answer_servo_data_{true};
+  std::atomic<bool> ack_servo_writes_{true};
+  std::atomic<bool> servo_writes_stick_{true};
+  std::atomic<std::chrono::milliseconds> servo_data_delay_{std::chrono::milliseconds{0}};
+  std::atomic<std::chrono::milliseconds> servo_write_busy_{std::chrono::milliseconds{0}};
+  /// A set_servo_data whose window after the ack ends at `due`.
+  struct Storing
+  {
+    std::uint8_t joint;
+    std::uint8_t address;
+    std::uint8_t value;
+    std::chrono::steady_clock::time_point due;
+  };
+  std::optional<Storing> storing_;
   /// A frame the arm will put on the line at `due`. `silences`: nothing else until then.
   struct Queued
   {
@@ -1295,7 +1466,15 @@ TemperatureGuard fast_guard()
 }
 
 constexpr ServoTemperatures COOL{31, 33, 35, 30, 29, 28};
-constexpr ServoTemperatures J2_HOT{31, 61, 35, 30, 29, 28};
+constexpr ServoTemperatures J2_HOT{31, 66, 35, 30, 29, 28};
+
+/// The number of the newest reading, 0 before the first one (#243).
+std::uint64_t reading_number(const SerialArm & arm)
+{
+  const std::optional<positronic_hardware::TemperatureReading> reading{
+    arm.read_temperature_reading()};
+  return reading.has_value() ? reading->number : 0U;
+}
 
 /// A transport that answers each request like the arm: a get_angles with the recorded reply
 /// (servo noise included), a get_servo_temps with the temperatures the test sets, a stop or
@@ -1313,8 +1492,12 @@ public:
       if (!answer_angles_) {
         return true;  // a lost reply (#120): the request went out, nothing comes back
       }
-      for (const auto & burst : recorded_bursts()) {
-        pending_.insert(pending_.end(), burst.begin(), burst.end());
+      if (const std::vector<std::uint8_t> * reply{next_angles_reply()}) {
+        pending_.insert(pending_.end(), reply->begin(), reply->end());
+      } else {
+        for (const auto & burst : recorded_bursts()) {
+          pending_.insert(pending_.end(), burst.begin(), burst.end());
+        }
       }
       angles_pending_ = true;
     } else if (id == TEMPS_ID && answer_temperatures_) {
@@ -1350,6 +1533,25 @@ public:
       written_at_handed_ = written_.size();
     }
     return n;
+  }
+
+  /// #206: the get_angles replies to hand out instead of the recorded one: each of `once` in
+  /// order, then `repeat` round and round. Both empty: the recorded reply again (the default).
+  /// Can change while the thread runs; the next request starts the new list.
+  void set_angles_replies(
+    std::vector<std::vector<std::uint8_t>> once, std::vector<std::vector<std::uint8_t>> repeat)
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    replies_once_ = std::move(once);
+    replies_repeat_ = std::move(repeat);
+    next_reply_ = 0;
+  }
+
+  /// How many get_angles replies read() has handed out whole (#206).
+  std::size_t replies_handed()
+  {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return angles_handed_.size();
   }
 
   /// An arm whose get_angles replies are lost while `answer` is false (default: it answers).
@@ -1404,7 +1606,26 @@ private:
   std::vector<std::chrono::steady_clock::time_point> angles_handed_;
   std::size_t written_at_handed_{0};
   std::uint8_t gripper_{100};
+  std::vector<std::vector<std::uint8_t>> replies_once_;
+  std::vector<std::vector<std::uint8_t>> replies_repeat_;
+  std::size_t next_reply_{0};
   std::mutex mutex_;
+
+  /// The scripted reply for this get_angles, nullptr for the recorded one. Called with mutex_.
+  const std::vector<std::uint8_t> * next_angles_reply()
+  {
+    if (replies_once_.empty() && replies_repeat_.empty()) {
+      return nullptr;
+    }
+    const std::size_t n{next_reply_++};
+    if (n < replies_once_.size()) {
+      return &replies_once_.at(n);
+    }
+    if (replies_repeat_.empty()) {
+      return &replies_once_.back();
+    }
+    return &replies_repeat_.at((n - replies_once_.size()) % replies_repeat_.size());
+  }
 };
 
 /// The 5-byte request id of `frame`, or 0 for any other frame (send_angles).
@@ -1569,7 +1790,7 @@ TEST(SerialArmTemperature, TwoHotReadingsStopTheArmAndCutItsPower)
   }));
   const Overheat trip{arm.overheat().value_or(Overheat{})};
   EXPECT_EQ(trip.joint, 1U);
-  EXPECT_EQ(trip.celsius, 61);
+  EXPECT_EQ(trip.celsius, 66);
 
   // On the wire: a stop, then a power off, in that order. The trip is recorded once the stop is
   // out, before the power off and its ack.
@@ -1651,8 +1872,44 @@ TEST(SerialArmTemperature, ReportsStaleWhenTheArmNeverAnswersTheTemperature)
   std::this_thread::sleep_for(std::chrono::milliseconds{500});
   EXPECT_TRUE(arm.has_sample());  // the pose still updates
   EXPECT_FALSE(arm.read_temperatures().has_value());
+  EXPECT_FALSE(arm.read_temperature_reading().has_value());  // no reply is no reading (#243)
   EXPECT_TRUE(arm.temperature_stale());
   EXPECT_FALSE(arm.overheat().has_value());
+}
+
+TEST(SerialArmTemperature, CountsEachPlausibleReadingOnce)
+{
+  // #243: /diagnostics repeats the last reading until a new one comes, and thermal_park.py
+  // tells a new reading from a repeat by this number.
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  const SerialArm arm{std::move(transport), SerialArm::Timing{}, fast_guard()};
+  ASSERT_TRUE(wait_until([&arm]() {
+      return reading_number(arm) >= 2;
+  }));
+
+  // Replies that are not temperatures are no reading: three more requests answered with them
+  // move the number by at most one, the request that was already on its way.
+  port.set_temperatures(ServoTemperatures{0, 200, 200, 200, 200, 200});
+  const std::uint64_t before{reading_number(arm)};
+  const std::size_t asked{frames_with_id(port.written(), TEMPS_ID).size()};
+  ASSERT_TRUE(wait_until([&port, asked]() {
+      return frames_with_id(port.written(), TEMPS_ID).size() >= asked + 3;
+  }));
+  const std::uint64_t during{reading_number(arm)};
+  EXPECT_LE(during - before, 1U);
+
+  // Good replies again: each one counts, once. Idle, a reading is the reply to one request,
+  // so the number cannot run ahead of the requests written since (+1: the one written
+  // between set_temperatures and asked_from, answered after `from`).
+  port.set_temperatures(COOL);
+  const std::uint64_t from{reading_number(arm)};
+  const std::size_t asked_from{frames_with_id(port.written(), TEMPS_ID).size()};
+  ASSERT_TRUE(wait_until([&arm, from]() {
+      return reading_number(arm) >= from + 5;
+  }));
+  EXPECT_LE(
+    reading_number(arm) - from, frames_with_id(port.written(), TEMPS_ID).size() - asked_from + 1);
 }
 
 TEST(SerialArmGripper, ReadsTheGripperWhileIdle)
@@ -1672,6 +1929,37 @@ TEST(SerialArmGripper, ReadsTheGripperWhileIdle)
       EXPECT_EQ(request_id(frames[i - 1]), GET_ANGLES_ID) << i;
     }
   }
+}
+
+TEST(SerialArmGripper, AReplyAbove100IsNoReading)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  port.set_gripper(100);
+  const SerialArm arm{std::move(transport), SerialArm::Timing{}, fast_guard(), true};
+
+  // 100, fully open, is the last reading.
+  ASSERT_TRUE(wait_until([&arm]() {
+      return arm.read_gripper() == std::optional<std::uint8_t>{100};
+  }));
+  EXPECT_FALSE(arm.gripper_reply_out_of_range().has_value());
+
+  // Just past it, and the 255 of an arm without its gripper: no reading, the last one dropped.
+  for (const std::uint8_t reply : {std::uint8_t{101}, std::uint8_t{255}}) {
+    port.set_gripper(reply);
+    ASSERT_TRUE(wait_until([&arm, reply]() {
+        return arm.gripper_reply_out_of_range() == std::optional<std::uint8_t>{reply};
+    }))
+      << static_cast<int>(reply);
+    EXPECT_FALSE(arm.read_gripper().has_value()) << static_cast<int>(reply);
+  }
+
+  // A reading again (the gripper plugged back in) clears it.
+  port.set_gripper(0);
+  ASSERT_TRUE(wait_until([&arm]() {
+      return arm.read_gripper() == std::optional<std::uint8_t>{0};
+  }));
+  EXPECT_FALSE(arm.gripper_reply_out_of_range().has_value());
 }
 
 TEST(SerialArmGripper, SendsANewTargetOnceAfterAGetAnglesReply)
@@ -2216,6 +2504,146 @@ TEST(SerialArmPollPose, AWriteDuringAGetAnglesCountsForItsTurn)
   EXPECT_GE(sends_after, 10);
 }
 
+TEST(SerialArmGripper, ServoStepsGiveTheValueOfTheAtom)
+{
+  // #188: pairs of a 0x65 reply and servo 7's frame before it, on the arm on 2 Dec and 23 Nov
+  // 2026. The Atom cuts to a whole number: 1738 steps is 49.8 and it answered 49.
+  const std::array<std::pair<std::uint16_t, std::uint8_t>, 18> measured{
+    {{1432, 0},
+      {1444, 2},
+      {1479, 7},
+      {1512, 13},
+      {1557, 20},
+      {1610, 29},
+      {1670, 38},
+      {1738, 49},
+      {1776, 55},
+      {1843, 66},
+      {1947, 83},
+      {2041, 98},
+      {2045, 99},
+      {1430, 0},
+      {1587, 25},
+      {1741, 50},
+      {1895, 75},
+      {2044, 99}}};
+  for (const auto & [steps, value] : measured) {
+    EXPECT_EQ(SerialArm::gripper_value_from_steps(steps), value) << steps;
+  }
+  // Cut, not rounded: just under a whole value stays below it, exactly on it is it.
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(1436), 0U);   // 0.97
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(1437), 1U);   // 1.13
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(1739), 50U);  // 50.0
+  // Kept in 0..100: below the zero, at 100 exactly, just past it and the top of the range.
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(0), 0U);
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(1429), 0U);
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(2047), 99U);
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(2048), 100U);
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(2049), 100U);
+  EXPECT_EQ(SerialArm::gripper_value_from_steps(65535), 100U);
+}
+
+namespace
+{
+
+/// The recorded poll with servo 7's frame after the six joints', as on the arm with a gripper.
+std::vector<std::uint8_t> poll_with_gripper()
+{
+  std::vector<std::uint8_t> frames{parse_hex(RECORDED_POLL_FRAMES)};
+  const std::vector<std::uint8_t> gripper{parse_hex(RECORDED_GRIPPER_FRAME)};
+  frames.insert(frames.end(), gripper.begin(), gripper.end());
+  return frames;
+}
+
+/// The controller at rest: the same pose written every 33 ms for `duration`.
+void write_rest(SerialArm & arm, std::chrono::milliseconds duration)
+{
+  const JointPositions rest{0.1, 0.0, 0.0, 0.0, 0.0, 0.0};
+  const auto end{std::chrono::steady_clock::now() + duration};
+  while (std::chrono::steady_clock::now() < end) {
+    arm.write_angles(rest);
+    std::this_thread::sleep_for(std::chrono::milliseconds{33});
+  }
+}
+
+/// How many frames with request id `id` were written after `from`.
+std::size_t written_after(
+  ReplayTransport & port, std::uint8_t id, std::chrono::steady_clock::time_point from)
+{
+  const auto frames{port.written()};
+  const auto times{port.written_at()};
+  std::size_t count{0};
+  for (std::size_t i{0}; i < frames.size() && i < times.size(); ++i) {
+    if (request_id(frames.at(i)) == id && times.at(i) > from) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+}  // namespace
+
+TEST(SerialArmPollPose, ServoSevensFrameIsTheGripperReadingAndNoRequestGoesOut)
+{
+  // #188: the replay does not answer get_gripper_value, so a reading can only come from the
+  // frame. While the sends come, none of them pauses for a gripper request.
+  auto transport{polling_port(poll_with_gripper())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport), POLL_TIMING, TemperatureGuard{}, true};
+  static_cast<void>(wait_for_reply(arm));
+  write_rest(arm, std::chrono::milliseconds{600});
+
+  const auto during{between_sends(port.written())};
+  EXPECT_GE(send_angles_frames(during).size(), 5U);
+  EXPECT_TRUE(frames_with_id(during, GET_GRIPPER_ID).empty());
+  EXPECT_EQ(arm.read_gripper(), std::optional<std::uint8_t>{RECORDED_GRIPPER_VALUE});
+  EXPECT_FALSE(arm.gripper_reply_out_of_range().has_value());
+}
+
+TEST(SerialArmPollPose, AMissingGripperFrameBringsTheRequestBack)
+{
+  // Servo 7's frame stops coming: after GRIPPER_READ_PERIOD the request goes out again in the
+  // turns that send nothing. Each unanswered request waits its 50 ms: 600 ms leave room for at
+  // least 2, as in AtRestTheGripperTakesTheTurnOfTheRepeatedSend.
+  auto transport{polling_port(poll_with_gripper())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport), POLL_TIMING, TemperatureGuard{}, true};
+  static_cast<void>(wait_for_reply(arm));
+  write_rest(arm, std::chrono::milliseconds{300});
+  const auto with_frame{std::chrono::steady_clock::now()};
+  EXPECT_TRUE(frames_with_id(between_sends(port.written()), GET_GRIPPER_ID).empty());
+
+  port.set_poll_frames(parse_hex(RECORDED_POLL_FRAMES));
+  write_rest(arm, std::chrono::milliseconds{600});
+  EXPECT_GE(written_after(port, GET_GRIPPER_ID, with_frame), 2U);
+}
+
+TEST(SerialArmPollPose, AnImplausibleGripperFrameIsNoReading)
+{
+  // Servo 7's frame with a good checksum and 0 V cannot be a servo's: no reading from it, and
+  // the request goes on as without the frame.
+  auto transport{polling_port(with_byte(poll_with_gripper(), 6, 6, 0))};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport), POLL_TIMING, TemperatureGuard{}, true};
+  static_cast<void>(wait_for_reply(arm));
+  write_rest(arm, std::chrono::milliseconds{600});
+
+  EXPECT_GE(frames_with_id(between_sends(port.written()), GET_GRIPPER_ID).size(), 2U);
+  EXPECT_FALSE(arm.read_gripper().has_value());
+}
+
+TEST(SerialArmPollPose, WithoutAGripperServoSevensFrameIsIgnored)
+{
+  auto transport{polling_port(poll_with_gripper())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport), POLL_TIMING};
+  static_cast<void>(wait_for_reply(arm));
+  write_rest(arm, std::chrono::milliseconds{300});
+
+  EXPECT_GE(send_angles_frames(port.written()).size(), 5U);
+  EXPECT_FALSE(arm.read_gripper().has_value());
+}
+
 TEST(SerialArmPollPose, AfterTheTemperaturesTheNextTurnSendsWithoutAGetAngles)
 {
   // A poll with the J3 frame missing: no pose and no temperatures from it, so the thread asks
@@ -2292,10 +2720,14 @@ TEST(SerialArmPollPose, TheTemperaturesComeFromThePollAndNothingIsAsked)
   guard.max_age = std::chrono::milliseconds{600};
   SerialArm arm{std::move(transport), POLL_TIMING, guard};
   static_cast<void>(wait_for_reply(arm));
+  const std::uint64_t before{reading_number(arm)};
 
   stream_targets(arm, std::chrono::milliseconds{1200});
   // Every send brought a whole poll, a reading every 33 ms, so the guard never had to ask.
   EXPECT_EQ(arm.read_temperatures(), std::optional<ServoTemperatures>{RECORDED_POLL_TEMPS});
+  // Each whole poll is a reading with its own number (#243): ~36 in 1.2 s, 10 leaves margin
+  // for a loaded machine.
+  EXPECT_GE(reading_number(arm), before + 10U);
   EXPECT_EQ(frames_with_id(between_sends(port.written()), TEMPS_ID).size(), 0U);
   EXPECT_FALSE(arm.temperature_stale());
   EXPECT_FALSE(arm.overheat().has_value());
@@ -2303,7 +2735,7 @@ TEST(SerialArmPollPose, TheTemperaturesComeFromThePollAndNothingIsAsked)
 
 TEST(SerialArmPollPose, HotPollsCutTheArmOnceTheyLastHotFor)
 {
-  auto transport{polling_port(with_byte(parse_hex(RECORDED_POLL_FRAMES), 1, 7, 61))};  // J2 at 61
+  auto transport{polling_port(with_byte(parse_hex(RECORDED_POLL_FRAMES), 1, 7, 66))};  // J2 at 66
   ReplayTransport & port{*transport};
   // Every ack 60 ms late: the power off must follow the stop's ack. The Atom takes ~37 ms over
   // a stop and drops what comes before; a power off sent 30 ms after it was dropped in all three
@@ -2319,7 +2751,7 @@ TEST(SerialArmPollPose, HotPollsCutTheArmOnceTheyLastHotFor)
   ASSERT_TRUE(arm.overheat().has_value());
   const Overheat trip{arm.overheat().value_or(Overheat{})};
   EXPECT_EQ(trip.joint, 1U);
-  EXPECT_EQ(trip.celsius, 61);
+  EXPECT_EQ(trip.celsius, 66);
   const auto frames{port.written()};
   const auto times{port.written_at()};
   const auto is_send{[](const auto & frame) {
@@ -2385,7 +2817,7 @@ TEST(SerialArmPollPose, AnUnacknowledgedPowerOffGoesOutAgainNextTurn)
   // A cut whose power off gets no ack (dropped): it goes out again at the next turn, not a
   // period later. The period is 1 s here, so a second power off within 400 ms of the stop is
   // that resend; the repeat once a period would be the second at about 1 s.
-  auto transport{polling_port(with_byte(parse_hex(RECORDED_POLL_FRAMES), 1, 7, 61))};  // J2 at 61
+  auto transport{polling_port(with_byte(parse_hex(RECORDED_POLL_FRAMES), 1, 7, 66))};  // J2 at 66
   ReplayTransport & port{*transport};
   port.set_ack_power_off(false);
   TemperatureGuard guard{fast_guard()};
@@ -2805,4 +3237,791 @@ TEST(SerialArmLoadRelief, AStillLoadedJointGoesOutWhereItStandsUntilMovedOrHalte
   }));
   // Polls without a relief leave the last one for the plugin to read.
   EXPECT_EQ(arm->last_load_relief().value_or(ReliefEvent{}).number, 2u);
+}
+
+// #186: the priority of the serial thread.
+namespace
+{
+using positronic_hardware::ThreadScheduling;
+
+}  // namespace
+
+TEST(SerialArmScheduling, ZeroAsksNothing)
+{
+  SerialArm arm{std::make_unique<ReplayTransport>(recorded_bursts())};
+  const ThreadScheduling scheduling{arm.request_priority(0)};
+  EXPECT_EQ(scheduling.requested, 0);
+  EXPECT_EQ(scheduling.error, 0);
+}
+
+TEST(SerialArmScheduling, APriorityIsGrantedOrRefusedAndTheThreadSendsEitherWay)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport)};
+  const ThreadScheduling scheduling{arm.request_priority(45)};
+  EXPECT_EQ(scheduling.requested, 45);
+  // Granted where the process may use real-time priorities (an rtprio ulimit), refused with
+  // EPERM where it may not: the CI and dev containers. That the kernel is really asked is the
+  // next test's: it answers 100 with EINVAL everywhere.
+  EXPECT_TRUE(scheduling.error == 0 || scheduling.error == EPERM) << scheduling.error;
+  arm.write_angles(JointPositions{0.1, 0.0, 0.0, 0.0, 0.0, 0.0});
+  EXPECT_EQ(wait_for_sends(port, 1).size(), 1u);
+}
+
+TEST(SerialArmScheduling, ARefusalIsRecordedAndChangesNothingElse)
+{
+  // SCHED_FIFO goes from 1 to 99: the kernel refuses 100 with EINVAL on every machine, with or
+  // without the ulimit. The plugin never asks for it (serial_priority stops at 49).
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport)};
+  const ThreadScheduling scheduling{arm.request_priority(100)};
+  EXPECT_EQ(scheduling.requested, 100);
+  EXPECT_EQ(scheduling.error, EINVAL);
+  arm.write_angles(JointPositions{0.1, 0.0, 0.0, 0.0, 0.0, 0.0});
+  EXPECT_EQ(wait_for_sends(port, 1).size(), 1u);
+}
+
+namespace
+{
+
+/// A tuned set, J1 to J6: the one chosen on 2 Dec 2026 (the shipped file holds a later one;
+/// these tests need any set that differs from the factory one).
+ServoGainsTable chosen_gains()
+{
+  return {ServoGains{32, 4, 16, 0, 3, 3}, ServoGains{32, 4, 16, 20, 1, 1},
+    ServoGains{32, 4, 16, 20, 1, 1}, ServoGains{32, 8, 2, 20, 1, 1},
+    ServoGains{32, 8, 2, 25, 3, 3}, ServoGains{32, 8, 4, 0, 1, 1}};
+}
+
+/// Register address and value of each gain of `gains`, in the order the check goes through them.
+std::array<std::pair<std::uint8_t, std::uint8_t>, 6> registers_of(const ServoGains & gains)
+{
+  return {
+    {{21, gains.p},
+      {22, gains.d},
+      {23, gains.i},
+      {24, gains.start_force},
+      {26, gains.dead_zone_cw},
+      {27, gains.dead_zone_ccw}}};
+}
+
+/// Puts every gain of `table` in the transport's registers: the servos already tuned.
+void preload(ReplayTransport & port, const ServoGainsTable & table)
+{
+  for (std::size_t index{0}; index < table.size(); ++index) {
+    if (table.at(index).has_value()) {
+      for (const auto & [address, value] : registers_of(table.at(index).value_or(ServoGains{}))) {
+        port.set_register(static_cast<std::uint8_t>(index + 1), address, value);
+      }
+    }
+  }
+}
+
+/// The get_servo_data (7 bytes) or set_servo_data (8 bytes) frames among `frames`.
+std::vector<std::vector<std::uint8_t>> servo_data_frames(
+  const std::vector<std::vector<std::uint8_t>> & frames, std::uint8_t id)
+{
+  const std::size_t size{id == GET_SERVO_DATA_ID ? 7U : 8U};
+  std::vector<std::vector<std::uint8_t>> found{};
+  for (const auto & frame : frames) {
+    if (frame.size() == size && frame[0] == 0xFE && frame[1] == 0xFE && frame[3] == id) {
+      found.push_back(frame);
+    }
+  }
+  return found;
+}
+
+}  // namespace
+
+// The arm on the bench after the first launch: every register already holds its gain. Each is
+// read once and nothing is written, so the EPROM is not worn on every activate.
+TEST(SerialArmServoGains, RegistersThatAlreadyMatchAreOnlyRead)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 36);
+  EXPECT_EQ(result.written, 0);
+  EXPECT_EQ(servo_data_frames(port.written(), GET_SERVO_DATA_ID).size(), 36U);
+  EXPECT_TRUE(servo_data_frames(port.written(), SET_SERVO_DATA_ID).empty());
+}
+
+// One register off: it alone is written, and read back right after its write.
+TEST(SerialArmServoGains, ARegisterThatDiffersIsWrittenAndReadBack)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  port.set_register(5, 24, 0);  // J5 start_force at its factory 0, the chosen set wants 25
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 35);
+  EXPECT_EQ(result.written, 1);
+  EXPECT_EQ(port.register_value(5, 24), 25);
+
+  const std::vector<std::uint8_t> write{0xFE, 0xFE, 0x05, 0x52, 0x05, 0x18, 0x19, 0xFA};
+  const std::vector<std::uint8_t> read{0xFE, 0xFE, 0x04, 0x53, 0x05, 0x18, 0xFA};
+  const auto frames{port.written()};
+  const auto at{std::find(frames.begin(), frames.end(), write)};
+  ASSERT_NE(at, frames.end());
+  EXPECT_EQ(std::count(frames.begin(), frames.end(), write), 1);
+  ASSERT_NE(std::next(at), frames.end());
+  EXPECT_EQ(*std::next(at), read);  // the read-back, nothing between
+  EXPECT_EQ(*std::prev(at), read);  // and the read that found it off
+}
+
+// Factory gains everywhere (0 in this transport): all 36 are written and confirmed.
+TEST(SerialArmServoGains, EveryRegisterIsWrittenWhenNoneMatches)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable table{};
+  table.fill(ServoGains{1, 1, 1, 1, 1, 1});
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(table)};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 0);
+  EXPECT_EQ(result.written, 36);
+  EXPECT_EQ(servo_data_frames(port.written(), SET_SERVO_DATA_ID).size(), 36U);
+  EXPECT_EQ(servo_data_frames(port.written(), GET_SERVO_DATA_ID).size(), 72U);
+  for (std::uint8_t joint{1}; joint <= 6; ++joint) {
+    for (const std::uint8_t address : {21, 22, 23, 24, 26, 27}) {
+      EXPECT_EQ(port.register_value(joint, address), 1)
+        << "J" << int{joint} << " r" << int{address};
+    }
+  }
+}
+
+// A joint the file leaves out keeps whatever its servo holds: no frame names it.
+TEST(SerialArmServoGains, AJointMissingFromTheTableIsNeverTouched)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable table{};
+  table.at(4) = ServoGains{32, 8, 2, 25, 3, 3};  // joint_5 only
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(table)};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set + result.written, 6);
+  const auto reads{servo_data_frames(port.written(), GET_SERVO_DATA_ID)};
+  const auto writes{servo_data_frames(port.written(), SET_SERVO_DATA_ID)};
+  EXPECT_FALSE(reads.empty());
+  for (const auto & frame : reads) {
+    EXPECT_EQ(frame.at(4), 5);
+  }
+  for (const auto & frame : writes) {
+    EXPECT_EQ(frame.at(4), 5);
+  }
+}
+
+TEST(SerialArmServoGains, AnEmptyTableSendsNothing)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(ServoGainsTable{})};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 0);
+  EXPECT_EQ(result.written, 0);
+  EXPECT_TRUE(servo_data_frames(port.written(), GET_SERVO_DATA_ID).empty());
+}
+
+// 255 is the Atom's "the servo did not answer": three tries, then NO_ANSWER at that servo's first
+// register, and nothing after it is read or written.
+TEST(SerialArmServoGains, AServoThatAnswers255IsNoAnswerAfterThreeTries)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  port.set_silent_servo(3);
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::NO_ANSWER);
+  EXPECT_EQ(result.joint, 3U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(result.already_set, 12);  // J1 and J2
+  const auto reads{servo_data_frames(port.written(), GET_SERVO_DATA_ID)};
+  ASSERT_EQ(reads.size(), 12U + 3U);
+  for (std::size_t i{12}; i < reads.size(); ++i) {
+    EXPECT_EQ(reads.at(i), (std::vector<std::uint8_t>{0xFE, 0xFE, 0x04, 0x53, 0x03, 0x15, 0xFA}));
+  }
+  EXPECT_TRUE(servo_data_frames(port.written(), SET_SERVO_DATA_ID).empty());
+}
+
+// No reply at all: each try waits REQUEST_REPLY_TIMEOUT, three of them, and the check fails at
+// the first register.
+TEST(SerialArmServoGains, AnAtomThatNeverRepliesIsNoAnswer)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  port.set_answer_servo_data(false);
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::NO_ANSWER);
+  EXPECT_EQ(result.joint, 1U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(servo_data_frames(port.written(), GET_SERVO_DATA_ID).size(), 3U);
+}
+
+// A write the Atom does not ack: NO_ANSWER at that register, and no read-back.
+TEST(SerialArmServoGains, AWriteWithoutItsAckIsNoAnswer)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  port.set_ack_servo_writes(false);
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::NO_ANSWER);
+  EXPECT_EQ(result.joint, 1U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(result.written, 0);
+  EXPECT_EQ(servo_data_frames(port.written(), SET_SERVO_DATA_ID).size(), 1U);
+  EXPECT_EQ(servo_data_frames(port.written(), GET_SERVO_DATA_ID).size(), 1U);
+}
+
+// The servo acks the write but keeps its old value: MISMATCH, with what was read back.
+TEST(SerialArmServoGains, AWriteThatDoesNotStickIsAMismatch)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  port.set_register(1, 21, 10);
+  port.set_servo_writes_stick(false);
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::MISMATCH);
+  EXPECT_EQ(result.joint, 1U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(result.expected, 32);
+  EXPECT_EQ(result.read, 10);
+  EXPECT_EQ(result.written, 0);
+  EXPECT_EQ(servo_data_frames(port.written(), SET_SERVO_DATA_ID).size(), 1U);
+}
+
+// A halt that lands mid-check wins: the check stops, the stop goes out and is acked.
+TEST(SerialArmServoGains, AHaltDuringTheCheckInterruptsIt)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  // 20 ms a read: the 36 reads take ~720 ms, the halt comes after 100 ms. The margin is ~600 ms,
+  // far more than a loaded runner adds.
+  port.set_servo_data_delay(std::chrono::milliseconds{20});
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  auto check{std::async(std::launch::async, [&arm]() {
+        return arm.apply_servo_gains(chosen_gains());
+  })};
+  std::this_thread::sleep_for(std::chrono::milliseconds{100});
+  EXPECT_TRUE(arm.halt());
+  const ServoGainsResult result{check.get()};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::INTERRUPTED);
+  EXPECT_LT(result.already_set, 36);
+  EXPECT_EQ(frames_with_id(port.written(), STOP_ID).size(), 1U);
+}
+
+// The check leaves the thread as it found it: the power_on after it goes out and is acked.
+TEST(SerialArmServoGains, TheArmPowersOnAfterTheCheck)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  SerialArm arm{std::move(transport)};
+  wait_for_reply(arm);
+
+  EXPECT_EQ(arm.apply_servo_gains(chosen_gains()).status, ServoGainsResult::Status::OK);
+  EXPECT_TRUE(arm.power_on());
+  EXPECT_EQ(frames_with_id(port.written(), POWER_ON_ID).size(), 1U);
+}
+
+namespace
+{
+
+/// J1's factory gains (dump of 1 Dec 2026): P, D and I differ from the chosen set, the rest
+/// matches. The first launch on 7 Dec, with no wait, lost the third of these writes.
+constexpr ServoGains J1_FACTORY{15, 20, 0, 0, 3, 3};
+
+/// The fake Atom's window after a write's ack, and the settle the thread waits after it. The
+/// settle is above the window, as servo_write_settle (50 ms) was enough on the arm; sleep_for
+/// never wakes early, so the tests that pass with it don't depend on the scheduler.
+constexpr std::chrono::milliseconds SERVO_WRITE_BUSY{20};
+constexpr std::chrono::milliseconds SERVO_WRITE_SETTLE{40};
+
+SerialArm::Timing settle_timing(std::chrono::milliseconds settle)
+{
+  SerialArm::Timing timing{};
+  timing.servo_write_settle = settle;
+  return timing;
+}
+
+}  // namespace
+
+// The read-back of a write goes out no sooner than servo_write_settle after its ack: a frame
+// right after the ack lost the write on the arm.
+TEST(SerialArmServoGains, TheReadBackWaitsTheWriteSettle)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  port.set_register(5, 24, 0);  // J5 start_force, the only register to write
+  SerialArm arm{std::move(transport), settle_timing(SERVO_WRITE_SETTLE)};
+  wait_for_reply(arm);
+
+  ASSERT_EQ(arm.apply_servo_gains(chosen_gains()).status, ServoGainsResult::Status::OK);
+
+  const std::vector<std::uint8_t> write{0xFE, 0xFE, 0x05, 0x52, 0x05, 0x18, 0x19, 0xFA};
+  const auto frames{port.written()};
+  const auto times{port.written_at()};
+  const auto at{std::find(frames.begin(), frames.end(), write)};
+  ASSERT_NE(at, frames.end());
+  const auto index{static_cast<std::size_t>(std::distance(frames.begin(), at))};
+  ASSERT_LT(index + 1, times.size());
+  EXPECT_GE(times.at(index + 1) - times.at(index), SERVO_WRITE_SETTLE);
+}
+
+// J1 at its factory gains, on a fake Atom with a window after each ack: with the settle, every
+// write holds and is confirmed, and the lock is closed again.
+TEST(SerialArmServoGains, AWriteIsStoredWhenTheThreadWaitsTheSettle)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  for (const auto & [address, value] : registers_of(J1_FACTORY)) {
+    port.set_register(1, address, value);
+  }
+  port.set_register(1, 55, 1);
+  port.set_servo_write_busy(SERVO_WRITE_BUSY);
+  SerialArm arm{std::move(transport), settle_timing(SERVO_WRITE_SETTLE)};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::OK);
+  EXPECT_EQ(result.already_set, 33);
+  EXPECT_EQ(result.written, 3);
+  EXPECT_EQ(port.register_value(1, 21), 32);
+  EXPECT_EQ(port.register_value(1, 22), 4);
+  EXPECT_EQ(port.register_value(1, 23), 16);
+  EXPECT_EQ(port.register_value(1, 55), 1);
+}
+
+// The 7 Dec 2026 failure, to show the fake reproduces it: with no settle the read-back lands in
+// the window, the write is lost, the lock is left open and the check stops with a mismatch.
+// The window is long here so the read-back, sent within a millisecond of the ack, lands in it
+// even on a loaded runner.
+TEST(SerialArmServoGains, AReadBackDuringTheStoreIsAMismatch)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  preload(port, chosen_gains());
+  for (const auto & [address, value] : registers_of(J1_FACTORY)) {
+    port.set_register(1, address, value);
+  }
+  port.set_register(1, 55, 1);
+  port.set_servo_write_busy(std::chrono::milliseconds{500});
+  SerialArm arm{std::move(transport), settle_timing(std::chrono::milliseconds{0})};
+  wait_for_reply(arm);
+
+  const ServoGainsResult result{arm.apply_servo_gains(chosen_gains())};
+  EXPECT_EQ(result.status, ServoGainsResult::Status::MISMATCH);
+  EXPECT_EQ(result.joint, 1U);
+  EXPECT_EQ(result.address, 21);
+  EXPECT_EQ(result.expected, 32);
+  EXPECT_EQ(result.read, 15);
+  EXPECT_EQ(port.register_value(1, 55), 0);
+}
+
+namespace
+{
+
+/// A settle long enough that the check can't end within SERVO_GAINS_TIMEOUT: every register is
+/// written, so a register takes a bit over 1.5 s and the 5 s timeout falls about 0.5 s into the
+/// fourth, with about 1 s of it left. The timed-out tests below act in that second, far from any
+/// register boundary, so a loaded runner can't move one across them.
+constexpr std::chrono::milliseconds SLOW_SETTLE{1500};
+/// Long enough for the register in flight at the timeout to end, with 0.5 s to spare.
+constexpr std::chrono::milliseconds AFTER_THE_REGISTER{2000};
+
+}  // namespace
+
+// A check that runs past SERVO_GAINS_TIMEOUT is withdrawn: apply_servo_gains() returns TIMEOUT,
+// and the thread finishes the register in flight and writes nothing more, instead of going on
+// writing EPROM after on_activate has refused.
+TEST(SerialArmServoGains, ATimedOutCheckIsWithdrawnAndStopsWriting)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable table{};
+  table.fill(ServoGains{1, 1, 1, 1, 1, 1});  // the transport holds 0 everywhere: 36 writes
+  SerialArm arm{std::move(transport), settle_timing(SLOW_SETTLE)};
+  wait_for_reply(arm);
+
+  const auto start{std::chrono::steady_clock::now()};
+  EXPECT_EQ(arm.apply_servo_gains(table).status, ServoGainsResult::Status::TIMEOUT);
+  EXPECT_GE(std::chrono::steady_clock::now() - start, SerialArm::SERVO_GAINS_TIMEOUT);
+  const std::size_t at_timeout{servo_data_frames(port.written(), SET_SERVO_DATA_ID).size()};
+
+  std::this_thread::sleep_for(AFTER_THE_REGISTER);
+  const std::size_t later{servo_data_frames(port.written(), SET_SERVO_DATA_ID).size()};
+  // The register in flight wrote about 0.5 s before the timeout and only waits its settle now;
+  // without the withdrawal the next write would go out at about 6 s, inside the wait.
+  EXPECT_EQ(later, at_timeout);
+  EXPECT_LT(later, 36U);
+}
+
+// A call while a withdrawn check is still finishing its register is refused at once, and its
+// table never reaches the servos; once the old check is done, the next call runs.
+TEST(SerialArmServoGains, ACallDuringAnUnfinishedCheckIsRefused)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable first{};
+  first.fill(ServoGains{1, 1, 1, 1, 1, 1});
+  ServoGainsTable second{};
+  second.fill(ServoGains{2, 2, 2, 2, 2, 2});
+  SerialArm arm{std::move(transport), settle_timing(SLOW_SETTLE)};
+  wait_for_reply(arm);
+
+  ASSERT_EQ(arm.apply_servo_gains(first).status, ServoGainsResult::Status::TIMEOUT);
+  const auto start{std::chrono::steady_clock::now()};
+  EXPECT_EQ(arm.apply_servo_gains(second).status, ServoGainsResult::Status::TIMEOUT);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, SLOW_SETTLE);  // no wait: refused
+
+  std::this_thread::sleep_for(AFTER_THE_REGISTER);
+  for (const auto & frame : servo_data_frames(port.written(), SET_SERVO_DATA_ID)) {
+    EXPECT_EQ(frame[6], 1) << "a value of the refused table went out";
+  }
+  EXPECT_EQ(arm.apply_servo_gains(ServoGainsTable{}).status, ServoGainsResult::Status::OK);
+}
+
+// A halt that lands while a timed-out check is still finishing its register is not lost: the
+// thread leaves the HALT pending and the stop goes out.
+TEST(SerialArmServoGains, AHaltAfterATimeoutStillGoesOut)
+{
+  auto transport{std::make_unique<ReplayTransport>(recorded_bursts())};
+  ReplayTransport & port{*transport};
+  ServoGainsTable table{};
+  table.fill(ServoGains{1, 1, 1, 1, 1, 1});  // the transport holds 0 everywhere: 36 writes
+  SerialArm arm{std::move(transport), settle_timing(SLOW_SETTLE)};
+  wait_for_reply(arm);
+
+  ASSERT_EQ(arm.apply_servo_gains(table).status, ServoGainsResult::Status::TIMEOUT);
+  arm.request_halt();  // inside the register in flight: about 1 s of its settle is left
+  std::this_thread::sleep_for(AFTER_THE_REGISTER);
+  EXPECT_EQ(frames_with_id(port.written(), STOP_ID).size(), 1U);
+}
+
+// #206: a get_angles reply goes through a range and a jump check before it is published. The
+// replies are scripted, six centidegrees each, as the arm sends them (no checksum).
+namespace
+{
+using positronic_hardware::LoadReliefCheck;
+using positronic_hardware::LoadReliefLimits;
+using positronic_hardware::PositionLimits;
+using Centi = std::array<std::int16_t, NUM_JOINTS>;
+
+// The URDF limits (mycobot_280_jn_gripper_camera.urdf), in radians. Test data only.
+constexpr PositionLimits ARM_LIMITS{{
+  {-2.9321, 2.9321},
+  {-2.4434, 2.4434},
+  {-2.6179, 2.6179},
+  {-2.6179, 2.6179},
+  {-2.7052, 2.7925},
+  {-3.14159, 3.14159},
+}};
+
+// A pose and poses one joint away from it. J3 +-40 deg is a jump (0.70 rad) inside its limits.
+constexpr Centi POSE_A{-8, -17, -61, -123, 43, 61};
+constexpr Centi POSE_UP{-8, -17, 3939, -123, 43, 61};
+constexpr Centi POSE_DOWN{-8, -17, -4061, -123, 43, 61};
+// J1 at 170.86 deg (2.98207 rad), the last centidegree inside 2.9321 + 0.05; one more is past it.
+constexpr std::int16_t J1_LAST_INSIDE{17086};
+
+/// A get_angles reply: FE FE 0E 20, six big-endian centidegrees, FA.
+std::vector<std::uint8_t> angles_reply(const Centi & angles)
+{
+  std::vector<std::uint8_t> reply{0xFE, 0xFE, 0x0E, 0x20};
+  for (const std::int16_t value : angles) {
+    const auto raw{static_cast<std::uint16_t>(value)};
+    reply.push_back(static_cast<std::uint8_t>(raw >> 8U));
+    reply.push_back(static_cast<std::uint8_t>(raw & 0xFFU));
+  }
+  reply.push_back(0xFA);
+  return reply;
+}
+
+JointPositions radians(const Centi & angles)
+{
+  JointPositions pose{};
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    pose.at(i) = positronic_protocol::to_radians(angles.at(i));
+  }
+  return pose;
+}
+
+void expect_pose(const JointPositions & actual, const Centi & expected)
+{
+  const JointPositions want{radians(expected)};
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    EXPECT_NEAR(actual.at(i), want.at(i), 1e-9) << "joint " << i;
+  }
+}
+
+/// A SerialArm on `port` that checks its replies against ARM_LIMITS, as the plugin builds it.
+std::unique_ptr<SerialArm> checked_arm(std::unique_ptr<ScriptedArm> port)
+{
+  // The relief off, its limits on: as the plugin builds it with load_relief false.
+  return std::make_unique<SerialArm>(
+    std::move(port), SerialArm::Timing{}, fast_guard(), false,
+    LoadReliefCheck{LoadReliefLimits{false}, ARM_LIMITS});
+}
+
+/// Waits until the thread has decided on `count` replies: it asks the next get_angles only after
+/// it published or refused the last one. Not last_reply_published(): a refused reply is followed
+/// by nothing else, so the next request and its instant reply can always come between two checks.
+bool wait_for_replies(ScriptedArm & port, std::size_t count)
+{
+  return wait_until([&port, count]() {
+             const auto frames{port.written()};
+             const auto asked{
+               std::count_if(frames.begin(), frames.end(),
+               [](const std::vector<std::uint8_t> & frame) {
+                 return request_id(frame) == GET_ANGLES_ID;
+      })};
+             return static_cast<std::size_t>(asked) > count;
+  });
+}
+}  // namespace
+
+TEST(SerialArmReplyCheck, WithoutValidLimitsOnlyTheJumpIsChecked)
+{
+  // The default relief has all-zero limits: no range, so J1 at 175 deg is published.
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi outside{POSE_A};
+  outside[0] = 17500;
+  port.set_angles_replies({}, {angles_reply(outside)});
+  const SerialArm arm{std::move(transport), SerialArm::Timing{}, fast_guard()};
+
+  ASSERT_TRUE(wait_for_replies(port, 2));
+  expect_pose(arm.read_angles(), outside);
+  EXPECT_EQ(arm.refused_replies(), 0U);
+}
+
+TEST(SerialArmReplyCheck, AJointOutsideItsLimitIsNotPublished)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi outside{POSE_A};
+  outside[0] = 17500;  // J1 175 deg, the limit is 168 deg
+  port.set_angles_replies({angles_reply(POSE_A), angles_reply(outside)}, {angles_reply(POSE_A)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 4));
+  expect_pose(arm->read_angles(), POSE_A);
+  EXPECT_EQ(arm->refused_replies(), 1U);
+}
+
+TEST(SerialArmReplyCheck, AJumpIsNotPublished)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  port.set_angles_replies({angles_reply(POSE_A), angles_reply(POSE_UP)}, {angles_reply(POSE_A)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 4));
+  expect_pose(arm->read_angles(), POSE_A);
+  EXPECT_EQ(arm->refused_replies(), 1U);
+}
+
+TEST(SerialArmReplyCheck, TheLastCentidegreeInsideLimitPlusMarginIsPublished)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi edge{POSE_A};
+  edge[0] = J1_LAST_INSIDE;
+  // Past the URDF limit, inside the margin: the arm stopping a little past it is not corrupt.
+  ASSERT_GT(radians(edge)[0], ARM_LIMITS[0].upper);
+  ASSERT_LE(radians(edge)[0], ARM_LIMITS[0].upper + SerialArm::POSE_LIMIT_MARGIN_RAD);
+  port.set_angles_replies({}, {angles_reply(edge)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 2));
+  ASSERT_TRUE(arm->has_sample());
+  expect_pose(arm->read_angles(), edge);
+  EXPECT_EQ(arm->refused_replies(), 0U);
+}
+
+TEST(SerialArmReplyCheck, OneCentidegreePastLimitPlusMarginIsRefused)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi past{POSE_A};
+  past[0] = J1_LAST_INSIDE + 1;
+  ASSERT_GT(radians(past)[0], ARM_LIMITS[0].upper + SerialArm::POSE_LIMIT_MARGIN_RAD);
+  // The same past the lower end, on J5 whose limits are not symmetric.
+  Centi past_lower{POSE_A};
+  past_lower[4] = -15787;  // -157.87 deg = -2.75530 rad, below -2.7052 - 0.05
+  ASSERT_LT(radians(past_lower)[4], ARM_LIMITS[4].lower - SerialArm::POSE_LIMIT_MARGIN_RAD);
+  port.set_angles_replies({}, {angles_reply(past), angles_reply(past_lower)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 4));
+  EXPECT_FALSE(arm->has_sample());  // nothing published, not even agreeing replies
+  EXPECT_GE(arm->refused_replies(), 4U);
+}
+
+TEST(SerialArmReplyCheck, AStepOf2979CentidegreesIsPublished)
+{
+  // 29.79 deg = 0.51993 rad, the last centidegree within MAX_POLL_JUMP_RAD (0.52 is not on the
+  // wire: the exact edge is tested on pose_within_step).
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi step{POSE_A};
+  step[2] = static_cast<std::int16_t>(POSE_A[2] + 2979);
+  port.set_angles_replies({angles_reply(POSE_A)}, {angles_reply(step)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 2));
+  expect_pose(arm->read_angles(), step);
+  EXPECT_EQ(arm->refused_replies(), 0U);
+}
+
+TEST(SerialArmReplyCheck, AStepOf2980CentidegreesIsRefused)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi step{POSE_A};
+  step[2] = static_cast<std::int16_t>(POSE_A[2] + 2980);
+  port.set_angles_replies({angles_reply(POSE_A), angles_reply(step)}, {angles_reply(POSE_A)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 4));
+  expect_pose(arm->read_angles(), POSE_A);
+  EXPECT_EQ(arm->refused_replies(), 1U);
+}
+
+TEST(SerialArmReplyCheck, TheFirstReplyGetsTheRangeCheckOnly)
+{
+  // Far from the start pose (J3 at 90 deg), but there is no last pose to jump from.
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi far{POSE_A};
+  far[2] = 9000;
+  port.set_angles_replies({}, {angles_reply(far)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 1));
+  ASSERT_TRUE(arm->has_sample());
+  expect_pose(arm->read_angles(), far);
+  EXPECT_EQ(arm->refused_replies(), 0U);
+}
+
+TEST(SerialArmReplyCheck, AFirstReplyOutOfRangeLeavesNoSample)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  Centi outside{POSE_A};
+  outside[0] = 17500;
+  port.set_angles_replies({}, {angles_reply(outside)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 3));
+  EXPECT_FALSE(arm->has_sample());
+  expect_pose(arm->read_angles(), Centi{});  // still the start pose
+
+  // The first sane reply is the first sample, with the range check only.
+  port.set_angles_replies({}, {angles_reply(POSE_UP)});
+  ASSERT_TRUE(wait_until([&arm]() {
+      return arm->has_sample();
+  }));
+  expect_pose(arm->read_angles(), POSE_UP);
+}
+
+TEST(SerialArmReplyCheck, AJumpThatStaysIsTakenAfterAgreeingReplies)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  port.set_angles_replies({angles_reply(POSE_A)}, {angles_reply(POSE_UP)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, 1 + SerialArm::AGREEING_REPLIES));
+  expect_pose(arm->read_angles(), POSE_UP);
+  // The first AGREEING_REPLIES - 1 of them are refused, the last one is the new pose.
+  EXPECT_EQ(arm->refused_replies(), SerialArm::AGREEING_REPLIES - 1);
+}
+
+TEST(SerialArmReplyCheck, OneJumpLessThanAgreeingRepliesIsNotTaken)
+{
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  std::vector<std::vector<std::uint8_t>> once{angles_reply(POSE_A)};
+  for (std::size_t i{0}; i + 1 < SerialArm::AGREEING_REPLIES; ++i) {
+    once.push_back(angles_reply(POSE_UP));
+  }
+  port.set_angles_replies(once, {angles_reply(POSE_A)});
+  const auto arm{checked_arm(std::move(transport))};
+
+  ASSERT_TRUE(wait_for_replies(port, once.size() + 2));
+  expect_pose(arm->read_angles(), POSE_A);
+  EXPECT_EQ(arm->refused_replies(), SerialArm::AGREEING_REPLIES - 1);
+}
+
+TEST(SerialArmReplyCheck, RefusalsThatNeverAgreeEndInTheLinkTimeout)
+{
+  // Up and down 40 deg in turn: each reply is a jump from the last pose and from the one before.
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  port.set_angles_replies({angles_reply(POSE_A)}, {angles_reply(POSE_UP), angles_reply(POSE_DOWN)});
+  const auto arm{checked_arm(std::move(transport))};
+  ASSERT_TRUE(wait_for_replies(port, 1));
+
+  // Replies keep coming, yet none is a reply for the watchdog. PAST_THE_TIMEOUT: see #35 above.
+  std::this_thread::sleep_for(PAST_THE_TIMEOUT);
+  EXPECT_TRUE(arm->link_timed_out());
+  expect_pose(arm->read_angles(), POSE_A);
+  EXPECT_GE(arm->refused_replies(), SerialArm::AGREEING_REPLIES);
+}
+
+TEST(SerialArmReplyCheck, AFarPoseAfterAHaltIsTakenAfterAgreeingReplies)
+{
+  // The plugin's deactivate, the arm moved by hand far from the last pose, then activate: the
+  // last pose lives on (until cleanup), so the new one is a jump until it repeats.
+  auto transport{std::make_unique<ScriptedArm>()};
+  ScriptedArm & port{*transport};
+  port.set_angles_replies({}, {angles_reply(POSE_A)});
+  const auto arm{checked_arm(std::move(transport))};
+  ASSERT_TRUE(wait_for_replies(port, 1));
+  ASSERT_TRUE(arm->halt());
+
+  const std::size_t before{port.replies_handed()};
+  port.set_angles_replies({}, {angles_reply(POSE_UP)});
+  ASSERT_TRUE(wait_for_replies(port, before + 1 + SerialArm::AGREEING_REPLIES));
+  ASSERT_TRUE(arm->power_on());
+
+  expect_pose(arm->read_angles(), POSE_UP);
+  EXPECT_FALSE(arm->link_timed_out());
+  EXPECT_EQ(arm->refused_replies(), SerialArm::AGREEING_REPLIES - 1);
 }

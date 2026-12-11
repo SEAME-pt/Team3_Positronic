@@ -60,9 +60,19 @@
 #   (test_controllers_config.py checks that).
 # Follow-up prompt (#183):
 #   load_relief reaches the plugin like the others.
+# Follow-up prompt (tcp, #200):
+#   The four gripper URDFs have a fixed link tcp under gripper_base, the point between the
+#   fingertips that a goal places. Check its offset in each of them, and that the description
+#   the driver publishes has it, for both backends.
+# Follow-up prompt (#186):
+#   serial_priority reaches the plugin like the others.
+# Follow-up prompt (tcp review):
+#   The camera URDFs mount gripper_base turned 180 deg, so tcp's rpy differs per file.
+#   Check that tcp has joint6_flange's axes in all four gripper URDFs.
 
 """Check the robot description that the bringup launch gives to ros2_control."""
 
+import math
 import os
 from xml.etree import ElementTree
 
@@ -99,6 +109,37 @@ ARM_JOINTS = [
     'joint6_to_joint5',
     'joint6output_to_joint6',
 ]
+
+
+# tcp, the point between the fingertips that a goal places: its offset from gripper_base.
+# Estimated in RViz on the mesh, calliper measurement pending (see the description README).
+TCP_XYZ = (0.0, 0.07, -0.008)  # m
+# Rotation of tcp from gripper_base. The camera URDFs mount gripper_base turned 180 deg
+# on the flange, so their tcp undoes that too: in all four, tcp has joint6_flange's axes.
+TCP_RPY = {
+    'mycobot_280_jn_gripper.urdf': (-1.5708, 0.0, 0.0),
+    'mycobot_280_jn_gripper_no_base.urdf': (-1.5708, 0.0, 0.0),
+    'mycobot_280_jn_gripper_camera.urdf': (1.5708, 0.0, 3.1416),
+    'mycobot_280_jn_gripper_camera_no_base.urdf': (1.5708, 0.0, 3.1416),
+}
+
+GRIPPER_URDFS = [
+    'mycobot_280_jn_gripper.urdf',
+    'mycobot_280_jn_gripper_camera.urdf',
+    'mycobot_280_jn_gripper_no_base.urdf',
+    'mycobot_280_jn_gripper_camera_no_base.urdf',
+]
+
+
+def sim_urdf(name):
+    """Return the root element of a URDF in positronic_description/urdf/mycobot_280_jn_sim."""
+    path = os.path.join(
+        get_package_share_directory('positronic_description'),
+        'urdf',
+        'mycobot_280_jn_sim',
+        name,
+    )
+    return ElementTree.parse(path).getroot()
 
 
 def arm_block(robot):
@@ -197,6 +238,7 @@ def test_arguments_reach_the_plugin():
             supervisor_timeout_ms='300',
             load_relief='false',
             send_speed='50',
+            serial_priority='0',
         )
     )
     assert params == {
@@ -213,6 +255,7 @@ def test_arguments_reach_the_plugin():
         'supervisor_timeout_ms': '300',
         'load_relief': 'false',
         'send_speed': '50',
+        'serial_priority': '0',
     }
 
 
@@ -323,3 +366,54 @@ def test_camera_link_hangs_under_joint_6(backend):
     chain = chain_to(robot, 'camera_link', flange)
     assert chain  # at least one joint between the flange and the camera
     assert all(kind == 'fixed' for _, kind in chain), chain
+
+
+@pytest.mark.parametrize('name', GRIPPER_URDFS)
+def test_gripper_urdfs_have_the_tcp(name):
+    """Check that each gripper URDF has tcp, fixed under gripper_base, at the measured offset."""
+    robot = sim_urdf(name)
+    assert robot.find("link[@name='tcp']") is not None
+    joints = [j for j in robot.findall('joint') if j.find('child').get('link') == 'tcp']
+    assert len(joints) == 1
+    joint = joints[0]
+    assert joint.get('type') == 'fixed'
+    assert joint.find('parent').get('link') == 'gripper_base'
+    origin = joint.find('origin')
+    xyz = [float(v) for v in origin.get('xyz').split()]
+    rpy = [float(v) for v in origin.get('rpy').split()]
+    assert xyz == pytest.approx(TCP_XYZ, abs=1e-6)
+    assert rpy == pytest.approx(TCP_RPY[name], abs=1e-4)
+
+
+@pytest.mark.parametrize('backend', ['serial', 'fake'])
+def test_tcp_hangs_under_the_gripper(backend):
+    """Check that the description the driver publishes has tcp, fixed under gripper_base."""
+    chain = chain_to(expand(backend=backend), 'tcp', 'gripper_base')
+    assert [kind for _, kind in chain] == ['fixed']
+
+
+def rotation(rpy):
+    """Return the 3x3 matrix of a URDF rpy (Rz(yaw) Ry(pitch) Rx(roll))."""
+    r, p, y = rpy
+    cr, sr, cp, sp, cy, sy = (math.cos(r), math.sin(r), math.cos(p), math.sin(p),
+                              math.cos(y), math.sin(y))
+    return [[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+            [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+            [-sp, cp * sr, cp * cr]]
+
+
+def origin_rpy(robot, joint):
+    """Return the rpy of `joint`'s origin as a list of floats."""
+    return [float(v) for v in robot.find(f"joint[@name='{joint}']/origin").get('rpy').split()]
+
+
+@pytest.mark.parametrize('name', GRIPPER_URDFS)
+def test_tcp_axes_are_the_flange_axes(name):
+    """Check that tcp has joint6_flange's axes, whatever the gripper mount."""
+    robot = sim_urdf(name)
+    a = rotation(origin_rpy(robot, 'joint6output_to_gripper_base'))
+    b = rotation(origin_rpy(robot, 'gripper_base_to_tcp'))
+    product = [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    for row, expected in zip(product, identity):
+        assert row == pytest.approx(expected, abs=1e-3)  # rpy is written to 4 decimals

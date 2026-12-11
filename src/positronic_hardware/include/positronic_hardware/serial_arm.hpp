@@ -49,6 +49,12 @@ namespace positronic_hardware
 
 class ReplyAssembler;
 
+/// #186: the SCHED_FIFO priority the plugin asks for the serial thread (serial_priority), 0 to
+/// 49; 0 asks nothing. Under the controller_manager's update loop (50), so the port thread never
+/// runs ahead of the loop it serves. See the README, Thread priority.
+inline constexpr int SERIAL_THREAD_PRIORITY{45};
+inline constexpr int MAX_SERIAL_THREAD_PRIORITY{49};
+
 /// The timings and the shape of a serial-thread turn that sends a command. The defaults are the
 /// measured values; the plugin lets the URDF override three of them (moving_period_ms,
 /// echo_timeout_ms, pose_from_poll) so a sweep on the arm needs no rebuild. A namespace-level
@@ -81,6 +87,13 @@ struct SerialTiming
   /// in 4464 requests, 25 ms gave 43, 20 ms gave 110 and once froze the arm for 20 s. Not a
   /// parameter since #150.
   std::chrono::milliseconds send_settle{30};
+
+  /// The wait after a set_servo_data ack before the read-back (#160). The Atom unlocks the
+  /// EPROM (register 55), writes the value and locks it again on the servo bus, then acks on
+  /// the serial link (recorded 5 Dec 2026, a write of the value already held). Without this
+  /// wait, on 7 Dec 2026 a write was lost after its ack and J1's lock left at 0; with 50 ms,
+  /// servo_params.py's PAUSE_S, 28 writes from factory values all held (7 Dec, 18:01).
+  std::chrono::milliseconds servo_write_settle{50};
 
   /// The longest the thread waits after a send_angles for the Atom's sync-write to the servos,
   /// which ends the wait (#150): 20 ms after the send at p50, 27 ms at p99 in the tap of 13 Nov
@@ -152,6 +165,20 @@ public:
   /// 2026).
   static constexpr double MAX_POLL_JUMP_RAD{0.52};
 
+  /// #206: a get_angles reply is published only with every joint inside its URDF limit widened
+  /// by this. Measured on the arm (10 Dec 2026): at the URDF limit J1 read 2.9299 and -2.9283
+  /// (limit 2.9321), J6 3.1231 and -3.1353 (limit 3.14159), none past it; J4 sagged ~0.008 rad
+  /// a move. 0.05 rad (2.9 deg) is ten times the largest of these and ten times below
+  /// MAX_POLL_JUMP_RAD, so a corrupt angle past a joint's travel is still refused.
+  static constexpr double POSE_LIMIT_MARGIN_RAD{0.05};
+
+  /// #206: a get_angles reply more than MAX_POLL_JUMP_RAD from the last pose is refused, unless
+  /// this many replies in a row agree with each other (each within MAX_POLL_JUMP_RAD of the one
+  /// before): then the last of them is the new pose. A corrupt reply does not repeat; a real
+  /// move the thread missed (the arm moved by hand while the driver was off) does. Three at
+  /// ~10 ms a turn keep a real move under ~40 ms late, far inside the 200 ms link timeout.
+  static constexpr std::size_t AGREEING_REPLIES{3};
+
   /// A status frame whose voltage is outside this, in 0.1 V, is not a servo's (same purpose as
   /// MAX_POLL_JUMP_RAD). The arm's servos report 6.6 to 12.4 V (20 and 21 Nov 2026).
   static constexpr std::uint8_t MIN_SERVO_VOLTAGE{40};
@@ -201,10 +228,24 @@ public:
   static constexpr std::chrono::milliseconds GRIPPER_READ_PERIOD{100};
   static constexpr std::chrono::milliseconds GRIPPER_REPLY_TIMEOUT{50};
 
+  /// #188: servo 7's steps to the get_gripper_value scale, as the Atom does it: (steps - zero)
+  /// / 6.18, cut to a whole number (not rounded). 6.18 is the Atom's own figure, printed in its
+  /// text line before every 0x65 reply. The zero is this gripper's calibration: 2 Dec 2026, 24
+  /// pairs of a 0x65 reply and the servo 7 frame before it all fit 1430 (1429.92 to 1430.78),
+  /// and so do the five of 23 Nov. A recalibrated or another gripper moves it (hardware README).
+  static constexpr double GRIPPER_ZERO_STEPS{1430.0};
+  static constexpr double GRIPPER_STEPS_PER_VALUE{6.18};
+
+  /// Servo 7's position in steps as the 0x65 reply would give it, kept in 0..GRIPPER_OPEN_VALUE.
+  [[nodiscard]] static std::uint8_t gripper_value_from_steps(std::uint16_t steps) noexcept;
+
   /// Opens `port` at `baud_rate` with a real POSIX serial port and starts polling.
   /// Throws std::runtime_error if the port cannot be opened (the plugin's on_configure catches it).
   /// `relief` decides on the frames of each poll which still joint is sent its own position
   /// (#183); off unless given.
+  /// The same `relief` carries the URDF joint limits: a get_angles reply outside them by more
+  /// than POSE_LIMIT_MARGIN_RAD is refused (#206). With limits that are not valid
+  /// (limits_valid(), the default's all zero) only the jump check applies.
   SerialArm(
     const std::string & port, int baud_rate, Timing timing = {}, TemperatureGuard guard = {},
     bool has_gripper = false,
@@ -268,10 +309,12 @@ public:
 
   void write_gripper(std::uint8_t value) override;
   [[nodiscard]] std::optional<std::uint8_t> read_gripper() const override;
+  [[nodiscard]] std::optional<std::uint8_t> gripper_reply_out_of_range() const override;
 
   /// The newest plausible temperatures, from the poll's status frames or from get_servo_temps,
-  /// or nullopt before the first one.
-  [[nodiscard]] std::optional<ServoTemperatures> read_temperatures() const override;
+  /// with their number, which goes up by one with each plausible reading; nullopt before the
+  /// first one.
+  [[nodiscard]] std::optional<TemperatureReading> read_temperature_reading() const override;
 
   /// Set by the thread when it cut the arm: stop, then power off, sent by the thread itself in
   /// the turn that completed the trip. The power off goes out again every guard period after
@@ -285,9 +328,18 @@ public:
   /// The sends whose sync-write did not come within SerialTiming::echo_timeout (#150).
   [[nodiscard]] std::uint64_t echo_timeouts() const override;
 
+  /// #206: the get_angles replies refused by the range or the jump check since the start.
+  [[nodiscard]] std::uint64_t refused_replies() const override;
+
   [[nodiscard]] std::optional<ReliefEvent> last_load_relief() const override;
   /// #133: the set_fresh_mode frames sent before a power_on, and how many the arm acknowledged.
   [[nodiscard]] FreshModeCount fresh_mode_count() const override;
+  /// #186: asks SCHED_FIFO at `priority` for the serial thread and returns what the kernel gave.
+  /// It can be asked again; the thread runs on either way.
+  [[nodiscard]] ThreadScheduling request_priority(int priority) override;
+
+  /// #160: apply the new PID values to the servos
+  [[nodiscard]] ServoGainsResult apply_servo_gains(const ServoGainsTable & table) override;
 
 private:
   static constexpr JointPositions START_POSE{0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
@@ -311,7 +363,8 @@ private:
   {
     NONE,
     HALT,
-    POWER_ON
+    POWER_ON,
+    SERVO_GAINS
   };
   /// Sends the pending request, if any, at the start of a turn, waits for its ack, and applies
   /// what it means for the thread: a stop clears the last target, a power on ends the hold. No ack
@@ -361,9 +414,17 @@ private:
   /// Serial thread only.
   [[nodiscard]] std::optional<JointPositions> command_to_send();
 
-  /// One get_angles: the request, then its reply within REPLY_TIMEOUT, published as the pose.
-  /// False when the port refused the request or the reply did not come. Serial thread only.
+  /// One get_angles: the request, then its reply within REPLY_TIMEOUT, published as the pose
+  /// when reply_acceptable() takes it. False when the port refused the request, the reply did
+  /// not come or was refused: a refused reply is no reply (#206), the next turn asks again and
+  /// the link watchdog keeps counting. Serial thread only.
   bool ask_angles(ReplyAssembler & assembler);
+
+  /// #206: whether a decoded get_angles reply may be published. Inside pose_range_ widened by
+  /// POSE_LIMIT_MARGIN_RAD first, every time; then, once there is a last pose, within
+  /// MAX_POLL_JUMP_RAD of it, or the AGREEING_REPLIES-th in a row of replies that agree with each
+  /// other. Counts every refusal. Serial thread only.
+  [[nodiscard]] bool reply_acceptable(const JointPositions & pose);
 
   /// How long the turn that just ran lasts in all: POLL_PERIOD without a send, moving_period
   /// after one, two periods when the poll gave the pose and the controller's write is what ends
@@ -397,7 +458,7 @@ private:
   [[nodiscard]] std::optional<positronic_protocol::Frame> encode_command(
     const JointPositions & target) const;
 
-  bool request_and_wait(Pending request);
+  bool request_and_wait(Pending request, std::chrono::milliseconds timeout = REQUEST_TIMEOUT);
 
   /// True once the thread has cut the arm for an overheat.
   [[nodiscard]] bool overheated() const;
@@ -461,6 +522,16 @@ private:
   // power_on() set it from a lifecycle transition; the thread puts it back to NONE once the
   // frame is on the wire, and that is what the callers wait for.
   std::atomic<Pending> request_{Pending::NONE};
+  /// #160: the gains apply_servo_gains() was given. Written before request_ is set to
+  /// SERVO_GAINS, read only by the serial thread while it runs the check.
+  ServoGainsTable servo_gains_table_{};
+  /// #160: what the check found. Written by the serial thread before it clears request_, read by
+  /// apply_servo_gains() only after the wait succeeded. On a timeout it isn't read.
+  ServoGainsResult servo_gains_result_{};
+  /// #160: true while the serial thread runs check_servo_gains(). A check withdrawn on timeout
+  /// may still finish its register; apply_servo_gains() refuses (TIMEOUT) until it is done, so a
+  /// new table is never written while the thread reads the old one.
+  std::atomic<bool> servo_gains_running_{false};
   // True from halt() until the thread has written the power on: it sends no target meanwhile,
   // so a command stored before the stop, or one that arrives while inactive, cannot go out after
   // it. halt() sets it before request_, so the turn that sends the stop already sees the hold;
@@ -468,8 +539,11 @@ private:
   std::atomic<bool> halted_{false};
   // The newest plausible temperatures. Written by the poll thread with every whole poll, or once
   // a period at rest, read by the plugin (on_activate). nullopt until the first plausible reading.
-  mutable realtime_tools::RealtimeBuffer<std::optional<ServoTemperatures>> temperatures_{
+  // The number goes in the same value, so it never travels with another reading (#243).
+  mutable realtime_tools::RealtimeBuffer<std::optional<TemperatureReading>> temperatures_{
     std::nullopt};
+  // The number of the last plausible reading. Serial thread only.
+  std::uint64_t temperature_readings_{0};
   // Time since the last plausible temperature, the way watchdog_ counts the last pose.
   LinkWatchdog temperature_watchdog_;
   // The overheat cut: -1 until the thread cuts the arm, then the joint (0 = J1). The reading is
@@ -480,6 +554,9 @@ private:
   std::atomic<std::uint64_t> echo_timeouts_{0};
   // The load relief (#183). Poll thread only.
   LoadReliefCheck relief_;
+  // #206: the URDF limits a get_angles reply is checked against, the relief's when they are
+  // valid; nullopt checks none.
+  const std::optional<PositionLimits> pose_range_;
   // Its last relief, for the plugin's log. Same rule as latest_.
   mutable realtime_tools::RealtimeBuffer<std::optional<ReliefEvent>> last_relief_{std::nullopt};
   // #133: set_fresh_mode frames sent and acknowledged. Written by the poll thread.
@@ -500,6 +577,9 @@ private:
   realtime_tools::RealtimeBuffer<std::optional<std::uint8_t>> gripper_command_{std::nullopt};
   mutable realtime_tools::RealtimeBuffer<std::optional<std::uint8_t>> gripper_latest_{std::nullopt};
   std::optional<std::uint8_t> gripper_last_sent_;
+  // The last get_gripper_value reply above GRIPPER_OPEN_VALUE, -1 after a reading. Written by
+  // the serial thread, read by the plugin.
+  std::atomic<int> gripper_out_of_range_{-1};
   Clock::time_point last_gripper_read_;
   // #170, serial thread only: the last good position of each joint from a poll and when it came
   // (POLL_BRIDGE_AGE), and the last pose the thread published from any source, the reference of
@@ -507,6 +587,12 @@ private:
   std::array<std::optional<std::uint16_t>, positronic_protocol::NUM_JOINTS> last_steps_{};
   std::array<Clock::time_point, positronic_protocol::NUM_JOINTS> last_steps_at_{};
   std::optional<JointPositions> last_pose_;
+  // #206, serial thread only: the last get_angles reply refused for a jump, and how many replies
+  // in a row agreed with each other up to it (0: none pending). Cleared by every published pose.
+  JointPositions candidate_{};
+  std::size_t agreeing_{0};
+  // #206: get_angles replies refused since the start. Written by the poll thread.
+  std::atomic<std::uint64_t> refused_replies_{0};
   // #170, serial thread only: the Atom has finished everything it does for our last request,
   // so the next turn needs no get_angles. Set by wait_for_sync_write() when the poll gave the
   // pose, which it published, and by watch_temperatures() when the arm answered them in a turn
@@ -526,6 +612,13 @@ private:
   bool command_ready_{false};
   bool request_ready_{false};
   std::thread thread_;
+
+  /// #160: read the value that is applied to  the servo register that is passed on joint
+  [[nodiscard]] std::optional<std::uint8_t> read_servo_register(
+    std::uint8_t joint, std::uint8_t address);
+  /// #160: reads every gain in servo_gains_table_, writes the ones that differ and reads them
+  /// back. Serial thread only. Stops at the first failure.
+  [[nodiscard]] ServoGainsResult check_servo_gains();
 };
 
 }  // namespace positronic_hardware

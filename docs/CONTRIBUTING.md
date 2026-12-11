@@ -176,7 +176,7 @@ Optional body: why this change, not what (the diff shows what).
 | What changes | 2–5 bullets |
 | Why | The problem, plus `Closes #n` |
 | How to test | Exact commands a reviewer can copy, e.g. `make build && make test`, then `ros2 launch …` |
-| Evidence | Numbers, plots, screenshots or logs, e.g. `ros2 topic hz /joint_states: 50.1 Hz, max period 23 ms` |
+| Evidence | Numbers, plots, screenshots or logs, e.g. `ros2 topic hz /joint_states: 50.1 Hz, max period 23 ms`. A session on the real arm is recorded with `record_session.py` ([Recording a session](../src/positronic_bringup/README.md#recording-a-session)); give the session folder name in the PR |
 | Safety impact | `none` / `motion` / `e-stop` / `limits` / `hardware`. If it's not `none`, say what you checked and the safe state |
 | Checklist | Honest ticks. If you can't tick one, explain why |
 
@@ -266,7 +266,7 @@ Date, status (proposed / accepted / superseded by NNNN), deciders.
 
 | Job | What | Fails the PR |
 |---|---|---|
-| `lint` | `make format-check`, `make format` changes nothing, the tests of `scripts/` | yes |
+| `lint` | `make format-check`, the tests of `scripts/` | yes |
 | `build-test` | `make build`, `make test` | yes |
 | `tidy` | `make build`, then `make tidy-changed` on a PR, `make tidy-strict` on a push | yes |
 | `coverage` | `make coverage` | yes, since #46 (ADR 0005) |
@@ -292,7 +292,7 @@ Our style is the **ROS 2 code style, as enforced by the ROS 2 Jazzy lint tools**
 | Command | What it does |
 |---|---|
 | `make format` | Rewrites C/C++ in `src/`: **clang-format** with our `.clang-format`, then **uncrustify** with ROS's config |
-| `make format-check` | Runs the ROS lint tools on `src/` without changing anything: uncrustify, cpplint, cppcheck, flake8, pep257, copyright ([`scripts/lint.sh`](../scripts/lint.sh)). One line per tool, then the problems of the tools that failed. `make format-check VERBOSE` (or `VERBOSE=1`) prints each tool's full output |
+| `make format-check` | Runs the ROS lint tools on `src/` without changing anything: uncrustify, cpplint, cppcheck, flake8, pep257, copyright ([`scripts/lint.sh`](../scripts/lint.sh)), and fails if `make format` would change a file (shows the diff). Green here means CI's format check is green. One line per tool, then the problems of the tools that failed. `make format-check VERBOSE` (or `VERBOSE=1`) prints each tool's full output |
 | `make build` | `colcon build` |
 | `make test` | `colcon test`: unit tests, plus each package's linters (the same tools, plus `lint_cmake` and `xmllint`). Ends with one line per package and each failure ([`scripts/summarize_tests.py`](../scripts/summarize_tests.py)). `make test VERBOSE` (or `VERBOSE=1`) adds colcon's full output |
 | `make tidy` | clang-tidy with our `.clang-tidy` on all of `src/`, test files with the `bugprone-*` checks only, as in CI. Warnings never fail it. Ends with one line per package: files, warnings, the checks that fired most, time ([`scripts/tidy_changed.py`](../scripts/tidy_changed.py)); `make tidy-strict` and `make tidy-changed` end the same way. Only files with warnings are printed; `make tidy VERBOSE` (or `VERBOSE=1`) prints a line for every file. Run `make build` first |

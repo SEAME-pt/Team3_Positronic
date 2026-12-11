@@ -12,7 +12,8 @@
 
   The <param> names are the ones the plugin reads in on_init (#22): backend, fake_mode, port,
   baud, moving_period_ms, echo_timeout_ms, pose_from_poll, servo_temp_limit_c,
-  tracking_error_deg, tracking_error_ms, supervisor_timeout_ms, load_relief, send_speed.
+  tracking_error_deg, tracking_error_ms, supervisor_timeout_ms, load_relief, send_speed,
+  serial_priority.
   It rejects any other name, so a typo here stops the driver instead of being ignored.
 
   The defaults are the driver's, in one place: HardwareConfig and SerialTiming in
@@ -44,8 +45,8 @@
        Lower only, to test the cut without heating anything. -->
   <xacro:arg name="servo_temp_limit_c" default=""/>
   <!-- A joint further than tracking_error_deg from its target for longer than tracking_error_ms
-       is a fault (#103): the arm did not follow the command. Wider than the controller's 5 deg
-       trajectory tolerance on purpose, so the controller aborts first. -->
+       is a fault (#103): the arm did not follow the command. Wider than the controller's
+       trajectory tolerance (5 deg, 7 on joint 4) on purpose, so the controller aborts first. -->
   <xacro:arg name="tracking_error_deg" default=""/>
   <xacro:arg name="tracking_error_ms" default=""/>
   <!-- The dead-man check (#136): no heartbeat from the safety supervisor for this many ms while
@@ -56,6 +57,10 @@
   <xacro:arg name="load_relief" default=""/>
   <!-- Speed byte of every send_angles, 1 to 100: a speed cap. Default 30, see ADR 0008. -->
   <xacro:arg name="send_speed" default=""/>
+  <!-- SCHED_FIFO priority asked for the serial thread, 0 to 49; 0 asks nothing (#186). -->
+  <xacro:arg name="serial_priority" default=""/>
+  <!-- The updated PID values used by the arm (#160) -->
+  <xacro:arg name="servo_gains_file" default="" />
 
   <!-- One driver <param>, written only when its argument is set. -->
   <xacro:macro name="driver_param" params="name">
@@ -86,6 +91,7 @@
       <xacro:driver_param name="backend"/>
       <xacro:driver_param name="fake_mode"/>
       <xacro:driver_param name="port"/>
+      <xacro:driver_param name="servo_gains_file" />
       <xacro:driver_param name="baud"/>
       <xacro:driver_param name="moving_period_ms"/>
       <xacro:driver_param name="echo_timeout_ms"/>
@@ -96,6 +102,7 @@
       <xacro:driver_param name="supervisor_timeout_ms"/>
       <xacro:driver_param name="load_relief"/>
       <xacro:driver_param name="send_speed"/>
+      <xacro:driver_param name="serial_priority"/>
     </hardware>
     <xacro:real_arm_joint name="joint2_to_joint1"/>
     <xacro:real_arm_joint name="joint3_to_joint2"/>

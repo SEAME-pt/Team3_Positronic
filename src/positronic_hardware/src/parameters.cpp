@@ -76,7 +76,7 @@ struct NumericParameter
 // sync-write after a send. The echo timeout may be longer than the period: it only counts when
 // the Atom is late. The settle is a constant since #150, when the moving turn stopped using it
 // (SerialTiming::send_settle), and only the gripper's set waits it. servo_temp_limit_c only goes
-// down from 60: a lower limit cuts a warm arm on purpose, which is how the hardware test
+// down from 65: a lower limit cuts a warm arm on purpose, which is how the hardware test
 // exercises the cut without heating anything (#115). The tracking ranges are wide for the bench
 // to try values. The one rule no range can check is that tracking_error_deg stays wider than the
 // controller's trajectory tolerance (#103). supervisor_timeout_ms starts at 0, which turns the
@@ -119,6 +119,13 @@ constexpr std::array NUMERIC_PARAMETERS{
     [](HardwareConfig & config, double value) {
       config.send_speed = static_cast<int>(value);
     }},
+  // #186: the SCHED_FIFO priority asked for the serial thread, under the control loop's 50.
+  // 0 asks nothing.
+  NumericParameter{
+    "serial_priority", 0, MAX_SERIAL_THREAD_PRIORITY, true,
+    [](HardwareConfig & config, double value) {
+      config.serial_priority = static_cast<int>(value);
+    }},
 };
 
 /// The <param> names that are not a number in a range, each with its own rule in read_special().
@@ -129,7 +136,8 @@ constexpr std::array SPECIAL_NAMES{
   std::string_view{"baud"},
   std::string_view{"velocity_filter_alpha"},
   std::string_view{"pose_from_poll"},
-  std::string_view{"load_relief"}};
+  std::string_view{"load_relief"},
+  std::string_view{"servo_gains_file"}};
 
 /// The value of `key`, or nullptr if the URDF does not set it.
 const std::string * find_parameter(const Parameters & parameters, std::string_view key)
@@ -239,6 +247,10 @@ std::string read_special(const Parameters & parameters, HardwareConfig & config)
     }
     config.relief.enabled = (*relief == "true");
   }
+  if (const std::string * servo_gains{find_parameter(parameters, "servo_gains_file")}) {
+    // Empty value means the feature is off
+    config.servo_gains_file = *servo_gains;
+  }
   return {};
 }
 
@@ -331,7 +343,9 @@ std::string describe(const HardwareConfig & config)
        << ", servo temperature limit " << config.servo_temp_limit_c << " degC, tracking error "
        << std::setprecision(1) << config.tracking_error_deg << " deg for "
        << config.tracking_error_ms << " ms, supervisor timeout " << config.supervisor_timeout_ms
-       << " ms, load relief " << relief << ", send speed " << config.send_speed << ".";
+       << " ms, load relief " << relief << ", send speed " << config.send_speed
+       << ", serial thread priority " << config.serial_priority << ", servo_gains_file "
+       << (config.servo_gains_file.empty() ? "none" : config.servo_gains_file) << ".";
   return line.str();
 }
 

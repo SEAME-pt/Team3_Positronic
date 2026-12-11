@@ -21,10 +21,13 @@
 #include "positronic_hardware/serial_arm.hpp"
 
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -65,6 +68,22 @@ std::optional<speed_t> baud_constant(int baud_rate)
     default:
       return std::nullopt;
   }
+}
+
+/// #186: asks the kernel for SCHED_FIFO at `priority` for `thread`; 0 asks nothing. A refusal
+/// leaves the thread as it was.
+ThreadScheduling request_fifo(std::thread & thread, int priority)
+{
+  ThreadScheduling result{};
+  result.requested = priority;
+  if (priority <= 0) {
+    return result;
+  }
+  sched_param param{};
+  param.sched_priority = priority;
+  // pthread_setschedparam returns the error itself; it does not set errno.
+  result.error = pthread_setschedparam(thread.native_handle(), SCHED_FIFO, &param);
+  return result;
 }
 }  // namespace
 
@@ -183,6 +202,8 @@ SerialArm::SerialArm(
   send_speed_{send_speed},
   temperature_watchdog_{guard.stale_timeout},
   relief_{relief},
+  pose_range_{
+    limits_valid(relief.range()) ? std::optional<PositionLimits>{relief.range()} : std::nullopt},
   detector_{guard.limit_c, guard.hot_for},
   has_gripper_{has_gripper}
 {
@@ -230,7 +251,33 @@ void SerialArm::publish_pose(const JointPositions & pose, Clock::time_point arri
 {
   latest_.writeFromNonRT(StampedPose{pose, arrived});
   last_pose_ = pose;
+  // A published pose, from either path, is the new reference: a jump pending confirmation is
+  // measured against an older one and starts over (#206).
+  agreeing_ = 0;
   watchdog_.on_reply(arrived);
+}
+
+bool SerialArm::reply_acceptable(const JointPositions & pose)
+{
+  // The range first and every time, the first reply after configure included: there is no last
+  // pose to compare it with, and agreeing replies never make an impossible angle possible.
+  if (pose_range_.has_value() && !pose_in_range(pose, *pose_range_, POSE_LIMIT_MARGIN_RAD)) {
+    agreeing_ = 0;
+    refused_replies_.fetch_add(1);
+    return false;
+  }
+  if (!last_pose_.has_value() || pose_within_step(pose, *last_pose_, MAX_POLL_JUMP_RAD)) {
+    return true;
+  }
+  // A jump. Counted with the replies before it when they agree, else it starts a new count.
+  const bool agrees{agreeing_ > 0 && pose_within_step(pose, candidate_, MAX_POLL_JUMP_RAD)};
+  agreeing_ = agrees ? agreeing_ + 1 : 1;
+  candidate_ = pose;
+  if (agreeing_ >= AGREEING_REPLIES) {
+    return true;  // publish_pose() clears the count
+  }
+  refused_replies_.fetch_add(1);
+  return false;
 }
 
 void SerialArm::write_angles(const JointPositions & angles)
@@ -285,7 +332,7 @@ bool SerialArm::halt()
 {
   // The hold goes first, so the turn that writes the stop already sends no target after it.
   halted_.store(true);
-  return request_and_wait(Pending::HALT);
+  return request_and_wait(Pending::HALT, REQUEST_TIMEOUT);
 }
 
 void SerialArm::request_halt()
@@ -314,7 +361,7 @@ bool SerialArm::power_on()
   // (see send_pending_request): the arm is powered but held, and must not be reported live. A
   // cut can land there too: the thread then drops the frame and clears the request, so the wait
   // ends, but the servos were not powered.
-  return request_and_wait(Pending::POWER_ON) && !halted_.load() && !overheated();
+  return request_and_wait(Pending::POWER_ON, REQUEST_TIMEOUT) && !halted_.load() && !overheated();
 }
 
 void SerialArm::write_gripper(std::uint8_t value)
@@ -327,7 +374,16 @@ std::optional<std::uint8_t> SerialArm::read_gripper() const
   return *gripper_latest_.readFromRT();
 }
 
-std::optional<ServoTemperatures> SerialArm::read_temperatures() const
+std::optional<std::uint8_t> SerialArm::gripper_reply_out_of_range() const
+{
+  const int value{gripper_out_of_range_.load()};
+  if (value < 0) {
+    return std::nullopt;
+  }
+  return static_cast<std::uint8_t>(value);
+}
+
+std::optional<TemperatureReading> SerialArm::read_temperature_reading() const
 {
   return *temperatures_.readFromRT();
 }
@@ -361,9 +417,19 @@ FreshModeCount SerialArm::fresh_mode_count() const
   return {fresh_mode_sent_.load(), fresh_mode_acked_.load()};
 }
 
+ThreadScheduling SerialArm::request_priority(int priority)
+{
+  return request_fifo(thread_, priority);
+}
+
 std::uint64_t SerialArm::echo_timeouts() const
 {
   return echo_timeouts_.load();
+}
+
+std::uint64_t SerialArm::refused_replies() const
+{
+  return refused_replies_.load();
 }
 
 std::optional<ReliefEvent> SerialArm::last_load_relief() const
@@ -376,14 +442,14 @@ std::optional<JointPositions> SerialArm::last_sent() const
   return *last_target_.readFromNonRT();
 }
 
-bool SerialArm::request_and_wait(Pending request)
+bool SerialArm::request_and_wait(Pending request, std::chrono::milliseconds timeout)
 {
   request_.store(request);
   wake_thread(request_ready_);
   // The poll thread writes the frame at the start of its next turn, waits for the arm's ack and
   // then puts request_ back to NONE. 1 ms steps: on the arm the ack is in within a few ms, and
   // this runs in a lifecycle transition, which may wait.
-  const auto deadline{std::chrono::steady_clock::now() + REQUEST_TIMEOUT};
+  const auto deadline{std::chrono::steady_clock::now() + timeout};
   while (std::chrono::steady_clock::now() < deadline) {
     if (request_.load() == Pending::NONE) {
       return true;
@@ -430,6 +496,14 @@ void SerialArm::send_pending_request()
       // not ack it): no torque. The stop goes out next turn and power_on() reports false.
       return;
     }
+  }
+  if (pending == Pending::SERVO_GAINS) {
+    servo_gains_running_.store(true);
+    servo_gains_result_ = check_servo_gains();
+    Pending expected{pending};
+    request_.compare_exchange_strong(expected, Pending::NONE);
+    servo_gains_running_.store(false);
+    return;
   }
   const Request request{pending == Pending::HALT ? stop_request() : power_on_request()};
   if (!perform(request)) {
@@ -547,6 +621,13 @@ bool SerialArm::publish_poll_frames()
     if (status.status != pp::DecodeStatus::FOUND) {
       break;
     }
+    // #188: servo 7's frame is the gripper's reading, checked as a joint's. It also holds off
+    // get_gripper_value for GRIPPER_READ_PERIOD, so the request comes back only when it stops.
+    if (has_gripper_ && status.value.id == pp::GRIPPER_SERVO_ID && frame_plausible(status.value)) {
+      gripper_out_of_range_.store(-1);
+      gripper_latest_.writeFromNonRT(gripper_value_from_steps(status.value.position));
+      last_gripper_read_ = now;
+    }
     // The gripper (id 7) answers the poll too when plugged (19 Nov 2026): not a joint. A frame
     // that passed the checksum but cannot be true is left out like a corrupt one.
     const std::size_t joint{static_cast<std::size_t>(status.value.id) - 1};
@@ -625,6 +706,10 @@ bool SerialArm::ask_angles(ReplyAssembler & assembler)
       continue;
     }
     if (const std::optional<JointPositions> pose{assembler.push(chunk.data(), got)}) {
+      // A whole reply came, so the line is clear: no late reply to drain, refused or not.
+      if (!reply_acceptable(pose.value())) {
+        return false;
+      }
       // The reply arrived with the chunk that completed it, read just now (#120).
       publish_pose(pose.value(), Clock::now());
       return true;
@@ -782,7 +867,8 @@ bool SerialArm::watch_temperatures(bool new_target)
 void SerialArm::take_temperatures(const ServoTemperatures & temperatures, Clock::time_point at)
 {
   if (plausible(temperatures)) {
-    temperatures_.writeFromNonRT(temperatures);
+    ++temperature_readings_;
+    temperatures_.writeFromNonRT(TemperatureReading{temperature_readings_, temperatures});
     temperature_watchdog_.on_reply(Clock::now());
   }
   if (overheated()) {
@@ -840,9 +926,26 @@ void SerialArm::gripper_turn()
     return;
   }
   last_gripper_read_ = now;
-  if (const std::optional<std::uint8_t> value{ask_gripper()}) {
-    gripper_latest_.writeFromNonRT(value);
+  const std::optional<std::uint8_t> value{ask_gripper()};
+  if (!value.has_value()) {
+    return;
   }
+  // Without servo 7 the Atom answers 255 (FE FE 03 65 FF FA, gripper off, 23 Nov 2026): no
+  // reading, and the last one is dropped, so the gripper is not reported where it no longer is.
+  if (value.value() > GRIPPER_OPEN_VALUE) {
+    gripper_out_of_range_.store(value.value());
+    gripper_latest_.writeFromNonRT(std::nullopt);
+    return;
+  }
+  gripper_out_of_range_.store(-1);
+  gripper_latest_.writeFromNonRT(value);
+}
+
+std::uint8_t SerialArm::gripper_value_from_steps(std::uint16_t steps) noexcept
+{
+  const double value{(static_cast<double>(steps) - GRIPPER_ZERO_STEPS) / GRIPPER_STEPS_PER_VALUE};
+  // The cast cuts toward zero, as the Atom does; the clamp first keeps it in range.
+  return static_cast<std::uint8_t>(std::clamp(value, 0.0, static_cast<double>(GRIPPER_OPEN_VALUE)));
 }
 
 std::optional<std::uint8_t> SerialArm::ask_gripper()
@@ -972,6 +1075,107 @@ void SerialArm::poll_loop()
 
     wait_for_turn_end(turn_start + turn_period(sent));
   }
+}
+
+std::optional<std::uint8_t> SerialArm::read_servo_register(std::uint8_t joint, std::uint8_t address)
+{
+  const auto request{get_servo_data_request(joint, address)};
+  if (!request.has_value()) {
+    return std::nullopt;
+  }
+  for (int attempt{0}; attempt < 3; ++attempt) {
+    std::optional<std::uint8_t> value{};
+    const bool replied{perform(request.value(), [&value](positronic_protocol::ByteView rx) {
+          const auto decoded{
+            positronic_protocol::decode_ack(rx, positronic_protocol::CommandId::GET_SERVO_DATA)};
+          if (decoded.status == positronic_protocol::DecodeStatus::FOUND) {
+            value = decoded.value;
+          }
+          return ScanResult{
+          decoded.status == positronic_protocol::DecodeStatus::FOUND, decoded.consumed};
+    })};
+    if (replied && value.has_value() && value.value() != 255) {  // 255: the servo didn't answer
+      return value;
+    }
+  }
+  return std::nullopt;
+}
+
+ServoGainsResult SerialArm::apply_servo_gains(const ServoGainsTable & table)
+{
+  ServoGainsResult timeout{};
+  timeout.status = ServoGainsResult::Status::TIMEOUT;
+  if (servo_gains_running_.load()) {
+    return timeout;  // an earlier check, withdrawn on timeout, is still finishing its register
+  }
+  servo_gains_table_ = table;  // before the request: the thread reads it once it sees SERVO_GAINS
+  if (!request_and_wait(Pending::SERVO_GAINS, SERVO_GAINS_TIMEOUT)) {
+    // Withdraw the request: the thread stops before the next register (INTERRUPTED) instead
+    // of writing EPROM after activation was refused, and a later call can't race it.
+    Pending expected{Pending::SERVO_GAINS};
+    request_.compare_exchange_strong(expected, Pending::NONE);
+    return timeout;  // servo_gains_result_ isn't read: the thread may still be writing it
+  }
+  return servo_gains_result_;
+}
+
+ServoGainsResult SerialArm::check_servo_gains()
+{
+  ServoGainsResult result{};
+  for (std::size_t index{0}; index < servo_gains_table_.size(); ++index) {
+    const std::optional<ServoGains> & entry{servo_gains_table_.at(index)};
+    if (!entry.has_value()) {
+      continue;  // not in the file: the servo is left as it is
+    }
+    const ServoGains & gains{*entry};
+    const auto joint{static_cast<std::uint8_t>(index + 1)};
+    // Register address and the value wanted in it.
+    const std::array<std::pair<std::uint8_t, std::uint8_t>, 6> registers{
+      {{21, gains.p},
+        {22, gains.d},
+        {23, gains.i},
+        {24, gains.start_force},
+        {26, gains.dead_zone_cw},
+        {27, gains.dead_zone_ccw}}};
+
+    for (const auto & [address, wanted] : registers) {
+      result.joint = joint;
+      result.address = address;
+      result.expected = wanted;
+      if (request_.load() != Pending::SERVO_GAINS) {
+        result.status = ServoGainsResult::Status::INTERRUPTED;  // a halt landed
+        return result;
+      }
+      const auto before{read_servo_register(joint, address)};
+      if (!before.has_value()) {
+        result.status = ServoGainsResult::Status::NO_ANSWER;
+        return result;
+      }
+      if (before.value() == wanted) {
+        ++result.already_set;
+        continue;
+      }
+      const auto write{set_servo_data_request(joint, address, wanted)};
+      if (!write.has_value() || !perform(write.value())) {
+        result.status = ServoGainsResult::Status::NO_ANSWER;
+        return result;
+      }
+      std::this_thread::sleep_for(timing_.servo_write_settle);  // let the Atom finish the write
+      const auto after{read_servo_register(joint, address)};
+      if (!after.has_value()) {
+        result.status = ServoGainsResult::Status::NO_ANSWER;
+        return result;
+      }
+      if (after.value() != wanted) {
+        result.read = after.value();
+        result.status = ServoGainsResult::Status::MISMATCH;
+        return result;
+      }
+      ++result.written;
+    }
+  }
+  result.status = ServoGainsResult::Status::OK;
+  return result;
 }
 
 }  // namespace positronic_hardware

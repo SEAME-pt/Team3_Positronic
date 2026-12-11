@@ -53,8 +53,17 @@ ExecStartPre=-/bin/sh -c '\
 # each other. 17 is also set in the Makefile (ROS_DOMAIN_ID ?= 17), compose.yaml and
 # .devcontainer/devcontainer.json: change all four together. It's repeated here because
 # systemd can't read the Makefile. Same for the image name (NANO_IMAGE in Makefile).
+# --ulimit rtprio=99 (#186): lets the control loop and the driver's serial thread ask for
+# SCHED_FIFO. Without it the kernel answers EPERM and each logs it. Same flag in NANO_RUN.
+# CycloneDDS (#142), as in compose.yaml and the Makefile's NANO_RUN. The file is the repo's
+# docker/cyclonedds.xml, installed by `make nano-service`; it pins wlan0 by default.
+# Rollback: -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp here, then `make nano-service`.
 ExecStart=/usr/bin/docker run --rm --init --name positronic-driver \
   --network host --ipc host -e ROS_DOMAIN_ID=17 \
+  --ulimit rtprio=99 \
+  -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
+  -e CYCLONEDDS_URI=file:///etc/positronic/cyclonedds.xml \
+  --mount type=bind,src=/etc/positronic/cyclonedds.xml,dst=/etc/positronic/cyclonedds.xml,readonly \
   --device /dev/ttyTHS1 \
   positronic-runtime:nano \
   bash -c 'source /opt/ros/jazzy/setup.bash && exec sleep infinity'

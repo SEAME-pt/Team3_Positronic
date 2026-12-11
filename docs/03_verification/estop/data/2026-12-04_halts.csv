@@ -1,0 +1,7 @@
+case,trial,reason,hardware_stopped,halt_ms,rest_ms,speed_deg_s,travel_deg,heartbeat_to_halt_ms
+stop,1,STOP_SERVICE,1,109.8,306.7,5.16,0.71,10.8
+move_group,1,STOP_SERVICE,1,105.9,304.1,6.45,0.61,38.8
+limit,1,FAULT_DATA_LOST,1,24.7,,5.74,,2.4
+mission_node,1,HEARTBEAT_LOST,1,128.5,254.1,5.28,0.61,318.2
+drop_link (1),1,HEARTBEAT_LOST,1,113.2,277.5,5.09,0.61,305.8
+drop_link (2),1,HEARTBEAT_LOST,1,129.0,292.7,5.50,0.53,322.8
