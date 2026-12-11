@@ -1,0 +1,22 @@
+Waiting for an action server to become available...
+Sending goal:
+     mode: 0
+target_pose:
+  header:
+    stamp:
+      sec: 0
+      nanosec: 0
+    frame_id: g_base
+  pose:
+    position:
+      x: 0.1683
+      y: -0.0428
+      z: 0.3764
+    orientation:
+      x: -0.43534
+      y: 0.6938
+      z: -0.01436
+      w: 0.57352
+cartesian_path: []
+
+Goal was rejected.
