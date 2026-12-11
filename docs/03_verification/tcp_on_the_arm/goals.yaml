@@ -1,0 +1,25 @@
+# AI-generated (Claude, Anthropic).
+# Prompt:
+#   #200: two pose goals that place tcp at the same point, one with the gripper straight down and
+#   one tilted 30 deg, so a wrong tcp offset shows as a shift of the point between the pads on the
+#   bench. Same format as pose_error/goals.yaml, run with pose_error/tools/run_goals.py.
+#
+# The check of #200 on the arm: tcp (the point between the fingertip pads) at one point, with
+# two orientations. If the tcp offset is right, the pads stay on the same mark on the bench.
+# An error e along the gripper moves the point by about e * sin(30 deg) = e / 2.
+# Positions are metres in g_base, orientations are quaternions (x, y, z, w).
+frame_id: g_base
+link: tcp
+
+orientations:
+  # tcp z (the approach) along g_base -z: pointing down at the bench. 180 deg about x.
+  down: [1.0, 0.0, 0.0, 0.0]
+  # `down` tilted 30 deg about g_base y: Ry(30 deg) * Rx(180 deg).
+  tilted: [0.96592583, 0.0, -0.25881905, 0.0]
+
+# Above the point, 5 cm higher, pointing down: a short vertical approach to both goals.
+start: {id: S, position: [0.16, 0.0, 0.09], orientation: down}
+
+goals:
+  - {id: T1, position: [0.16, 0.0, 0.04], orientation: down}
+  - {id: T2, position: [0.16, 0.0, 0.04], orientation: tilted}

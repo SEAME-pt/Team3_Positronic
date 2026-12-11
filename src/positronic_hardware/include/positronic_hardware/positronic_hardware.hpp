@@ -41,6 +41,7 @@
 #include "positronic_hardware/echo_timeout_report.hpp"
 #include "positronic_hardware/fake_arm.hpp"
 #include "positronic_hardware/fault_code.hpp"
+#include "positronic_hardware/heartbeat_senders.hpp"
 #include "positronic_hardware/joint_limit_check.hpp"
 #include "positronic_hardware/link_watchdog.hpp"
 #include "positronic_hardware/parameters.hpp"
@@ -76,6 +77,9 @@ inline constexpr std::string_view POSE_AGE_STATE{"pose_age_s"};
 
 /// Where the safety supervisor publishes its heartbeat (#136), every check of its timer.
 inline constexpr std::string_view SUPERVISOR_HEARTBEAT_TOPIC{"/safety_supervisor/heartbeat"};
+/// The only node whose heartbeats count (ADR 0009, #209): while it is the topic's only publisher.
+/// The supervisor's name in safety_supervisor.cpp and supervised.launch.py.
+inline constexpr std::string_view SUPERVISOR_NODE{"/safety_supervisor"};
 
 class RobotSystem : public hardware_interface::SystemInterface
 {
@@ -180,6 +184,10 @@ private:
   /// the subscription to the supervisor's heartbeat. False, with the reason logged, when the
   /// check is on but the component has no ROS node to subscribe with.
   bool start_supervisor_check();
+  /// The graph timer of the dead-man check (#209): reads the publishers of
+  /// SUPERVISOR_HEARTBEAT_TOPIC and keeps whether the heartbeats count. Logs, at most once a
+  /// second, while another node publishes there. On the executor, never in read().
+  void check_supervisor_senders();
   /// on_activate's part: waits up to supervisor_timeout_ms for a heartbeat. True at once when
   /// the check is off.
   bool supervisor_allows_activation();
@@ -254,10 +262,18 @@ private:
   /// link's: the subscription callback writes it on an executor thread, read() reads it on the
   /// control loop. Empty while the check is off.
   std::optional<LinkWatchdog> supervisor_watchdog_;
+  /// Who publishes on SUPERVISOR_HEARTBEAT_TOPIC (#209, ADR 0009). The callback feeds the
+  /// watchdog only while it is EXPECTED_ONLY. Written by the graph timer, read by the
+  /// subscription: atomic, whatever executor the controller manager runs.
+  std::atomic<Senders> supervisor_senders_{Senders::NONE};
+  /// The last value check_supervisor_senders() saw, for its log: the timer's thread only.
+  Senders reported_senders_{Senders::NONE};
   /// Created once in on_init and kept until the plugin is destroyed: a subscription made again
   /// at each configure would have to be discovered again before on_activate. Declared after the
   /// watchdog, so it goes first and its callback never sees the watchdog gone.
   rclcpp::Subscription<positronic_interfaces::msg::Heartbeat>::SharedPtr heartbeat_subscription_;
+  /// Runs check_supervisor_senders(). After the members it uses, so it goes first.
+  rclcpp::TimerBase::SharedPtr supervisor_senders_timer_;
 
   // #121, last so they go first: their callbacks read the members above. Both run on the
   // node's default callback group, never at the same time, so diagnosed_ needs no atomic.

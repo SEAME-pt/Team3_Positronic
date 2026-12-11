@@ -118,6 +118,9 @@ if(BUILD_TESTING)
   target_include_directories(test_reply_assembler PRIVATE include)
   target_link_libraries(test_reply_assembler positronic_protocol::positronic_protocol)
 
+  # Pure-logic unit test for who may publish the supervisor heartbeat (#209, ADR 0009).
+  ament_add_gtest(test_heartbeat_senders test/test_heartbeat_senders.cpp)
+  target_include_directories(test_heartbeat_senders PRIVATE include)
   # Pure-logic unit test for the link watchdog (#35): no port, no thread, header-only.
   ament_add_gtest(test_link_watchdog test/test_link_watchdog.cpp)
   target_include_directories(test_link_watchdog PRIVATE include)

@@ -74,6 +74,14 @@
 // Follow-up prompt (#202, second PR review):
 //   Add: the hardware UNCONFIGURED with no command controller active (a driver still starting)
 //   still lets the supervisor resume; an activity about another hardware component is ignored.
+// Follow-up prompt (#209, ADR 0009):
+//   A mission heartbeat now counts only while heartbeat_node is the only publisher on
+//   heartbeat_topic. Set heartbeat_node to the fake's full name in the fixture. Add a second
+//   node in the test's namespace that publishes the mission heartbeat, and test: another node
+//   next to the expected one halts the arm while monitoring, with a log that names it; two nodes
+//   with the expected name halt it too; another node alone cannot activate the supervisor; once
+//   the other node leaves, the heartbeats count again and the supervisor resumes; a
+//   heartbeat_node that is not a full name fails the configure.
 
 #include <gtest/gtest.h>
 
@@ -437,6 +445,7 @@ protected:
       "/supervisor_test_" +
       std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "_" +
       testing::UnitTest::GetInstance()->current_test_info()->name();
+    ns_ = ns;
     fake_ = std::make_shared<FakeArmSide>(ns);
 
     rclcpp::NodeOptions options;
@@ -445,6 +454,8 @@ protected:
     options.append_parameter_override(
       "trajectory_action", ns + "/arm_controller/follow_joint_trajectory");
     options.append_parameter_override("heartbeat_topic", ns + "/mission/heartbeat");
+    // #209: the fake plays the mission node, so its heartbeats are the only ones that count.
+    options.append_parameter_override("heartbeat_node", ns + "/fake_arm_side");
     options.append_parameter_override("fault_topic", ns + "/dynamic_joint_states");
     // Shorter than on the arm, so the test that waits for a timeout stays quick.
     options.append_parameter_override("halt_step_timeout_ms", 200);
@@ -543,8 +554,35 @@ protected:
   /// Only on_activity's line, when it first sees the dead-link state.
   static constexpr const char * ACTIVITY_SAYS_RESTART = "restart the driver before you activate";
 
+  /// #209: a second node, `name`, in the test's namespace, that publishes the mission heartbeat
+  /// every 10 ms like the fake: a bag being played, or a second mission node. Spun by the
+  /// test's executor, so it can be removed between two lines of a test.
+  void add_other_publisher(const std::string & name)
+  {
+    other_ = std::make_shared<rclcpp::Node>(name, ns_);
+    other_publisher_ = other_->create_publisher<Heartbeat>(
+      "mission/heartbeat", rclcpp::QoS(rclcpp::KeepLast(1)).best_effort());
+    other_timer_ = other_->create_wall_timer(milliseconds{10}, [this]() {
+          other_publisher_->publish(Heartbeat{});
+    });
+    executor_.add_node(other_);
+  }
+
+  /// The node of add_other_publisher() leaves the graph, as a bag that ends does.
+  void remove_other_publisher()
+  {
+    executor_.remove_node(other_);
+    other_timer_.reset();
+    other_publisher_.reset();
+    other_.reset();
+  }
+
+  std::string ns_;
   std::shared_ptr<FakeArmSide> fake_;
   std::shared_ptr<SafetySupervisor> supervisor_;
+  rclcpp::Node::SharedPtr other_;
+  rclcpp::Publisher<Heartbeat>::SharedPtr other_publisher_;
+  rclcpp::TimerBase::SharedPtr other_timer_;
   rclcpp::executors::SingleThreadedExecutor executor_;
   std::vector<std::string> log_;
   rclcpp::Subscription<rcl_interfaces::msg::Log>::SharedPtr rosout_;
@@ -1175,6 +1213,94 @@ TEST_F(SafetySupervisorTest, ShutDownSupervisorStopsItsHeartbeat)
   EXPECT_EQ(fake_->supervisor_heartbeats, after_shutdown);
   ASSERT_FALSE(fake_->calls.empty());
   EXPECT_EQ(fake_->calls.front(), "hardware:inactive");
+}
+
+// #209, ADR 0009. The halts below come from the heartbeat timeout (300 ms) once the graph
+// timer (100 ms) has seen the other node; spin_until's 5 s is the margin for discovery and a
+// loaded runner, not a requirement.
+
+TEST_F(SafetySupervisorTest, AnotherPublisherNextToTheMissionNodeHalts)
+{
+  ASSERT_NO_FATAL_FAILURE(start_monitoring());
+  watch_log();
+
+  // A bag with /mission/heartbeat played while the mission node runs.
+  add_other_publisher("rosbag2_player");
+  ASSERT_TRUE(spin_until([this]() {
+      return stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST);
+  }));
+
+  EXPECT_EQ(fake_->calls, HALT);
+  EXPECT_EQ(supervisor_state(), State::PRIMARY_STATE_INACTIVE);
+  EXPECT_TRUE(spin_until([this]() {
+      return logged("another node publishes on the topic") && logged(ns_ + "/rosbag2_player");
+  }));
+}
+
+TEST_F(SafetySupervisorTest, TwoPublishersOfTheExpectedNodeHalt)
+{
+  ASSERT_NO_FATAL_FAILURE(start_monitoring());
+  watch_log();
+
+  // A second mission node with the same name: the supervisor cannot tell the real one.
+  add_other_publisher("fake_arm_side");
+  ASSERT_TRUE(spin_until([this]() {
+      return stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST);
+  }));
+
+  EXPECT_EQ(fake_->calls, HALT);
+  EXPECT_TRUE(spin_until([this]() {
+      return logged("two publishers of the expected node");
+  }));
+}
+
+TEST_F(SafetySupervisorTest, AnotherNodeAloneCannotActivate)
+{
+  // The expected mission node is not running; the fake, under another name, plays a bag that
+  // publishes the heartbeat. heartbeat_node is read at configure.
+  supervisor_->set_parameter(rclcpp::Parameter{"heartbeat_node", ns_ + "/mission_node"});
+  watch_log();
+  ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
+  ASSERT_TRUE(spin_until([this]() {
+      return fake_->ready() && logged("another node publishes on the topic");
+  }));
+  spin_for(milliseconds{500});  // the services are found: only the heartbeat lacks
+
+  EXPECT_EQ(supervisor_->activate().id(), State::PRIMARY_STATE_INACTIVE);
+  spin_for(milliseconds{100});
+  EXPECT_TRUE(fake_->calls.empty());  // nothing was enabled
+  EXPECT_TRUE(logged("No mission heartbeat from " + ns_ + "/mission_node"));
+}
+
+TEST_F(SafetySupervisorTest, HeartbeatsCountAgainOnceTheOtherPublisherLeaves)
+{
+  ASSERT_NO_FATAL_FAILURE(start_monitoring());
+  watch_log();
+  add_other_publisher("rosbag2_player");
+  ASSERT_TRUE(spin_until([this]() {
+      return stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST);
+  }));
+  // Refused while the other node is still there.
+  EXPECT_EQ(supervisor_->activate().id(), State::PRIMARY_STATE_INACTIVE);
+
+  // The bag ends: the fake is the only publisher again, and a person activates.
+  remove_other_publisher();
+  fake_->calls.clear();
+  ASSERT_TRUE(spin_until([this]() {
+      return try_activate();
+  }));
+  ASSERT_TRUE(spin_until([this]() {
+      return mode_is(SafetyStatus::MODE_MONITORING);
+  }));
+  EXPECT_EQ(fake_->calls, RESUME);
+  EXPECT_TRUE(logged("count again"));
+}
+
+TEST_F(SafetySupervisorTest, HeartbeatNodeMustBeAFullName)
+{
+  supervisor_->set_parameter(rclcpp::Parameter{"heartbeat_node", "mission_node"});
+
+  EXPECT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_UNCONFIGURED);
 }
 
 int main(int argc, char ** argv)
