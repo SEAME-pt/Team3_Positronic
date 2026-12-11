@@ -1,10 +1,3 @@
-<!--
-AI-generated (Claude, Anthropic).
-Prompt:
-  #200: write the evidence of the tcp check on the arm. tcp sent to one point straight down and
-  tilted 30 deg, three repeats, measured on the bench against the J1 axis; compare the T1 to T2
-  shift with the 5 mm criterion and with the shift the FK of the measured joints predicts.
--->
 # Evidence: the gripper `tcp` on the arm (#200)
 
 ## Verdict
@@ -39,8 +32,8 @@ The calliper measurement of the gripper is left to a later issue.
 - x: distance from the J1 axis, along `g_base` x. z: height of the pads above the bench.
 - y: could not be measured reliably and was typed as 0.0. The one reading taken, run 3 T2, was
   about 3.5 mm off the x axis. The FK says −3.9 mm for that stop, so they agree.
-- Three values were typed in cm by mistake (14.8, 14.4, 14.4). They are corrected to mm in the
-  CSV (148.0, 144.0, 144.0), confirmed by the operator.
+- Four values were typed in cm by mistake (14.8, 14.4, 14.6, 14.4). They are corrected to mm in
+  the CSV (148.0, 144.0, 146.0, 144.0), confirmed by the operator.
 
 ### Why a 30° tilt
 
