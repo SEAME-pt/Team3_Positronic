@@ -33,7 +33,7 @@ Our nodes in the five layers of the Module 1 reference architecture: [diagram](d
 
 | Layer | What it does here | Our nodes and parts | Runs on | Evidence |
 |---|---|---|---|---|
-| Mission | Turns a goal into a planned, collision-free trajectory | mission_node (with its node positronic_mission_moveit), move_group (MoveIt 2), rviz2, planning_scene.py, go_to_point.py | laptop | ADR 0003; `src/positronic_moveit_config/launch/move_group.launch.py:39-66`; `src/positronic_bringup/launch/mission.launch.py:88` |
+| Mission | Turns a goal into a planned, collision-free trajectory | mission_node (with its node positronic_mission_moveit), move_group (MoveIt 2), rviz2, planning_scene.py, go_to_point.py, send_goals.py | laptop | ADR 0003; `src/positronic_moveit_config/launch/move_group.launch.py:40-67`; `src/positronic_bringup/launch/mission.launch.py:88` |
 | ROS 2 middleware | Carries every topic, action and service. The only layer that crosses the network between laptop and Jetson | DDS: CycloneDDS on every machine since #231 | both | `docker/cyclonedds.xml`; §4 |
 | Hardware abstraction | ros2_control: samples the trajectory every cycle and shows the arm as command and state interfaces | controller_manager (`ros2_control_node`, 30 Hz) with arm_controller, gripper_action_controller, joint_state_broadcaster; robot_state_publisher; wrist_camera.py | Jetson | `src/positronic_bringup/config/jetson_controllers.yaml:16`; `src/positronic_bringup/launch/driver.launch.py:214-262` |
 | Real-time layer (low-latency, soft deadlines: §1) | Everything with a deadline: the control loop, the plugin's `read()` and `write()`, the serial thread that alone owns the port | positronic_hardware plugin (the driver), its SerialArm thread, positronic_protocol frames; the Atom firmware in the arm's base | Jetson, arm | §6, §7.1; `src/positronic_hardware/README.md` |
@@ -64,10 +64,11 @@ the arm runs on the Jetson, so a laptop or Wi-Fi failure cannot leave the arm un
 |---|---|---|---|---|---|---|
 | mission_node | positronic_mission | laptop | yes | `mission.launch.py`; a person configures and activates it | Serves `/mission/go_to_pose`, sends the 25 Hz mission heartbeat, serves `/mission/stop` and `/mission/reset` | `src/positronic_mission/include/positronic_mission/mission_node.hpp:74`; `src/positronic_mission/src/mission_node.cpp:121-158` |
 | positronic_mission_moveit | positronic_mission | laptop, inside mission_node's process | no: a plain node the MoveIt backend makes for `MoveGroupInterface` | mission_node | Checks the planning scene, plans, executes, stops | `src/positronic_mission/src/moveit_backend.cpp:52-54` |
-| move_group | moveit_ros_move_group | laptop | no | `move_group.launch.py` | Plans; hands the trajectory to arm_controller | `src/positronic_moveit_config/launch/move_group.launch.py:39` |
-| rviz2 | rviz2 | laptop | no | `move_group.launch.py` (`rviz:=true`) | Shows the arm; its MotionPlanning panel can send goals to move_group | `move_group.launch.py:49`; `src/positronic_moveit_config/config/moveit.rviz` |
-| planning_scene.py | positronic_moveit_config | laptop | no, one-shot | `move_group.launch.py` | Loads the bench and five walls into the planning scene, then exits | `move_group.launch.py:64`; `src/positronic_moveit_config/scripts/planning_scene.py:95` |
+| move_group | moveit_ros_move_group | laptop | no | `move_group.launch.py` | Plans (OMPL by default, Pilz since #253); hands the trajectory to arm_controller | `src/positronic_moveit_config/launch/move_group.launch.py:30-31,40` |
+| rviz2 | rviz2 | laptop | no | `move_group.launch.py` (`rviz:=true`) | Shows the arm; its MotionPlanning panel can send goals to move_group | `move_group.launch.py:50`; `src/positronic_moveit_config/config/moveit.rviz` |
+| planning_scene.py | positronic_moveit_config | laptop | no, one-shot | `move_group.launch.py` | Loads the bench and five walls into the planning scene, then exits | `move_group.launch.py:65`; `src/positronic_moveit_config/scripts/planning_scene.py:95` |
 | go_to_point.py | positronic_moveit_config | laptop | no | a person | Sends GoToPose goals from joint goals (through `/compute_fk`) | `src/positronic_moveit_config/scripts/go_to_point.py:65-66` (#229) |
+| send_goals.py | positronic_moveit_config | laptop | no, a test tool | a person | The sim-to-real goals of #53: plans with Pilz PTP, checks each plan, then executes it on move_group, without the mission node | `src/positronic_moveit_config/scripts/send_goals.py:66-69,342-351` (#253, from the code: merged after the check) |
 | `ros2_control_node`: controller_manager, arm_controller, gripper_action_controller, joint_state_broadcaster, and the hardware component positronic_arm | controller_manager, positronic_hardware | Jetson | no: the controllers and the hardware component have the ros2_control lifecycle, driven through controller_manager's services | `driver.launch.py`, the hardware component left inactive under `supervised.launch.py` | The 30 Hz control loop and the driver; one process (§7.1) | `src/positronic_bringup/launch/driver.launch.py:226-262` |
 | robot_state_publisher | robot_state_publisher | Jetson | no | `driver.launch.py` | Publishes the URDF and `/tf` from `/joint_states` | `driver.launch.py:214` |
 | thermal_park | positronic_bringup | Jetson | no | `driver.launch.py` | Parks the arm when a servo stays at 63 degC, or after `idle_park_s` without motion (off by default, #208), then calls the supervisor's stop; while it parks, `/thermal_park/parking` is true and mission_node refuses goals | `driver.launch.py:286`; `src/positronic_bringup/scripts/thermal_park.py:331,389-413` |
@@ -103,7 +104,8 @@ ros2 node list; ros2 topic list -t; ros2 action list -t; ros2 service list -t
 ```
 
 RViz and the wrist camera did not run (no display in the container, `camera:=false` is the
-default): their rows come from the code.
+default): their rows come from the code. So do send_goals.py's (#253, merged after the check), a
+test tool the node graph does not draw.
 
 ### Topics
 
@@ -135,7 +137,7 @@ are shared memory in one process, read and written once per cycle (§7.1).
 |---|---|---|---|---|
 | `/mission/go_to_pose` | `positronic_interfaces/action/GoToPose` | mission_node | a person (`ros2 action send_goal`); go_to_point.py | `mission_node.cpp:141`; `go_to_point.py:65`; `src/positronic_interfaces/action/GoToPose.action` |
 | `/move_action` | `moveit_msgs/action/MoveGroup` | move_group | positronic_mission_moveit (plan) | `moveit_backend.cpp:96` |
-| `/execute_trajectory` | `moveit_msgs/action/ExecuteTrajectory` | move_group | positronic_mission_moveit (execute) | `moveit_backend.cpp:106,146` |
+| `/execute_trajectory` | `moveit_msgs/action/ExecuteTrajectory` | move_group | positronic_mission_moveit (execute); send_goals.py | `moveit_backend.cpp:106,146`; `send_goals.py:69` |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | arm_controller | move_group (its moveit_simple_controller_manager); safety_supervisor, to cancel every goal in a halt | `src/positronic_moveit_config/config/moveit_controllers.yaml:24-34`; `safety_supervisor.cpp:219`; `safety_supervisor.yaml:13` |
 | `/gripper_action_controller/gripper_cmd` | `control_msgs/action/GripperCommand` | gripper_action_controller | move_group (moveit_simple_controller_manager) | `moveit_controllers.yaml:36-40` |
 
@@ -147,7 +149,9 @@ are shared memory in one process, read and written once per cycle (§7.1).
 | `/controller_manager/set_hardware_component_state` | `controller_manager_msgs/srv/SetHardwareComponentState` | controller_manager | safety_supervisor: inactive in a halt, active in a resume | `safety_supervisor.cpp:214` |
 | `/controller_manager/switch_controller` | `controller_manager_msgs/srv/SwitchController` | controller_manager | safety_supervisor: controllers off in a halt, on in a resume | `safety_supervisor.cpp:217`; `safety_supervisor.yaml:25` |
 | `/mission/stop`, `/mission/reset` | `positronic_interfaces/srv/StateTrigger` | mission_node | a person | `mission_node.cpp:128,134` |
-| `/get_planning_scene` | `moveit_msgs/srv/GetPlanningScene` | move_group | positronic_mission_moveit, before every goal: a goal is refused while an object of the scene is missing | `moveit_backend.cpp:188-191`; #230 |
+| `/get_planning_scene` | `moveit_msgs/srv/GetPlanningScene` | move_group | positronic_mission_moveit, before every goal: a goal is refused while an object of the scene is missing; send_goals.py, the same check | `moveit_backend.cpp:188-191`; `send_goals.py:68`; #230 |
+| `/plan_kinematic_path` | `moveit_msgs/srv/GetMotionPlan` | move_group | send_goals.py (Pilz PTP) | `send_goals.py:66` |
+| `/compute_ik` | `moveit_msgs/srv/GetPositionIK` | move_group | send_goals.py (`--solve-ik`) | `send_goals.py:67` |
 | `/compute_cartesian_path` | `moveit_msgs/srv/GetCartesianPath` | move_group | positronic_mission_moveit (GoToPose mode 1, straight line) | `moveit_backend.cpp:133` |
 | `/apply_planning_scene` | `moveit_msgs/srv/ApplyPlanningScene` | move_group | planning_scene.py, once at launch | `planning_scene.py:95` |
 | `/compute_fk` | `moveit_msgs/srv/GetPositionFK` | move_group | go_to_point.py | `go_to_point.py:66` |
@@ -370,7 +374,7 @@ A node above the hardware layer cannot tell Gazebo from the arm. What is shared 
   `/arm_controller/follow_joint_trajectory` and `/gripper_action_controller/gripper_cmd`
   (`src/positronic_bringup/config/ros2_controllers.yaml`, `jetson_controllers.yaml:16`,
   `moveit_controllers.yaml`); the same MoveIt configuration and the same robot model for MoveIt and
-  the mission node (`move_group.launch.py:18-31`, `mission.launch.py:51-58`); the same
+  the mission node (`move_group.launch.py:18-32`, `mission.launch.py:51-58`); the same
   `/joint_states`, `/tf` and camera topics.
 - **Different:** the hardware plugin (gz_ros2_control or `positronic_hardware/RobotSystem`), the
   clock (sim time), and what only the real arm has: the serial link, the temperatures, the fault code
@@ -393,6 +397,7 @@ not, and the table says how the stop cuts each one.
 | move_group | `/arm_controller/follow_joint_trajectory`, `/gripper_action_controller/gripper_cmd` | no | Not by itself: the halt cancels arm_controller's goals and switches the controllers off, so its trajectory has nowhere to go. Killing it does not stop the arm | `moveit_controllers.yaml:24-40`; `docs/03_verification/estop/README.md` |
 | rviz2 (MotionPlanning panel) | move_group's actions | no | The same as move_group | `src/positronic_moveit_config/config/moveit.rviz` |
 | thermal_park | `/arm_controller/joint_trajectory` (its park), then `/safety_supervisor/stop` | no | Parks only while the supervisor reports MONITORING; with the controllers off its park goes nowhere. A goal sent straight to arm_controller replaces its park; the stop still comes | `thermal_park.py:53-57,389-413` |
+| send_goals.py | `/execute_trajectory` → move_group, past the mission node: no parking flag, no heartbeat | no, a test tool (#53) | The same as move_group: any halt cancels arm_controller's goals and switches the controllers off. It refuses a plan faster than 15 deg/s or within 10 deg of a limit, and moves nothing with the scene objects missing; Ctrl+C cancels its goal | `send_goals.py:190,331,427-440`; `src/positronic_moveit_config/scripts/README.md` |
 | go_to_point.py | `/mission/go_to_pose` only, so every check of the mission node applies; it also moves the arm at start and on quit | no | Every stop of the mission node and the supervisor; Ctrl+C cancels its goal | `go_to_point.py:65`; `src/positronic_moveit_config/scripts/README.md` |
 | A person with the ros2 CLI | `ros2 action send_goal` to arm_controller, `ros2 topic pub /arm_controller/joint_trajectory` | n/a | The same as move_group: any halt switches the controllers off | §4 |
 
