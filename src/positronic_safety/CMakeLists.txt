@@ -74,6 +74,10 @@ if(BUILD_TESTING)
   ament_add_gtest(test_deadline_watchdog test/test_deadline_watchdog.cpp)
   target_include_directories(test_deadline_watchdog PRIVATE include)
 
+  # Pure-logic unit test for who may publish the mission heartbeat (#209, ADR 0009).
+  ament_add_gtest(test_heartbeat_senders test/test_heartbeat_senders.cpp)
+  target_include_directories(test_heartbeat_senders PRIVATE include)
+
   # Pure-logic unit test for the halt and resume order and the stay-stopped rule.
   ament_add_gtest(test_supervisor_logic test/test_supervisor_logic.cpp)
   target_include_directories(test_supervisor_logic PRIVATE include)

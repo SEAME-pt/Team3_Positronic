@@ -49,8 +49,10 @@ on the topic**.
 - **When the topic is read.** A timer on the receiver's executor reads the publishers every
   100 ms and stores the answer (topic good or not) in an atomic flag. The heartbeat callback reads
   the flag and feeds the deadline only when it is set. The callback never reads the graph.
-- **The log.** While the topic is not good, the receiver logs with `_THROTTLE` (1 s) the reason
-  and the publishers it sees, by node name.
+- **The log.** While another node is on the topic, the receiver logs with `_THROTTLE` (1 s) the
+  reason and the publishers it sees, by node name, and once when the heartbeats count again. No
+  publisher at all is left to the logs of the timeout and of a refused activate, which now give
+  the reason too.
 - **The driver's real-time path does not change.** The timer and the callback run on the
   executor; the callback feeds the watchdog as today. `read()` keeps to one atomic load and one
   clock read.

@@ -155,6 +155,13 @@
 //   With servo_gains_file set, activate writes the gains that differ before the power_on and
 //   reads them back; on an arm whose servos already hold them it writes nothing. A servo that
 //   answers 255 refuses the activate, with no power_on. Without the file no register is read.
+// Follow-up prompt (#209, ADR 0009):
+//   A supervisor heartbeat now counts only while /safety_supervisor is the only publisher on
+//   its topic. Name the stand-in supervisor safety_supervisor. Add a node that publishes the
+//   heartbeat on an executor of its own, and test: another node next to the supervisor halts an
+//   active arm with fault 4; two nodes named safety_supervisor halt it too; another node alone
+//   (the supervisor not running) cannot activate the arm; once the other node leaves, the
+//   supervisor's heartbeats count again and the arm activates.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -701,6 +708,57 @@ std::size_t find_request(
     std::distance(bytes.begin(), std::search(start, bytes.end(), frame.begin(), frame.end())));
 }
 
+/// #209: a node that publishes on HEARTBEAT_TOPIC every 20 ms, like the supervisor, on an
+/// executor and a thread of its own, so a test can make it leave the graph while the driver's
+/// executor spins: a bag being played, or a second supervisor.
+class OtherPublisher
+{
+public:
+  explicit OtherPublisher(const std::string & name)
+  : node_{std::make_shared<rclcpp::Node>(name)},
+    publisher_{node_->create_publisher<positronic_interfaces::msg::Heartbeat>(
+      std::string{HEARTBEAT_TOPIC}, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort())}
+  {
+    timer_ = node_->create_wall_timer(std::chrono::milliseconds{20}, [this]() {
+          publisher_->publish(positronic_interfaces::msg::Heartbeat{});
+    });
+    executor_.add_node(node_);
+    spinner_ = std::thread{[this]() {
+        executor_.spin();
+      }};
+  }
+
+  OtherPublisher(const OtherPublisher &) = delete;
+  OtherPublisher & operator=(const OtherPublisher &) = delete;
+
+  /// Stops its executor before the node goes, so no callback runs during the destruction.
+  ~OtherPublisher()
+  {
+    executor_.cancel();
+    spinner_.join();
+  }
+
+  /// True once the driver's subscription has matched this publisher. Waits at most 5 s.
+  bool heard()
+  {
+    const auto deadline{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
+    while (publisher_->get_subscription_count() == 0) {
+      if (std::chrono::steady_clock::now() >= deadline) {
+        return false;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+    return true;
+  }
+
+private:
+  rclcpp::Node::SharedPtr node_;
+  rclcpp::Publisher<positronic_interfaces::msg::Heartbeat>::SharedPtr publisher_;
+  rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+  std::thread spinner_;
+};
+
 class LoadRobotSystem : public ::testing::Test
 {
 protected:
@@ -736,20 +794,23 @@ protected:
 
   /// load() with an executor spun on a thread of its own, as the controller manager does it, so
   /// the component gets the node the dead-man check (#136) subscribes with. The same executor
-  /// spins a stand-in for the supervisor, which publishes a heartbeat every 20 ms, like the real
-  /// one, while beating_ is true.
-  void load_with_node(const std::string & urdf)
+  /// spins a stand-in for the supervisor, named like the real one (#209), which publishes a
+  /// heartbeat every 20 ms, like the real one, while beating_ is true. Without
+  /// `with_supervisor` there is no stand-in at all: the supervisor is not running.
+  void load_with_node(const std::string & urdf, bool with_supervisor = true)
   {
     executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
-    supervisor_ = std::make_shared<rclcpp::Node>("fake_safety_supervisor");
-    heartbeat_ = supervisor_->create_publisher<positronic_interfaces::msg::Heartbeat>(
-      std::string{HEARTBEAT_TOPIC}, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort());
-    beat_timer_ = supervisor_->create_wall_timer(std::chrono::milliseconds{20}, [this]() {
-          if (beating_) {
-            heartbeat_->publish(positronic_interfaces::msg::Heartbeat{});
-          }
-    });
-    executor_->add_node(supervisor_);
+    if (with_supervisor) {
+      supervisor_ = std::make_shared<rclcpp::Node>("safety_supervisor");
+      heartbeat_ = supervisor_->create_publisher<positronic_interfaces::msg::Heartbeat>(
+        std::string{HEARTBEAT_TOPIC}, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort());
+      beat_timer_ = supervisor_->create_wall_timer(std::chrono::milliseconds{20}, [this]() {
+            if (beating_) {
+              heartbeat_->publish(positronic_interfaces::msg::Heartbeat{});
+            }
+      });
+      executor_->add_node(supervisor_);
+    }
     load(urdf, executor_);
     spinner_ = std::thread{[this]() {
         executor_->spin();
@@ -840,6 +901,21 @@ protected:
   hardware_interface::return_type read_once()
   {
     return resource_manager_->read(clock_.now(), rclcpp::Duration::from_seconds(0.01)).result;
+  }
+
+  /// #209: read() every 30 ms, like the control loop, until it is not OK or `limit` has passed.
+  /// The last result.
+  hardware_interface::return_type read_until_halted(std::chrono::milliseconds limit)
+  {
+    const auto deadline{std::chrono::steady_clock::now() + limit};
+    hardware_interface::return_type result{read_once()};
+    while (result == hardware_interface::return_type::OK &&
+      std::chrono::steady_clock::now() < deadline)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds{30});
+      result = read_once();
+    }
+    return result;
   }
 
   /// The value a controller would see for `joint`/`interface`.
@@ -2506,6 +2582,95 @@ TEST_F(LoadRobotSystem, ALinkTimeoutKeepsItsFaultWhenTheSupervisorGoesSilentAfte
   stop_spinning();
   resource_manager_.reset();
   ::close(controller_);
+}
+
+// #209, ADR 0009: a heartbeat counts only while /safety_supervisor is the topic's only
+// publisher. The halt comes once the graph timer (100 ms) has seen the other node and the
+// 200 ms timeout has run out; the 5 s limit is the margin for discovery and a loaded runner,
+// not a requirement. The arm keeps beating all along, so only the other node can halt it.
+constexpr std::chrono::milliseconds HALT_WAIT{5000};
+/// Two periods of the graph timer: after it, the driver has read a graph that shows the other
+/// node, once its subscription has matched that node's publisher.
+constexpr std::chrono::milliseconds TWO_GRAPH_READS{200};
+
+TEST_F(LoadRobotSystem, AnotherPublisherNextToTheSupervisorHaltsTheArm)
+{
+  load_with_node(urdf_with(all_good_joints(), std::string{FAKE_BACKEND} + std::string{SUPERVISED}));
+  ASSERT_TRUE(loaded_);
+  beating_ = true;
+  ASSERT_TRUE(driver_listens());
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
+  ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
+
+  // A bag with /safety_supervisor/heartbeat played while the supervisor runs.
+  OtherPublisher bag{"rosbag2_player"};
+  EXPECT_EQ(read_until_halted(HALT_WAIT), hardware_interface::return_type::ERROR);
+  ASSERT_EQ(configure(), hardware_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(state("driver", "fault_code").value_or(std::nan("")), SUPERVISOR_LOST_FAULT);
+  // Still there: the supervisor's own heartbeats do not count, so no activate.
+  EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
+  stop_spinning();
+}
+
+TEST_F(LoadRobotSystem, TwoSupervisorsHaltTheArm)
+{
+  load_with_node(urdf_with(all_good_joints(), std::string{FAKE_BACKEND} + std::string{SUPERVISED}));
+  ASSERT_TRUE(loaded_);
+  beating_ = true;
+  ASSERT_TRUE(driver_listens());
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
+  ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
+
+  // A second supervisor left running: the driver cannot tell the real one.
+  OtherPublisher second{"safety_supervisor"};
+  EXPECT_EQ(read_until_halted(HALT_WAIT), hardware_interface::return_type::ERROR);
+  ASSERT_EQ(configure(), hardware_interface::return_type::OK);
+  EXPECT_DOUBLE_EQ(state("driver", "fault_code").value_or(std::nan("")), SUPERVISOR_LOST_FAULT);
+  stop_spinning();
+}
+
+TEST_F(LoadRobotSystem, AnotherNodeAloneCannotActivateTheArm)
+{
+  // No supervisor running; a bag plays its heartbeat.
+  load_with_node(
+    urdf_with(all_good_joints(), std::string{FAKE_BACKEND} + std::string{SUPERVISED}), false);
+  ASSERT_TRUE(loaded_);
+  OtherPublisher bag{"rosbag2_player"};
+  ASSERT_TRUE(bag.heard());
+  std::this_thread::sleep_for(TWO_GRAPH_READS);
+
+  EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
+  EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  stop_spinning();
+}
+
+TEST_F(LoadRobotSystem, SupervisorHeartbeatsCountAgainOnceTheOtherPublisherLeaves)
+{
+  load_with_node(urdf_with(all_good_joints(), std::string{FAKE_BACKEND} + std::string{SUPERVISED}));
+  ASSERT_TRUE(loaded_);
+  beating_ = true;
+  ASSERT_TRUE(driver_listens());
+  {
+    OtherPublisher bag{"rosbag2_player"};
+    ASSERT_TRUE(bag.heard());
+    // The last heartbeat that counted came before the graph timer saw the bag: the activate is
+    // refused only once the timeout has run out after it.
+    std::this_thread::sleep_for(TWO_GRAPH_READS + PAST_THE_SUPERVISOR_TIMEOUT);
+    EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
+  }
+  // The bag ended (a clean exit leaves the graph at once): the supervisor alone again. The
+  // activate waits up to the timeout for a heartbeat; ask until it accepts, at most 5 s, as the
+  // graph timer needs one period to see the bag gone.
+  hardware_interface::return_type result{hardware_interface::return_type::ERROR};
+  const auto deadline{std::chrono::steady_clock::now() + HALT_WAIT};
+  while (result != hardware_interface::return_type::OK &&
+    std::chrono::steady_clock::now() < deadline)
+  {
+    result = activate();
+  }
+  EXPECT_EQ(result, hardware_interface::return_type::OK);
+  EXPECT_EQ(read_once(), hardware_interface::return_type::OK);
+  stop_spinning();
 }
 
 TEST_F(FaultDiagnostics, ALinkTimeoutIsOnDiagnosticsAtOnceAndActivateBringsOkBack)

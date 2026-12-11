@@ -34,6 +34,10 @@ safety_supervisor:
     # and the Jetson's Wi-Fi power saving off: with power saving on, gaps of 0.2-0.4 s came
     # every few seconds.
     heartbeat_topic: /mission/heartbeat
+    # #209, ADR 0009: heartbeats count only while this node, by full name, is the topic's only
+    # publisher. The name the mission node gives itself (mission_node.cpp); a bag being played
+    # or a second node on the topic halts the arm. /heartbeat_source for the #45 campaign tool.
+    heartbeat_node: /mission_node
     heartbeat_timeout_ms: 300
 
     # driver/fault_code, as joint_state_broadcaster publishes it at the control rate (30 Hz).
