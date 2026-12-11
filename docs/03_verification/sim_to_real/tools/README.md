@@ -127,8 +127,8 @@ bash docs/03_verification/sim_to_real/tools/record_run.sh sim 1 --goal G1
 **Real arm.** **This moves the arm.** The safety protocol above first, and the 5 deg test move
 (`run_trajectory.py --first-move`) as the first goal of the session. Nobody else may use
 domain 17 during the session: `ros2 node list` must show only your nodes. MoveIt and the
-recording run on the laptop, on a wired link to the Jetson, as in
-[`../../moveit_on_the_arm/README.md`](../../moveit_on_the_arm/README.md):
+recording run on the laptop, connected to the Jetson. The session of 10 December ran on Wi-Fi.
+A wired link, as in [`../../moveit_on_the_arm/README.md`](../../moveit_on_the_arm/README.md), is steadier:
 
 ```bash
 # Jetson
