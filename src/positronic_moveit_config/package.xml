@@ -20,6 +20,7 @@
   <exec_depend>moveit_planners_ompl</exec_depend>
   <exec_depend>moveit_simple_controller_manager</exec_depend>
   <exec_depend>moveit_msgs</exec_depend>
+  <exec_depend>action_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>shape_msgs</exec_depend>
   <exec_depend>rviz2</exec_depend>
@@ -28,6 +29,7 @@
   <exec_depend>positronic_description</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>positronic_interfaces</exec_depend>
+  <exec_depend>pilz_industrial_motion_planner</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
