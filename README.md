@@ -4,9 +4,9 @@ Repository for our work at @seame-pt: ROS 2 control of a myCobot 280 (Jetson Nan
 ## Docs
 
 - [M1 plan](docs/M1_plan.md): epics, user stories and split by pairs
-- [Sprints](docs/sprints/): one file per sprint, goals, review, notes
-- [Standups](docs/standups/): one file per day, copied from the template,
-  committed to this sprint's standups branch, then merged to dev weekly.
+- [Sprints](docs/06_project_management/sprints/): one file per sprint, goals, review, notes
+- [Standups](docs/06_project_management/standups/): one file per day in `sprint_NN/`, copied from
+  the template, committed to the sprint file issue's branch, then merged to dev weekly.
 - [Build and run](docs/build.md): `make` targets, laptop and Jetson workflow
 - [Hardware specs](docs/hardware_specs/): Jetson Nano, pinouts
 - [SEA:ME 2.0](docs/seame-2.0/): the programme's modules and hardware classes

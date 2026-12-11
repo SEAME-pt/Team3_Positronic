@@ -223,7 +223,7 @@ After the sprint review, the Scrum Master:
 
 ### 2.9 Standups
 
-- After each daily, the Scrum Master writes `docs/standups/YYYY-MM-DD.md` from [`TEMPLATE.md`](standups/TEMPLATE.md) and commits it to the branch `standups-sprint-NN`, created from the sprint's standups issue.
+- After each daily, the Scrum Master writes `docs/06_project_management/standups/sprint_NN/YYYY-MM-DD.md` from [`template_standup.md`](templates/standup/template_standup.md) and commits it to the branch of the sprint file issue ("Sprint NN file: goals, daily log, review").
 - On the **last day of each week**, that branch goes to `dev` in **one PR** titled `docs(standups): sprint NN week W`, with the normal 2 approvals and squash merge.
 
 *Why: `dev` keeps its protection with no exceptions, and reviewing a week of standups at once costs a few minutes instead of a PR every day.*

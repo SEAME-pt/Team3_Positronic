@@ -1,5 +1,5 @@
-<!-- Copy to docs/standups/YYYY-MM-DD.md, fill at the end of the daily,
-     commit to the standups-sprint-NN branch (one PR per week, see CONTRIBUTING 2.9). 15 minutes of meeting, 5 of writing. -->
+<!-- Copy to docs/06_project_management/standups/sprint_NN/YYYY-MM-DD.md, fill at the end of the daily,
+     commit to the branch of the sprint file issue (one PR per week, see CONTRIBUTING 2.9). 15 minutes of meeting, 5 of writing. -->
 
 # Standup YYYY-MM-DD
 

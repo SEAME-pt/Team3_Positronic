@@ -3,7 +3,7 @@
   <img src="../../assets/brand/logo.png" width="460" alt="Team Positronic — myCobot 280 Jetson Nano">
 </p>
 
-<!-- Copy to 06_project_management/sprints/NN_sprint.md for the Monday planning; fill the review on the Friday. -->
+<!-- Copy to 06_project_management/sprints/sprint_NN.md for the Monday planning; fill the review on the Friday. -->
 
 # Templates — Sprint — Sprint template
 
@@ -68,7 +68,7 @@ Order inside the sprint: [dependencies and sequencing].
 
 ## Daily log
 
-One file per day in `../standups/`, copied from `template_standup.md`.
+One file per day in `../standups/sprint_NN/`, copied from `template_standup.md`.
 
 ## Notes for the review
 

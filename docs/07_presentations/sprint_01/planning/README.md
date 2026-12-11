@@ -55,7 +55,7 @@ Source: `present.pdf` made on claude presentations feature.
 
 ## References
 
-- [Sprint 1 plan](../../../06_project_management/sprints/01_sprint.md)
+- [Sprint 1 plan](../../../06_project_management/sprints/sprint_01.md)
 - [Serial protocol](../../../00_specs/hardware/07_serial_protocol.md) · [Command reference](../../../00_specs/hardware/08_command_reference.md)
 
 <!-- nav:auto -->
