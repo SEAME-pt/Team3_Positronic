@@ -53,7 +53,7 @@ The axes are parallel to `joint6_flange`'s. Example: the gripper pointing straig
 ### How the offset was found
 - Estimated in RViz on the gripper mesh. A temporary frame was published from `gripper_base` with `static_transform_publisher` and moved until it sat centred between the pads, seen from two angles.
 - Finger opening: closed, `gripper_controller` = −0.74 rad (the SRDF `closed` state). The pads move along an arc, so `tcp` is exact only at this opening. Fully open (`open`, 0.15 rad), the pad centre is at about y = 0.062, 8 mm closer to `gripper_base`.
-- **Status: estimate from the mesh. Calliper measurement on the gripper pending.** When it's measured, update the value here, in the four URDFs and in `test_robot_description.py`.
+- **Status: estimate from the mesh, checked on the arm (#200).** Sent to one point straight down and tilted 30°, the point between the pads moved 0.5 to 3.5 mm on the bench, under the 5 mm of the criterion: see [`tcp_on_the_arm`](../../../docs/03_verification/tcp_on_the_arm/README.md). The calliper measurement is left to a later issue. When it's measured, update the value here, in the four URDFs and in `test_robot_description.py`.
 
 ## See also
 
