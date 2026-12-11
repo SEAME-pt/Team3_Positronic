@@ -33,6 +33,10 @@
 // Follow-up prompt:
 //   Drop the test that casts 255 to CommandFault: clang-tidy (EnumCastOutOfRange) fails the
 //   strict CI on it, and the repo keeps a single documented NOLINT.
+// Follow-up prompt (#206):
+//   Test pose_in_range() and pose_within_step(), the pure checks of a get_angles reply: the
+//   exact edges (limit + margin, a step of exactly the maximum) accepted and the next double
+//   past them refused, every joint on both sides, NaN and +-inf refused on either side.
 //   Close the anonymous namespace before the TEST blocks, as the other test files do: with
 //   gtest unparsed, ament_cppcheck misreads a TEST macro inside an anonymous namespace.
 
@@ -59,6 +63,8 @@ using positronic_hardware::JointPositions;
 using positronic_hardware::LIMIT_TOLERANCE;
 using positronic_hardware::limits_valid;
 using positronic_hardware::NUM_JOINTS;
+using positronic_hardware::pose_in_range;
+using positronic_hardware::pose_within_step;
 using positronic_hardware::PositionLimits;
 using positronic_hardware::to_string;
 
@@ -275,4 +281,93 @@ TEST(JointLimitCheck, EveryFaultHasItsOwnText)
     texts.insert(to_string(fault));
   }
   EXPECT_EQ(texts.size(), faults.size());
+}
+
+// #206: the checks of a pose read from the arm.
+constexpr double MARGIN{0.05};
+constexpr double MAX_STEP{0.52};
+
+TEST(PoseInRange, ExactlyAtLimitPlusMarginIsAcceptedOnEveryJointBothSides)
+{
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    JointPositions upper{HOME};
+    upper[i] = URDF_LIMITS[i].upper + MARGIN;
+    EXPECT_TRUE(pose_in_range(upper, URDF_LIMITS, MARGIN)) << "J" << i + 1;
+    JointPositions lower{HOME};
+    lower[i] = URDF_LIMITS[i].lower - MARGIN;
+    EXPECT_TRUE(pose_in_range(lower, URDF_LIMITS, MARGIN)) << "J" << i + 1;
+  }
+}
+
+TEST(PoseInRange, TheNextDoublePastLimitPlusMarginIsRefusedOnEveryJointBothSides)
+{
+  const double inf{std::numeric_limits<double>::infinity()};
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    JointPositions upper{HOME};
+    upper[i] = std::nextafter(URDF_LIMITS[i].upper + MARGIN, inf);
+    EXPECT_FALSE(pose_in_range(upper, URDF_LIMITS, MARGIN)) << "J" << i + 1;
+    JointPositions lower{HOME};
+    lower[i] = std::nextafter(URDF_LIMITS[i].lower - MARGIN, -inf);
+    EXPECT_FALSE(pose_in_range(lower, URDF_LIMITS, MARGIN)) << "J" << i + 1;
+  }
+}
+
+TEST(PoseInRange, HomeAndTheLimitsThemselvesAreAccepted)
+{
+  EXPECT_TRUE(pose_in_range(HOME, URDF_LIMITS, MARGIN));
+  JointPositions upper{};
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    upper[i] = URDF_LIMITS[i].upper;
+  }
+  EXPECT_TRUE(pose_in_range(upper, URDF_LIMITS, 0.0));
+}
+
+TEST(PoseInRange, NanAndInfinityAreRefusedOnEveryJoint)
+{
+  const double values[]{
+    std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+    -std::numeric_limits<double>::infinity()};
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    for (const double value : values) {
+      JointPositions pose{HOME};
+      pose[i] = value;
+      EXPECT_FALSE(pose_in_range(pose, URDF_LIMITS, MARGIN)) << "J" << i + 1 << " " << value;
+    }
+  }
+}
+
+TEST(PoseWithinStep, AStepOfExactlyTheMaximumIsAcceptedTheNextDoubleIsNot)
+{
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    JointPositions up{HOME};
+    up[i] = MAX_STEP;
+    EXPECT_TRUE(pose_within_step(up, HOME, MAX_STEP)) << "J" << i + 1;
+    JointPositions down{HOME};
+    down[i] = -MAX_STEP;
+    EXPECT_TRUE(pose_within_step(down, HOME, MAX_STEP)) << "J" << i + 1;
+    up[i] = std::nextafter(MAX_STEP, 1.0);
+    EXPECT_FALSE(pose_within_step(up, HOME, MAX_STEP)) << "J" << i + 1;
+    down[i] = std::nextafter(-MAX_STEP, -1.0);
+    EXPECT_FALSE(pose_within_step(down, HOME, MAX_STEP)) << "J" << i + 1;
+  }
+}
+
+TEST(PoseWithinStep, TheSamePoseIsWithinAnyStep)
+{
+  EXPECT_TRUE(pose_within_step(HOME, HOME, 0.0));
+}
+
+TEST(PoseWithinStep, NanAndInfinityOnEitherSideAreAStepTooFar)
+{
+  const double values[]{
+    std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+    -std::numeric_limits<double>::infinity()};
+  for (std::size_t i{0}; i < NUM_JOINTS; ++i) {
+    for (const double value : values) {
+      JointPositions bad{HOME};
+      bad[i] = value;
+      EXPECT_FALSE(pose_within_step(bad, HOME, MAX_STEP)) << "J" << i + 1 << " " << value;
+      EXPECT_FALSE(pose_within_step(HOME, bad, MAX_STEP)) << "J" << i + 1 << " " << value;
+    }
+  }
 }
