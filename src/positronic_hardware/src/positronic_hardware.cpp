@@ -114,6 +114,8 @@ constexpr double to_state(FaultCode code)
 /// apart, so the throttle drops none. A relief overwritten before read() takes it is not logged:
 /// the numbers in the log show the gap.
 constexpr int RELIEF_LOG_PERIOD_MS{20};
+// #206: at most one line a second about refused get_angles replies; the count says how many.
+constexpr int REFUSAL_LOG_PERIOD_MS{1000};
 
 /// How long on_activate waits for the arm's first reply. One get_angles round trip takes a few
 /// milliseconds, so this is generous; the arm not answering at all is what it catches.
@@ -595,6 +597,8 @@ return_type RobotSystem::read(const rclcpp::Time & /*time*/, const rclcpp::Durat
   // timeout can follow the cut, and only the first fault is kept. The cause must win. Also
   // before the fault is written, so OVERHEAT is on the interface in the cycle that returns ERROR.
   const return_type temperatures{check_temperatures()};
+  // #206: in every state, so a refusal while inactive is in the log too.
+  report_refused_replies();
   // #35: a link that goes silent while active is a fault. While inactive nothing can move the
   // arm, and on_activate refuses a silent link anyway.
   const bool active{is_active()};
@@ -742,6 +746,23 @@ void RobotSystem::report_load_reliefs()
     ": joint '%s' stood still %.1f deg from its target pushing with load "
     "%d at %d degC, but where it stands is outside its URDF limits: not relieved.",
     relief->number, joint, residual_deg, relief->load, relief->celsius);
+}
+
+void RobotSystem::report_refused_replies()
+{
+  // The count only grows within a backend; a configure builds a new one that counts from 0, so
+  // any change is news, a smaller number included.
+  const std::uint64_t refused{arm_->refused_replies()};
+  if (refused == reported_refusals_) {
+    return;
+  }
+  reported_refusals_ = refused;
+  RCLCPP_WARN_THROTTLE(
+    get_logger(), *get_clock(), REFUSAL_LOG_PERIOD_MS,
+    "get_angles reply refused (%" PRIu64
+    " so far): a joint outside its URDF limits by more than the margin, or a jump from the last "
+    "pose that no repeat confirmed. Not published; counted as no reply.",
+    refused);
 }
 
 bool RobotSystem::temperatures_allow_activation()

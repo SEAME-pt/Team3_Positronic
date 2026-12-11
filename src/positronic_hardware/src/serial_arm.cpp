@@ -202,6 +202,8 @@ SerialArm::SerialArm(
   send_speed_{send_speed},
   temperature_watchdog_{guard.stale_timeout},
   relief_{relief},
+  pose_range_{
+    limits_valid(relief.range()) ? std::optional<PositionLimits>{relief.range()} : std::nullopt},
   detector_{guard.limit_c, guard.hot_for},
   has_gripper_{has_gripper}
 {
@@ -249,7 +251,33 @@ void SerialArm::publish_pose(const JointPositions & pose, Clock::time_point arri
 {
   latest_.writeFromNonRT(StampedPose{pose, arrived});
   last_pose_ = pose;
+  // A published pose, from either path, is the new reference: a jump pending confirmation is
+  // measured against an older one and starts over (#206).
+  agreeing_ = 0;
   watchdog_.on_reply(arrived);
+}
+
+bool SerialArm::reply_acceptable(const JointPositions & pose)
+{
+  // The range first and every time, the first reply after configure included: there is no last
+  // pose to compare it with, and agreeing replies never make an impossible angle possible.
+  if (pose_range_.has_value() && !pose_in_range(pose, *pose_range_, POSE_LIMIT_MARGIN_RAD)) {
+    agreeing_ = 0;
+    refused_replies_.fetch_add(1);
+    return false;
+  }
+  if (!last_pose_.has_value() || pose_within_step(pose, *last_pose_, MAX_POLL_JUMP_RAD)) {
+    return true;
+  }
+  // A jump. Counted with the replies before it when they agree, else it starts a new count.
+  const bool agrees{agreeing_ > 0 && pose_within_step(pose, candidate_, MAX_POLL_JUMP_RAD)};
+  agreeing_ = agrees ? agreeing_ + 1 : 1;
+  candidate_ = pose;
+  if (agreeing_ >= AGREEING_REPLIES) {
+    return true;  // publish_pose() clears the count
+  }
+  refused_replies_.fetch_add(1);
+  return false;
 }
 
 void SerialArm::write_angles(const JointPositions & angles)
@@ -397,6 +425,11 @@ ThreadScheduling SerialArm::request_priority(int priority)
 std::uint64_t SerialArm::echo_timeouts() const
 {
   return echo_timeouts_.load();
+}
+
+std::uint64_t SerialArm::refused_replies() const
+{
+  return refused_replies_.load();
 }
 
 std::optional<ReliefEvent> SerialArm::last_load_relief() const
@@ -673,6 +706,10 @@ bool SerialArm::ask_angles(ReplyAssembler & assembler)
       continue;
     }
     if (const std::optional<JointPositions> pose{assembler.push(chunk.data(), got)}) {
+      // A whole reply came, so the line is clear: no late reply to drain, refused or not.
+      if (!reply_acceptable(pose.value())) {
+        return false;
+      }
       // The reply arrived with the chunk that completed it, read just now (#120).
       publish_pose(pose.value(), Clock::now());
       return true;

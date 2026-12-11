@@ -59,6 +59,19 @@
 #   two hot readings, two new hot readings hot_for apart park, and a restarted driver's low
 #   number is a new reading.
 #   reading_from() reads the number of the driver's status only, None when absent or bad.
+#
+# Follow-up prompt (#208, idle park):
+#   _park() now sends through _send_park(), shared with the idle park: give the stand-ins
+#   _send_park and _park_idle_s.
+#
+# Follow-up prompt (#208, goals refused during the park):
+#   _send_park() raises /thermal_park/parking and the end of the park lowers it: give the
+#   stand-ins a _parking_publisher and check what it sent.
+#
+# Follow-up prompt (#208 review):
+#   The flag goes up before the trajectory. With a stop on its way it comes down only in
+#   _on_stopped; at once when no stop is made (_stop() returns False); and on a halt seen on
+#   the supervisor's status after the park, in case the stop's answer never comes.
 
 import importlib.util
 import os
@@ -298,28 +311,39 @@ def _node(available, enabled=True):
 
 def test_stop_calls_the_supervisor_when_it_is_there():
     node = _node(available=True)
-    MOD.ThermalPark._stop(node)
+    assert MOD.ThermalPark._stop(node) is True
     assert node._stop_client.calls == 1
     assert node.logger.warnings == []
 
 
 def test_stop_only_warns_without_a_supervisor_or_when_off():
     node = _node(available=False)
-    MOD.ThermalPark._stop(node)
+    assert MOD.ThermalPark._stop(node) is False
     assert node._stop_client.calls == 0
     assert len(node.logger.warnings) == 1
     off = _node(available=True, enabled=False)
-    MOD.ThermalPark._stop(off)
+    assert MOD.ThermalPark._stop(off) is False
     assert off._stop_client.calls == 0
 
 
-def _parking(joints, now_s, deadline_s):
+def _parking(joints, now_s, deadline_s, stop_goes_out=False):
     logger = _Logger()
     node = SimpleNamespace(
         _joints=joints, _targets=[0.0, 0.0, -2.0, 0.0, 0.0, 0.0], _tolerance_rad=0.07,
-        _deadline_s=deadline_s, _now_s=lambda: now_s, get_logger=lambda: logger, stops=[])
-    node._stop = lambda: node.stops.append(True)
+        _deadline_s=deadline_s, _now_s=lambda: now_s, get_logger=lambda: logger, stops=[],
+        _park_idle_s=None, _parking_publisher=_Publisher(), _parking_up=True,
+        _park_replaced=False)
+
+    def stop():
+        node.stops.append(True)
+        return stop_goes_out
+    node._stop = stop
+    node._end_parking = lambda: MOD.ThermalPark._end_parking(node)
     return node
+
+
+def _flags(node):
+    return [message.data for message in node._parking_publisher.sent]
 
 
 def test_check_arrival_stops_at_the_rest_pose():
@@ -327,6 +351,39 @@ def test_check_arrival_stops_at_the_rest_pose():
     MOD.ThermalPark._check_arrival(node)
     assert node.stops == [True]
     assert node._targets is None
+    # No stop is made (no supervisor): the park is over, the mission takes goals again (#208).
+    assert _flags(node) == [False]
+    assert node._parking_up is False
+
+
+def test_the_flag_stays_up_until_the_supervisor_has_stopped():
+    node = _parking(
+        _current(joint4_to_joint3=-2.0), now_s=1.0, deadline_s=10.0, stop_goes_out=True)
+    MOD.ThermalPark._check_arrival(node)
+    # The stop is on its way: lowered now, a mission goal could slip in before the halt.
+    assert _flags(node) == []
+    MOD.ThermalPark._on_stopped(node, SimpleNamespace(result=lambda: SimpleNamespace(
+        message='Halt started.')))
+    assert _flags(node) == [False]
+
+
+def test_a_halt_without_the_stop_answer_lowers_the_flag():
+    node = _parking(_current(), now_s=1.0, deadline_s=10.0)
+    node._targets = None
+    node._blocked_logged = False
+    MOD.ThermalPark._on_status(node, SimpleNamespace(mode=STOPPED))
+    assert _flags(node) == [False]
+    # Not up any more: a later halt sends nothing.
+    MOD.ThermalPark._on_status(node, SimpleNamespace(mode=STOPPED))
+    assert _flags(node) == [False]
+
+
+def test_a_halt_during_the_park_keeps_the_flag_up():
+    node = _parking(_current(), now_s=1.0, deadline_s=10.0)
+    node._blocked_logged = False
+    MOD.ThermalPark._on_status(node, SimpleNamespace(mode=STOPPED))
+    # The park still runs (its deadline ends it): the flag stays.
+    assert _flags(node) == []
 
 
 def test_check_arrival_waits_then_stops_anyway_after_the_deadline():
@@ -337,6 +394,7 @@ def test_check_arrival_waits_then_stops_anyway_after_the_deadline():
     MOD.ThermalPark._check_arrival(node)
     assert node.stops == [True]
     assert node._targets is None
+    assert _flags(node) == [False]
 
 
 class _Publisher:
@@ -350,10 +408,13 @@ class _Publisher:
 
 def _parker(joints):
     logger = _Logger()
-    return SimpleNamespace(
+    node = SimpleNamespace(
         _joints=joints, _speed_rad_s=0.078, _margin_s=5.0, _targets=None, _deadline_s=None,
         _now_s=lambda: 100.0, _publisher=_Publisher(), get_logger=lambda: logger,
-        _watch=MOD.HotWatch(63, 1.0, 60), _supervisor_mode=None, _blocked_logged=False)
+        _watch=MOD.HotWatch(63, 1.0, 60), _supervisor_mode=None, _blocked_logged=False,
+        _park_idle_s=None, _parking_publisher=_Publisher(), _parking_up=False)
+    node._send_park = lambda: MOD.ThermalPark._send_park(node)
+    return node
 
 
 def test_park_without_joint_states_sends_nothing():
@@ -361,6 +422,8 @@ def test_park_without_joint_states_sends_nothing():
     MOD.ThermalPark._park(node, 'joint5_to_joint4', 63)
     assert node._publisher.sent == []
     assert node._targets is None
+    # No park went out: the mission node keeps taking goals.
+    assert node._parking_publisher.sent == []
 
 
 def test_park_with_a_nan_position_sends_nothing():
@@ -376,6 +439,18 @@ def test_park_sends_one_trajectory_and_sets_the_deadline():
     assert len(node._publisher.sent) == 1
     duration_s = MOD.park_duration_s(_current(), node._targets, 0.078)
     assert node._deadline_s == pytest.approx(100.0 + duration_s + 5.0)
+    # The hot park raises the parking flag too: the mission node refuses goals (#208).
+    assert [message.data for message in node._parking_publisher.sent] == [True]
+
+
+def test_the_flag_goes_up_before_the_trajectory():
+    node = _parker(_current())
+    order = []
+    node._publisher = SimpleNamespace(publish=lambda message: order.append('trajectory'))
+    node._parking_publisher = SimpleNamespace(publish=lambda message: order.append('flag'))
+    MOD.ThermalPark._park(node, 'joint5_to_joint4', 63)
+    # Flag first: no instant with the park out and the mission still taking goals.
+    assert order == ['flag', 'trajectory']
 
 
 def test_cancel_lets_the_next_hot_second_park_again():
