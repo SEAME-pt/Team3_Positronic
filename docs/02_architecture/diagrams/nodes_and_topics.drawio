@@ -19,7 +19,7 @@
         <mxCell id="movegroup" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;move_group&lt;/b&gt;&lt;br&gt;MoveIt 2" vertex="1">
           <mxGeometry height="60" width="170" x="470" y="180" as="geometry" />
         </mxCell>
-        <mxCell id="gtp" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;dashed=1;" value="&lt;b&gt;go_to_point.py&lt;/b&gt;&lt;br&gt;run by a person (#229)" vertex="1">
+        <mxCell id="gtp" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;dashed=1;" value="&lt;b&gt;go_to_point.py&lt;/b&gt;&lt;br&gt;run by a person" vertex="1">
           <mxGeometry height="55" width="190" x="760" y="45" as="geometry" />
         </mxCell>
         <mxCell id="mission" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;mission_node&lt;/b&gt; (lifecycle)&lt;br&gt;positronic_mission&lt;br&gt;&lt;i&gt;+ node positronic_mission_moveit&lt;/i&gt;" vertex="1">
@@ -58,7 +58,7 @@
         <mxCell id="usb" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E6E6E6;strokeColor=#333333;fontSize=12;" value="USB wrist camera" vertex="1">
           <mxGeometry height="45" width="190" x="40" y="930" as="geometry" />
         </mxCell>
-        <mxCell id="park" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;thermal_park&lt;/b&gt;&lt;br&gt;positronic_bringup&lt;br&gt;parks at 63 °C, or when idle (#208)" vertex="1">
+        <mxCell id="park" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;fontSize=12;" value="&lt;b&gt;thermal_park&lt;/b&gt;&lt;br&gt;positronic_bringup&lt;br&gt;parks when hot or idle" vertex="1">
           <mxGeometry height="60" width="240" x="1030" y="790" as="geometry" />
         </mxCell>
         <mxCell id="legend" parent="1" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;fontSize=11;" value="&lt;b&gt;Legend&lt;/b&gt;&lt;br&gt;── topic&lt;br&gt;&lt;font color=&#39;#B85450&#39;&gt;- - -  action&lt;/font&gt;&lt;br&gt;&lt;font color=&#39;#3D5A80&#39;&gt;·······  service&lt;/font&gt;&lt;br&gt;&lt;font color=&#39;#999999&#39;&gt;&lt;b&gt;━━&lt;/b&gt;&lt;/font&gt; command/state interfaces (in-process)&lt;br&gt;══ wire (UART, USB)&lt;br&gt;dashed box: runs on demand, then exits" vertex="1">
@@ -127,7 +127,7 @@
         <mxCell id="e11" edge="1" parent="1" source="jsb" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="sup" value="/dynamic_joint_states&lt;br&gt;(fault GPIO)">
           <mxGeometry relative="1" x="-0.45" as="geometry" />
         </mxCell>
-        <mxCell id="e12" edge="1" parent="1" source="sup" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="hw" value="/safety_supervisor/heartbeat (dead-man check, #136)">
+        <mxCell id="e12" edge="1" parent="1" source="sup" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="hw" value="/safety_supervisor/heartbeat">
           <mxGeometry relative="1" x="0.35" as="geometry" />
         </mxCell>
         <mxCell id="e13" edge="1" parent="1" source="hw" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.8;exitDx=0;exitDy=0;entryX=0.6;entryY=1;entryDx=0;entryDy=0;" target="sup" value="/diagnostics">
@@ -194,7 +194,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e26" edge="1" parent="1" source="cm" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=9;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.57;exitDx=0;exitDy=0;entryX=0;entryY=0.85;entryDx=0;entryDy=0;" target="sup" value="/controller_manager/&lt;br&gt;activity (latched, #228)">
+        <mxCell id="e26" edge="1" parent="1" source="cm" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=9;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.57;exitDx=0;exitDy=0;entryX=0;entryY=0.85;entryDx=0;entryDy=0;" target="sup" value="/controller_manager/&lt;br&gt;activity (latched)">
           <mxGeometry relative="1" x="-0.5" as="geometry">
             <Array as="points">
               <mxPoint x="985" y="580" />
@@ -225,7 +225,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e30" edge="1" parent="1" source="park" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="mission" value="/thermal_park/&lt;br&gt;parking&lt;br&gt;(latched, #208)">
+        <mxCell id="e30" edge="1" parent="1" source="park" style="html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;labelBackgroundColor=#FFFFFF;fontSize=10;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="mission" value="/thermal_park/&lt;br&gt;parking&lt;br&gt;(latched)">
           <mxGeometry relative="1" x="0.58" as="geometry">
             <Array as="points">
               <mxPoint x="1287" y="805" />

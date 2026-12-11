@@ -14,11 +14,11 @@ an activate bring it back.
 stateDiagram-v2
     direction LR
     [*] --> Unconfigured
-    Unconfigured --> Inactive: configure<br/>open the port, start the serial thread,<br/>load the servo gains file
-    Inactive --> Active: activate (the supervisor's resume)<br/>checks supervisor heartbeat, link alive and gripper reply,<br/>limits, temperature, servo gains (#242)<br/>then power the servos on
-    Active --> Inactive: deactivate (supervisor halt)<br/>send stop, wait for the arm to confirm it
-    Inactive --> Unconfigured: cleanup (close the port),<br/>or an activate check failed (ERROR)
-    Active --> Unconfigured: ERROR: a refused command, overheat (3),<br/>supervisor lost (4), temperatures stale,<br/>or no stop ack in 300 ms on deactivate<br/>on_error sends a stop
+    Unconfigured --> Inactive: configure<br/>open the port, start the serial thread
+    Inactive --> Active: activate (the supervisor's resume)<br/>checks pass, then power on
+    Active --> Inactive: deactivate (supervisor halt)<br/>stop, wait for the ack
+    Inactive --> Unconfigured: cleanup,<br/>or a failed activate check
+    Active --> Unconfigured: ERROR: refused command, fault 3 or 4,<br/>stale temperatures, no stop ack<br/>on_error sends a stop
 ```
 
 Faults 1 (link silent) and 2 (tracking error) change no state: the driver latches the fault and
@@ -35,11 +35,11 @@ state: the halt runs while the node is still Active.
 stateDiagram-v2
     direction LR
     [*] --> Unconfigured
-    Unconfigured --> Inactive: configure (by the launch)<br/>subscriptions, ~/stop, clients
-    Inactive --> Active: activate (a person)<br/>resume: hardware active, then the controllers
-    Inactive --> Inactive: activate refused<br/>(the reasons below)
-    Active --> Halting: trigger: heartbeat lost, driver fault, fault data lost,<br/>~/stop (a person, or thermal_park after a park), resume failed
-    state "Halting (still ACTIVE, mode HALTING)" as Halting {
+    Unconfigured --> Inactive: configure (by the launch)
+    Inactive --> Active: activate (a person)<br/>hardware active, then the controllers
+    Inactive --> Inactive: activate refused<br/>(reasons below)
+    Active --> Halting: heartbeat lost, driver fault,<br/>~/stop, resume failed
+    state "Halting (still ACTIVE)" as Halting {
         direction LR
         [*] --> HardwareInactive
         HardwareInactive --> GoalsCancelled: cancel arm_controller goals
@@ -47,11 +47,11 @@ stateDiagram-v2
         ControllersOff --> [*]
     }
     Halting --> Inactive: deactivates itself
-    Active --> Inactive: deactivated by a person<br/>INACTIVE at once, the same halt runs (DEACTIVATED)
-    Active --> Finalized: shutdown or Ctrl+C<br/>the same halt first (DEACTIVATED)
-    Inactive --> Unconfigured: cleanup<br/>drops a halt that has not finished
+    Active --> Inactive: deactivated by a person<br/>the same halt runs
+    Active --> Finalized: shutdown or Ctrl+C<br/>the same halt first
+    Inactive --> Unconfigured: cleanup<br/>drops an unfinished halt
 ```
 
 An activate is refused, and the supervisor stays **Inactive**, when a halt is still running, after a
-halt on a dead link until the driver is restarted (#228), with no mission heartbeat or no controller
+halt on a dead link until the driver is restarted, with no mission heartbeat or no controller
 manager, or when the resume fails at once.
