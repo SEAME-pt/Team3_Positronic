@@ -19,7 +19,7 @@
 **Attendees:** [names] · **Absent:** [names or none]
 
 Sprint [N] planning ([module]): the plan for [Mon DD Mmm] to [Fri DD Mmm YYYY].
-Presentation: `07_presentations/sprint_[NN]/planning` · plan: `../sprints/[NN]_sprint.md`.
+Presentation: `07_presentations/sprint_[NN]/planning` · plan: `../sprints/sprint_[NN].md`.
 
 ## Agenda
 

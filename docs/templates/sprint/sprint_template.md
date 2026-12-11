@@ -68,7 +68,7 @@ Order inside the sprint: [dependencies and sequencing].
 
 ## Daily log
 
-One file per day in `../standups/`, copied from `template_standup.md`.
+One file per day in `../standups/sprint_NN/`, copied from `template_standup.md`.
 
 ## Notes for the review
 
