@@ -26,8 +26,8 @@ Scrum Master: Rui Moura (@ruimouradev). One owner per issue on the board.
 ## Goals
 
 The five M1 deliverables. A goal is **Yes** when its evidence is on `dev` by the review on Fri
-11 Dec with the numbers below. Otherwise it is **No**, with what is missing. Evidence is filled in
-when the PR merges.
+11 Dec with the numbers below, **Partly** when only part of it is, and **No** otherwise, with what
+is missing. Evidence is filled in when the PR merges.
 
 | Goal | Done when | Issues | Owner | Evidence | Achieved |
 |---|---|---|---|---|---|
