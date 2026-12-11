@@ -37,7 +37,7 @@ stateDiagram-v2
     [*] --> Unconfigured
     Unconfigured --> Inactive: configure (by the launch)<br/>subscriptions, ~/stop, clients
     Inactive --> Active: activate (a person)<br/>resume: hardware active, then the controllers
-    Inactive --> Inactive: activate refused: a halt still running,<br/>a halt on a dead link until the driver restarts (#228),<br/>no mission heartbeat, no controller manager,<br/>or the resume failed at once
+    Inactive --> Inactive: activate refused<br/>(the reasons below)
     Active --> Halting: trigger: heartbeat lost, driver fault, fault data lost,<br/>~/stop (a person, or thermal_park after a park), resume failed
     state "Halting (still ACTIVE, mode HALTING)" as Halting {
         direction LR
@@ -51,3 +51,7 @@ stateDiagram-v2
     Active --> Finalized: shutdown or Ctrl+C<br/>the same halt first (DEACTIVATED)
     Inactive --> Unconfigured: cleanup<br/>drops a halt that has not finished
 ```
+
+An activate is refused, and the supervisor stays **Inactive**, when a halt is still running, after a
+halt on a dead link until the driver is restarted (#228), with no mission heartbeat or no controller
+manager, or when the resume fails at once.
