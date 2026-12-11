@@ -18,7 +18,7 @@ Evidence for #218. The full chain runs on the real arm: mission node, MoveIt, dr
 | :--- | :--- |
 | Date | 30 Nov 2026, 19:36 to 19:55 (session bag start and stop) |
 | Commit | `eb360ca` (dev), on the Jetson and on the laptop |
-| Driver | `backend:=serial`: `Backend 'serial', port /dev/ttyTHS1 at 1000000 baud` (`supervised_218.log`, line 26) |
+| Driver | `backend:=serial`: `Backend 'serial', port /dev/ttyTHS1 at 1000000 baud` |
 | Supervisor | `supervised.launch.py` on the Jetson, running and active for every run |
 | MoveIt and mission node | `move_group.launch.py use_sim_time:=false` and `mission.launch.py use_sim_time:=false` on the laptop |
 | Velocity scaling | 0.3: the `joint_limits.yaml` default at `eb360ca`, which `test_mission_launch.py` checks (#214) |
@@ -71,7 +71,7 @@ The duration runs from sending the goal to the result, to the second (`data/goal
 | 2 | 19:44:40.177 | 19:44:41.720 | 4.4 °/s | ABORTED, code 4 (STOPPED) | 3 | 19:44:42.323 (+603 ms) | Goal was rejected | 0 |
 | 3 | 19:45:13.923 | 19:45:15.123 | 2.6 °/s | ABORTED, code 4 (STOPPED) | 3 | 19:45:15.620 (+497 ms) | Goal was rejected | 0 |
 
-- **Stop call issued** is when the script launched `ros2 service call`. The stop landed when the `ros2` CLI had started, 1.2–2.8 s later. **Trajectory cancelled** is that moment, from `arm_controller`'s `Got request to cancel goal` (`supervised_218.log`, lines 123, 140 and 156).
+- **Stop call issued** is when the script launched `ros2 service call`. The stop landed when the `ros2` CLI had started, 1.2–2.8 s later. **Trajectory cancelled** is that moment, from `arm_controller`'s `Got request to cancel goal`.
 - The arm was moving when the stop landed (the speed column, largest joint speed from `/joint_states`), and it was at rest about 0.5–0.6 s later.
 - **Heartbeat** is the `state` field of `/mission/heartbeat` after the stop: 3 is STOPPED. It returned to 0 (IDLE) after `/mission/reset`.
 
@@ -121,7 +121,7 @@ The hardware component is set inactive first, then `arm_controller` is deactivat
 - **One bag for the whole session**, not one per run. A `ros2 bag record` started next to an active supervisor could halt the arm by itself, so the bag was started on the Jetson (`record_session.py` of #198) before the supervisor was activated. The run times above locate each run in it.
 - **Bag topics:**
   - recorded: `/joint_states`, `/mission/heartbeat`, `/safety_supervisor/status`, `/safety_supervisor/heartbeat`, `/arm_controller/controller_state`, `/dynamic_joint_states` and `/diagnostics`
-  - not recorded: `/rosout`. The Jetson launch log (`supervised_218.log`) and `move_group.log` replace it.
+  - not recorded: `/rosout`. The logs replaced it (not inclused in git).
 - **Kill output:** `kill_run1.txt`, the goal output of kill run 1, is empty. The CSV, the Jetson log and the bag cover that run.
 - **Before pose A**, the arm was moved out of its folded pose with one trajectory sent straight to `arm_controller`. MoveIt refused the folded start pose (`CheckStartStateCollision`, joint1–joint3 in contact in the model).
 
@@ -136,9 +136,8 @@ The hardware component is set inactive first, then `arm_controller` is deactivat
 
 | File | What it is |
 | :--- | :--- |
-| `data/supervised_218.log` | Jetson launch log: driver, controllers, supervisor |
 | `data/halts_218.csv` | `halt_latency.py`, one line per supervisor halt |
-| `data/goals/` | Output of each goal and service call, the run times, `stop_run.sh`, `kill_run.sh`, `move_group.log` |
+| `data/goals/` | Output of each goal and service call, the run times, `stop_run.sh`, `kill_run.sh` |
 | Session bag | Not in the repo: Vinicius keeps it, ask him to verify the Test 2 numbers. 19:36:25 to 19:55:20, `session.txt` with the topics |
 
 <!-- nav:auto -->
