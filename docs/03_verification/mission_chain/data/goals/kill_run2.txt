@@ -1,0 +1,26 @@
+Waiting for an action server to become available...
+Sending goal:
+     mode: 0
+target_pose:
+  header:
+    stamp:
+      sec: 0
+      nanosec: 0
+    frame_id: g_base
+  pose:
+    position:
+      x: 0.0865
+      y: -0.1505
+      z: 0.3764
+    orientation:
+      x: -0.1308
+      y: 0.80856
+      z: -0.23656
+      w: 0.52265
+cartesian_path: []
+
+Goal accepted with ID: 95bacef351154c47bb1f4c1e83141648
+
+Feedback:
+    stage: executing
+
