@@ -72,17 +72,17 @@ Outside the slot: simulation or fake backend.
 
 ## Daily log
 
-One file per day in docs/standups/:
-- [2026-10-19](../standups/2026-10-19.md)
-- [2026-10-20](../standups/2026-10-20.md)
-- [2026-10-21](../standups/2026-10-21.md)
-- [2026-10-22](../standups/2026-10-22.md)
-- [2026-10-23](../standups/2026-10-23.md)
-- [2026-10-26](../standups/2026-10-26.md)
-- [2026-10-27](../standups/2026-10-27.md)
-- [2026-10-28](../standups/2026-10-28.md)
-- [2026-10-29](../standups/2026-10-29.md)
-- [2026-10-30](../standups/2026-10-30.md)
+One file per day in `../standups/sprint_01/`:
+- [2026-10-19](../standups/sprint_01/2026-10-19.md)
+- [2026-10-20](../standups/sprint_01/2026-10-20.md)
+- [2026-10-21](../standups/sprint_01/2026-10-21.md)
+- [2026-10-22](../standups/sprint_01/2026-10-22.md)
+- [2026-10-23](../standups/sprint_01/2026-10-23.md)
+- [2026-10-26](../standups/sprint_01/2026-10-26.md)
+- [2026-10-27](../standups/sprint_01/2026-10-27.md)
+- [2026-10-28](../standups/sprint_01/2026-10-28.md)
+- [2026-10-29](../standups/sprint_01/2026-10-29.md)
+- [2026-10-30](../standups/sprint_01/2026-10-30.md)
 
 ## Notes for the review
 
