@@ -25,8 +25,8 @@ black canvas, orange `#E86A10` / red `#D93829`, Helvetica bold.
 
 | Template | When | Copy to |
 | :--- | :--- | :--- |
-| [sprint/sprint_template.md](sprint/sprint_template.md) | **Monday**, before the planning: the sprint plan; the review table is filled on the Friday. | `06_project_management/sprints/NN_sprint.md` |
-| [standup/template_standup.md](standup/template_standup.md) | **Every working day**, 09:30 standup (15 min). | `06_project_management/standups/YYYY-MM-DD.md` |
+| [sprint/sprint_template.md](sprint/sprint_template.md) | **Monday**, before the planning: the sprint plan; the review table is filled on the Friday. | `06_project_management/sprints/sprint_NN.md` |
+| [standup/template_standup.md](standup/template_standup.md) | **Every working day**, 09:30 standup (15 min). | `06_project_management/standups/sprint_NN/YYYY-MM-DD.md` |
 | [meeting/planning_template.md](meeting/planning_template.md) | **Monday** sprint planning minutes (Scrum Master = chair and scribe). | `06_project_management/meetings/MTG-…-planning.md` |
 | [meeting/retro_template.md](meeting/retro_template.md) | **Friday** review & retrospective minutes. | `06_project_management/meetings/MTG-…-retro.md` |
 | [presentation/presentation_template.tex](presentation/presentation_template.tex) | Sprint planning (Monday) and review & retrospective (Friday) decks. | `07_presentations/sprint_NN/{planning,review}/present.tex` |
