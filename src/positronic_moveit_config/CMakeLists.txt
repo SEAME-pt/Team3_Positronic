@@ -10,7 +10,7 @@ project(positronic_moveit_config)
 find_package(ament_cmake REQUIRED)
 
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
-install(PROGRAMS scripts/planning_scene.py scripts/go_to_point.py
+install(PROGRAMS scripts/planning_scene.py scripts/go_to_point.py scripts/send_goals.py
   DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
@@ -28,6 +28,8 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_mission_launch test/test_mission_launch.py TIMEOUT 60)
   # The terminal client of the mission node, against a fake action server (#207).
   ament_add_pytest_test(test_go_to_point test/test_go_to_point.py TIMEOUT 120)
+  # The Pilz PTP goal sender of #53, against a fake move_group.
+  ament_add_pytest_test(test_send_goals test/test_send_goals.py TIMEOUT 120)
 
   # The mission chain on the fake arm: one goal OK, one stopped mid-motion, issue #104
   # Isolated: a ROS_DOMAIN_ID of its own, so it cannot reach the Jetson (#144).
