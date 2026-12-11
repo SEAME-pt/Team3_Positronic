@@ -10,6 +10,9 @@ three times on 4 December for #236, with CycloneDDS, and
 [After the halt](#after-the-halt-servo-1-goes-on-to-the-last-target-236) says why J1 goes on
 after every halt.
 
+On 10 December the seven cases of #52 ran once more on the arm, in front of members of the
+team, on `dev` with CycloneDDS on both machines: [Live rehearsal](#live-rehearsal-10-december).
+
 In every trial J1 moves 20 deg out from where it stands (about 1 deg) and back, at about
 5 deg/s, and the fault comes 1.5 s after the move is sent. In the two bad-data cases the script
 moves J1 itself, by steps of 0.17 deg at 30 Hz.
@@ -174,7 +177,8 @@ trial).
   The script saw nothing from the Jetson, said that nothing had stopped the arm, and ended with
   exit code 2. `drop_link.py` now keeps the routes of the interface from before the cut and,
   when nothing comes back from the Jetson, says which are missing and that what the arm did is
-  not known from the laptop. That change was not run on the arm. The second trial passed.
+  not known from the laptop. On 10 December it ran on the arm and the network came back, so the
+  path for missing routes did not run. The second trial passed.
 
 ## With CycloneDDS, 4 December (#231)
 
@@ -287,6 +291,38 @@ move to the old goal before it takes a goal behind it, with acceleration 0 or 15
   again) and two bytes are refused. So the fix wrote the acceleration, then the low byte of the
   goal.
 
+## Live rehearsal, 10 December
+
+The seven cases of #52 once, the mission node twice: 8 trials. The driver-killed case (#236) did
+not run. `dev` at f66b735, built on the laptop and on the Jetson, CycloneDDS with
+`docker/cyclonedds.xml` on both, `ROS_DOMAIN_ID` 52, `thermal_park:=false`, no serial tap, the
+Enter given by the runner. The driver wrote the servo gains of `servo_gains.yaml` (#160) at
+activate: the trials of 3 and 4 December had the factory gains. The hottest servo was at 42 to
+43 degC.
+
+| Case | n | Exit code | Halt decided | Arm at rest | Travel from the fault | Travel after the halt | Supervisor at the end |
+|---|---|---|---|---|---|---|---|
+| Stop command | 1 | 0 | 55 | 365 | 1.06 | 0.62 | STOPPED, STOP_SERVICE |
+| `move_group` killed, then a stop command | 1 | 0 | 17 after the stop | 297 after the stop | 0.61 from the stop | 0.61 | STOPPED, STOP_SERVICE |
+| Mission node killed | 2 | 0 | 554, 375 | 720, 642 | 3.07, 2.55 | 0.79, 0.71 | STOPPED, HEARTBEAT_LOST |
+| Link down for 5 s | 1 | 0 | 304 after the last heartbeat | 328 after the halt | 2.72 | 0.61 | STOPPED, HEARTBEAT_LOST |
+| Bad data: J1 commanded to 173 deg | 1 | 0 | 45 | not measured, no tap. Last `/joint_states` at 45 | 0.44 up to the last `/joint_states` | not measured | STOPPED, FAULT_DATA_LOST |
+| Bad data: NaN | 1 | 0 | dropped in 4 | no halt | 0.88 | no halt | MONITORING |
+| Supervisor killed | 1 | 0 | 521 | not measured, no tap. Last `/joint_states` at 488 | 2.38 up to the last `/joint_states` | not measured | killed by the script |
+
+- Outside the values of 3 and 4 December: halt decided for the stop (55, against 4 to 51),
+  `move_group` (17 after the stop, against 4 to 5), the mission node (554 and 375, against 280
+  to 313) and the limit (45, against 9 to 38); the arm at rest in one mission node trial (720,
+  against 518 to 702); the travel from the fault for the mission node (3.07 and 2.55, against
+  1.93 to 2.46), the link (2.72, against 2.11 to 2.64), the NaN (0.88, against 0.43 to 0.79) and
+  the supervisor (2.38 up to the last `/joint_states`, against 2.46 on 4 December). One or two
+  trials of each, with another build and other servo gains: no cause is drawn from them.
+- On the Jetson, `halt_latency.py` puts the two mission node halts 317 and 309 ms after the
+  last heartbeat, for a timeout of 300. In the bag, the last heartbeat was sent 36 and 29 ms
+  before the kill and reached the Jetson about 150 and 40 ms later than the median of its run:
+  in trial 1 the Wi-Fi delivered the last heartbeats in bursts. So the halt came later from the
+  kill, not the log line.
+
 ## How a trial runs
 
 1. The driver is stopped and the arm is sent to the rest pose with pymycobot, at speed 8.
@@ -328,6 +364,7 @@ python3 scripts/fault/stop.py
 | `2026-12-04_cyclonedds.txt`, `2026-12-04_cyclonedds_halts.csv` | The trials with CycloneDDS, as the two files above. |
 | `2026-12-03_stop_on_wire.csv` | The stop frame on the serial tap for the mission node, supervisor and limit trials: the last send before it, the end of its ack, when servo 1 stood still within one step and how far it went. |
 | `2026-12-04_driver_killed.txt`, `2026-12-04_driver_killed_halts.csv` | The three driver-killed trials: the lines the script printed, and the lines of `halt_latency.py`. There `halt_ms` counts up to STOPPED, after the three requests of 500 ms. |
+| `2026-12-10_live.txt`, `2026-12-10_live_halts.csv` | The live rehearsal of 10 December, as the two files of 4 December (a `case` and a `trial` column first in the halts). |
 
 The bags, the driver logs, the taps and the table per trial of the bound (#236) are evidence
 for the pull request, not for the repository.
@@ -347,11 +384,13 @@ laptop, with CycloneDDS, once before the arm and once after, with the warnings r
 the runs on the arm, and once more on 6 December with the version here, changed after a
 review: exit code 0 each time.
 
-- The route check of `drop_link.py` was run neither here nor on the arm.
+- The route check of `drop_link.py` did not run here. On the arm on 10 December the network
+  came back, so the path for missing routes ran nowhere.
 - The wait for the refusal in `bad_data.py` (`REFUSE_S`, 0.5 s): the limit case ran again with
   it, with `backend:=fake`, and ended with exit code 0, "Command refused" 8 ms after the bad
-  command. The other path, the script stopping the arm when no refusal comes in time, ran
-  nowhere: the driver refuses on the arm and with `backend:=fake`. `refused()` is unit-tested.
+  command. On the arm on 10 December: 45 ms. The other path, the script stopping the arm when no
+  refusal comes in time, ran nowhere: the driver refuses on the arm and with `backend:=fake`.
+  `refused()` is unit-tested.
 
 ## Not measured
 
@@ -361,10 +400,11 @@ review: exit code 0 each time.
   to rest on the tap: after the kill nothing asks the Atom for its servos.
 - Why servo 1 comes to rest nearer its goal in some trials than in others (9 to 15 steps at
   5 deg/s), and the travel after a halt of J2 to J6: J2 to J4 carry the arm's weight.
-- The travel after a halt and the bound with other servo gains than the factory ones, such as
-  those of #160, and with the arm stretched out or a load in the gripper: every trial ran with
-  the arm upright.
-- The limit and NaN cases with CycloneDDS. The mission node and supervisor cases ran with it on
+- The bound with other servo gains than the factory ones, such as those of #160 (the travel
+  after a halt with those gains is in the live rehearsal, from ROS, one or two trials per case),
+  and with the arm stretched out or a load in the gripper: every trial ran with the arm upright.
+- The limit and NaN cases with CycloneDDS, but for one trial each in the live rehearsal. The
+  mission node and supervisor cases ran with it on
   3 December, ten trials each, in the timing budget of #127: the times within a few ms of Fast
   DDS. Servo 1 went on more than one step after the stop frame in 3 of the 10 mission node
   trials (8 of 10 with Fast DDS), and in one supervisor trial servo 1 moved 4 steps 1.82 to
