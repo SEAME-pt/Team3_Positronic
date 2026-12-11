@@ -14,7 +14,8 @@
 #   from the URDF and a numeric IK with restarts. Print one table row per goal. This picks the
 #   goals; MoveIt in Gazebo is still the real check (collisions with the meshes are not here).
 #   After G12 was REJECTED in Gazebo: also refuse a goal whose every solution is near a
-#   singularity, where KDL (Jacobian-based, 50 ms a try) does not converge.
+#   singularity, where KDL (Jacobian-based, 50 ms a try) does not converge. Print one progress
+#   line per goal on stderr: the check takes about a minute.
 """
 Offline reachability check of the #44 goals, from the URDF (no ROS, numpy only).
 
@@ -264,7 +265,7 @@ def smallest_singular_value(chain, q):
 
 
 def check(chain, start, goals, box, clearance=DEFAULT_CLEARANCE_M, restarts=DEFAULT_RESTARTS,
-          seed=SEED):
+          seed=SEED, progress=None):
     """
     Check the start and every goal. Return [(goal, joints, lowest, margin, singular)].
 
@@ -273,12 +274,14 @@ def check(chain, start, goals, box, clearance=DEFAULT_CLEARANCE_M, restarts=DEFA
     the lowest checked origin above the bench top (m), margin the smallest distance of a joint to
     its limit (rad), both for that solution. singular is the largest, over all the solutions
     found, of the smallest singular value of the Jacobian: how far the best of them is from a
-    singularity.
+    singularity. progress(goal id), when given, is called as each goal starts.
     """
     rng = np.random.default_rng(seed)
     rows = []
     reference = np.zeros(chain.dof)
     for goal in [start] + list(goals):
+        if progress is not None:
+            progress(goal.id)
         found = solutions(chain, goal, box, clearance, rng, restarts)
         if not found:
             rows.append((goal, None, None, None, None))
@@ -343,7 +346,14 @@ def main(argv=None):
     except (OSError, KeyError, ValueError, ET.ParseError, yaml.YAMLError) as exc:
         print(f'error: {exc}', file=sys.stderr)
         return 2
-    rows = check(chain, start, goals, box, args.clearance, args.restarts)
+    total = len(goals) + 1
+    done = []
+
+    def progress(goal_id):
+        done.append(goal_id)
+        print(f'checking {goal_id} ({len(done)}/{total})...', file=sys.stderr, flush=True)
+
+    rows = check(chain, start, goals, box, args.clearance, args.restarts, progress=progress)
     print(report(rows, args.min_singular))
     failed = failures(rows, args.min_singular)
     print()
