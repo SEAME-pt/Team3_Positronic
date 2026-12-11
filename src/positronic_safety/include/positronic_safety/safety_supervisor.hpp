@@ -41,6 +41,7 @@
 #include "positronic_interfaces/msg/heartbeat.hpp"
 #include "positronic_interfaces/msg/safety_status.hpp"
 #include "positronic_safety/deadline_watchdog.hpp"
+#include "positronic_safety/heartbeat_senders.hpp"
 #include "positronic_safety/supervisor_logic.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
@@ -60,7 +61,9 @@ namespace positronic_safety
 ///
 /// Triggers: the ~/stop service, no mission heartbeat for heartbeat_timeout_ms, a
 /// driver/fault_code other than 0, no usable fault code for fault_timeout_ms, and a person
-/// deactivating the supervisor.
+/// deactivating the supervisor. A mission heartbeat counts only while heartbeat_node is the only
+/// publisher on heartbeat_topic (ADR 0009, #209): a bag being played or a second node there
+/// cannot keep the arm alive.
 ///
 /// This class only talks to ROS. What to do next is decided by SupervisorLogic, and "too long
 /// ago" by DeadlineWatchdog; both are tested without ROS. Every callback runs on one thread
@@ -136,6 +139,8 @@ private:
     /// Controllers a halt deactivates: every controller that writes a command interface.
     std::vector<std::string> controllers_to_stop;
     std::string heartbeat_topic;
+    /// The only node whose heartbeats count, by full name (ADR 0009).
+    std::string heartbeat_node;
     /// Where joint_state_broadcaster publishes every state interface, the driver gpio included.
     std::string fault_topic;
     std::string fault_gpio;
@@ -189,6 +194,14 @@ private:
   /// request cannot be sent: true or false is what the logic must be told.
   std::optional<bool> send(const Order & order);
 
+  /// on_configure's part of the heartbeat check: the subscription, fed only while
+  /// check_senders() allows it, and the timer that runs check_senders() (ADR 0009, #209).
+  void start_heartbeat_check(const rclcpp::QoS & qos);
+
+  /// The graph timer (#209): reads the publishers of heartbeat_topic and keeps whether the
+  /// heartbeats count. Logs, at most once a second, while another node publishes there.
+  void check_senders();
+
   /// Called when the logic moved to another mode.
   void on_mode_changed();
 
@@ -216,6 +229,10 @@ private:
   Config config_{};
   SupervisorLogic logic_{};
   DeadlineWatchdog heartbeat_watchdog_{std::chrono::milliseconds{0}};
+  /// Who publishes on heartbeat_topic, read every SENDERS_CHECK_PERIOD (#209). A heartbeat feeds
+  /// heartbeat_watchdog_ only while it is EXPECTED_ONLY. Same thread as the subscription: no
+  /// atomic.
+  Senders senders_{Senders::NONE};
   DeadlineWatchdog fault_watchdog_{std::chrono::milliseconds{0}};
   /// Counts the wait for the answer to the request in flight.
   DeadlineWatchdog step_watchdog_{std::chrono::milliseconds{0}};
@@ -244,6 +261,8 @@ private:
   SwitchClient::SharedPtr switch_client_;
   TrajectoryClient::SharedPtr trajectory_client_;
   rclcpp::TimerBase::SharedPtr timer_;
+  /// Runs check_senders().
+  rclcpp::TimerBase::SharedPtr senders_timer_;
 
   // halt_before_exit() (#136). exit_requested_ and the three under exit_mutex_ are shared with
   // the signal thread; exit_halt_started_ is the executor thread's alone.

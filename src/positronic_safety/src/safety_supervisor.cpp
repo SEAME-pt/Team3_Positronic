@@ -66,6 +66,22 @@ static_assert(matches(Status::REASON_FAULT_DATA_LOST, Reason::FAULT_DATA_LOST));
 static_assert(matches(Status::REASON_DEACTIVATED, Reason::DEACTIVATED));
 static_assert(matches(Status::REASON_RESUME_FAILED, Reason::RESUME_FAILED));
 
+/// How often the publishers of the heartbeat topic are read (ADR 0009, #209). A new publisher
+/// stops the heartbeats counting at most this much after the graph shows it.
+constexpr milliseconds SENDERS_CHECK_PERIOD{100};
+/// At most one line this often while another node publishes on the heartbeat topic.
+constexpr int SENDERS_LOG_PERIOD_MS{1000};
+
+/// The publishers' node names, for a log line: "/mission_node, /rosbag2_player".
+std::string join(const std::vector<std::string> & names)
+{
+  std::string joined;
+  for (const std::string & name : names) {
+    joined += joined.empty() ? name : ", " + name;
+  }
+  return joined;
+}
+
 /// How long `watchdog` has been silent at `now`, in ms, for a log line. -1 when it was never
 /// fed.
 std::int64_t silence_ms(const DeadlineWatchdog & watchdog, DeadlineWatchdog::Clock::time_point now)
@@ -93,6 +109,9 @@ SafetySupervisor::SafetySupervisor(const rclcpp::NodeOptions & options)
     "controllers_to_stop",
     std::vector<std::string>{"arm_controller", "forward_position_controller"});
   declare_parameter<std::string>("heartbeat_topic", "/mission/heartbeat");
+  // #209, ADR 0009: the only node whose heartbeats count, by full name. The mission node's name
+  // in mission_node.cpp; heartbeat_source.py (#45) needs /heartbeat_source here.
+  declare_parameter<std::string>("heartbeat_node", "/mission_node");
   declare_parameter<std::string>("fault_topic", "/dynamic_joint_states");
   // FAULT_GPIO and FAULT_STATE in positronic_hardware.hpp.
   declare_parameter<std::string>("fault_gpio", "driver");
@@ -139,6 +158,15 @@ bool SafetySupervisor::read_parameters()
   config_.controllers_to_start = get_parameter("controllers_to_start").as_string_array();
   config_.controllers_to_stop = get_parameter("controllers_to_stop").as_string_array();
   read_name("heartbeat_topic", config_.heartbeat_topic);
+  read_name("heartbeat_node", config_.heartbeat_node);
+  if (!config_.heartbeat_node.empty() && config_.heartbeat_node.front() != '/') {
+    RCLCPP_ERROR(
+      get_logger(),
+      "Parameter 'heartbeat_node' must be a full node name such as /mission_node, "
+      "it is '%s'.",
+      config_.heartbeat_node.c_str());
+    valid = false;
+  }
   read_name("fault_topic", config_.fault_topic);
   read_name("fault_gpio", config_.fault_gpio);
   read_name("fault_interface", config_.fault_interface);
@@ -163,6 +191,7 @@ SafetySupervisor::CallbackReturn SafetySupervisor::on_configure(
     logic_.need_driver_restart();
   }
   heartbeat_watchdog_ = DeadlineWatchdog{config_.heartbeat_timeout};
+  senders_ = Senders::NONE;
   fault_watchdog_ = DeadlineWatchdog{config_.fault_timeout};
   fault_code_ = std::numeric_limits<double>::quiet_NaN();
   driver_reason_.clear();
@@ -171,10 +200,7 @@ SafetySupervisor::CallbackReturn SafetySupervisor::on_configure(
   // next one is already on its way. Best effort also matches the mission node's publisher (a
   // reliable subscription would get nothing from it).
   const rclcpp::QoS newest_only = rclcpp::QoS(rclcpp::KeepLast(1)).best_effort();
-  heartbeat_subscription_ = create_subscription<Heartbeat>(
-    config_.heartbeat_topic, newest_only, [this](const Heartbeat & /*message*/) {
-      heartbeat_watchdog_.feed(Clock::now());
-    });
+  start_heartbeat_check(newest_only);
   fault_subscription_ = create_subscription<DynamicJointState>(
     config_.fault_topic, newest_only, [this](const DynamicJointState & message) {
       on_joint_states(message);
@@ -243,8 +269,9 @@ SafetySupervisor::CallbackReturn SafetySupervisor::on_activate(
   }
   if (heartbeat_watchdog_.expired(Clock::now())) {
     RCLCPP_ERROR(
-      get_logger(), "No mission heartbeat on '%s'. Start and activate the mission node first.",
-      config_.heartbeat_topic.c_str());
+      get_logger(),
+      "No mission heartbeat from %s on '%s' (%s). Start and activate the mission node first.",
+      config_.heartbeat_node.c_str(), config_.heartbeat_topic.c_str(), to_string(senders_));
     return CallbackReturn::FAILURE;
   }
   if (!hardware_client_->service_is_ready() || !switch_client_->service_is_ready()) {
@@ -287,6 +314,7 @@ SafetySupervisor::CallbackReturn SafetySupervisor::on_cleanup(
       to_string(logic_.mode()));
   }
   timer_.reset();
+  senders_timer_.reset();
   heartbeat_subscription_.reset();
   fault_subscription_.reset();
   diagnostics_subscription_.reset();
@@ -466,9 +494,9 @@ void SafetySupervisor::check()
   }
   if (heartbeat_watchdog_.expired(now)) {
     RCLCPP_ERROR(
-      get_logger(), "No mission heartbeat for %" PRId64 " ms (limit %" PRId64 " ms).",
-      silence_ms(heartbeat_watchdog_, now),
-      static_cast<std::int64_t>(config_.heartbeat_timeout.count()));
+      get_logger(), "No mission heartbeat from %s for %" PRId64 " ms (limit %" PRId64 " ms; %s).",
+      config_.heartbeat_node.c_str(), silence_ms(heartbeat_watchdog_, now),
+      static_cast<std::int64_t>(config_.heartbeat_timeout.count()), to_string(senders_));
     begin_halt(Reason::HEARTBEAT_LOST);
   } else if (fault_watchdog_.expired(now)) {
     RCLCPP_ERROR(
@@ -543,6 +571,50 @@ std::optional<bool> SafetySupervisor::send(const Order & order)
       break;
   }
   return std::nullopt;
+}
+
+void SafetySupervisor::start_heartbeat_check(const rclcpp::QoS & qos)
+{
+  heartbeat_subscription_ = create_subscription<Heartbeat>(
+    config_.heartbeat_topic, qos, [this](const Heartbeat & /*message*/) {
+      // #209: only while heartbeat_node is the topic's only publisher. Anything else leaves the
+      // deadline to run out, and the arm halts.
+      if (senders_ == Senders::EXPECTED_ONLY) {
+        heartbeat_watchdog_.feed(Clock::now());
+      }
+    });
+  check_senders();
+  senders_timer_ = create_wall_timer(SENDERS_CHECK_PERIOD, [this]() {
+        check_senders();
+  });
+}
+
+void SafetySupervisor::check_senders()
+{
+  const std::vector<rclcpp::TopicEndpointInfo> publishers =
+    get_publishers_info_by_topic(config_.heartbeat_topic);
+  std::vector<std::string> nodes;
+  nodes.reserve(publishers.size());
+  for (const rclcpp::TopicEndpointInfo & publisher : publishers) {
+    nodes.push_back(full_node_name(publisher.node_namespace(), publisher.node_name()));
+  }
+  const Senders senders = classify_senders(nodes, config_.heartbeat_node);
+  const auto refused = [](Senders value) {
+      return value == Senders::OTHER_PUBLISHER || value == Senders::EXPECTED_TWICE;
+    };
+  if (refused(senders)) {
+    // No publisher at all is left to the heartbeat timeout's own log.
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), SENDERS_LOG_PERIOD_MS,
+      "Mission heartbeats on '%s' do not count: %s (publishers: %s). Only %s may publish there.",
+      config_.heartbeat_topic.c_str(), to_string(senders), join(nodes).c_str(),
+      config_.heartbeat_node.c_str());
+  } else if (senders == Senders::EXPECTED_ONLY && refused(senders_)) {
+    RCLCPP_INFO(
+      get_logger(), "Mission heartbeats on '%s' count again: only %s publishes there.",
+      config_.heartbeat_topic.c_str(), config_.heartbeat_node.c_str());
+  }
+  senders_ = senders;
 }
 
 void SafetySupervisor::on_mode_changed()

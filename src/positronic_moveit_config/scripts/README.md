@@ -12,7 +12,7 @@
   <a href="../test/README.md"><b>Forward &#8594;</b></a>
 </p>
 
-Two helpers: one teaches MoveIt the workcell that the robot is bolted into, the other sends the mission node a point typed in the terminal.
+Three helpers: one teaches MoveIt the workcell that the robot is bolted into, the other sends the mission node a point typed in the terminal, and the third runs the sim-to-real goals of #53 through MoveIt with Pilz PTP.
 
 ## Files in this folder
 
@@ -20,6 +20,7 @@ Two helpers: one teaches MoveIt the workcell that the robot is bolted into, the 
 | :--- | :--- | :--- |
 | `go_to_point.py` | Terminal jog tool for the mission node (#207) | Goes to a jog zero, then asks for x y z in centimetres from it, refuses a point not strictly inside the work box, and sends each one to `/mission/go_to_pose` with one fixed orientation, by a straight line (mode 1) or free planning (mode 0). Prints each result code. Ctrl-C during a move cancels it; on quit the arm goes to all joints at 0. See [go_to_point.py](#go_to_pointpy) below. |
 | `planning_scene.py` | `planning_scene_loader` node, run once per launch | Reads `config/planning_scene.yaml` and sends the bench, four walls and roof to `/apply_planning_scene` as a diff. It retries until the service is available, accepts `scene_file`, `remove` and `timeout_sec` parameters, and exits after reporting success or failure. With `remove:=true` it deletes the same objects. |
+| `send_goals.py` | Sim-to-real goal sender with Pilz PTP (#53) | Reads `goals.yaml` (pose goals of `tcp` in `g_base`). `--solve-ik` prints the IK joints of every goal; `--plan-only` plans home → goal → home, checks each plan and prints a digest, without moving; `--goal NAME` **moves the arm**: home, the goal from exactly home, back home, each plan checked (10° inside the limits, ≤ 15°/s) before it runs. Talks to `move_group` directly and is not a lifecycle node: it is a test tool like #37's `run_trajectory.py`. |
 
 The launch file starts it automatically with `planning_scene:=true`. The same YAML drives the collision checks in the guard, so a goal refused in RViz is also refused on hardware.
 
@@ -63,6 +64,47 @@ x y z cm from zero [straight line] (q quits): line off   # switch to free planni
 x y z cm from zero [free planning] (q quits): -1.5, 0, 2.25
 x y z cm from zero [free planning] (q quits): q          # to all joints at 0, then exit
 ```
+
+## send_goals.py
+
+> **Safety: `--goal` moves the arm**, three times per run: to home, to the goal and back to home.
+> On the real arm, follow the safety protocol of
+> [`jtc_on_the_arm`](../../../docs/03_verification/jtc_on_the_arm/README.md) first: two people,
+> one with a hand on the power plug for the whole session, bench clear, and the 5 deg test move
+> (`run_trajectory.py --first-move`) as the first goal of the session. `--solve-ik` and
+> `--plan-only` never move the arm.
+>
+> Every plan is checked before it runs: every point at least 10° inside the URDF limits, no joint
+> faster than 15°/s (the most the real arm follows, #33), no NaN or infinite value, and the plan
+> ends on the goal. A refused plan sends nothing. The speed is set by the script: velocity and
+> acceleration scaling 1.0, the team's speed of #247 (`joint_limits.yaml`, peak 0.26 rad/s =
+> 14.9°/s). Ctrl-C during a move cancels it; Ctrl-C between moves sends nothing more.
+
+Runs the sim-to-real goals of #53 through MoveIt with the Pilz PTP planner. The same start and
+goal always give the same plan, so every run, in Gazebo or on the arm, gets the same commanded
+route. It talks to `move_group` directly and is not a lifecycle node: like #37's
+`run_trajectory.py`, it is a test tool that runs only during a sim-to-real session.
+
+It needs `move_group` and `planning_scene.py` running, with Gazebo or the driver, on the same
+`ROS_DOMAIN_ID`. Without the #42 scene objects it refuses to move.
+
+```bash
+source install/setup.bash
+GOALS=docs/03_verification/sim_to_real/tools/goals.yaml
+ros2 run positronic_moveit_config send_goals.py --goals $GOALS --solve-ik         # IK joints, no motion
+ros2 run positronic_moveit_config send_goals.py --goals $GOALS --plan-only        # plan + digest, no motion
+ros2 run positronic_moveit_config send_goals.py --goals $GOALS --goal G1          # MOVES THE ARM
+```
+
+1. **`--solve-ik`:** asks `/compute_ik` once per goal, from the goal's `seed`, and prints its
+   `ik_joints` to paste into `goals.yaml` after checking them. It warns when a joint travels
+   more than 120° and when J5 does not move in any goal.
+2. **`--plan-only`:** plans home → goal → home for every goal and prints a digest of each plan.
+   Two runs with the same digests show the route repeats.
+3. **`--goal NAME`:** current pose → home, home → goal starting from exactly home, a 2 s hold,
+   goal → home. A goal without `ik_joints` is refused.
+
+Exit code 0 when everything succeeded, 1 when something failed, 2 for bad input.
 
 ### Straight line or free planning
 

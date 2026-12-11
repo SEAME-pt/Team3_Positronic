@@ -1,0 +1,31 @@
+Waiting for an action server to become available...
+Sending goal:
+     mode: 0
+target_pose:
+  header:
+    stamp:
+      sec: 0
+      nanosec: 0
+    frame_id: g_base
+  pose:
+    position:
+      x: 0.1479
+      y: 0.0909
+      z: 0.3764
+    orientation:
+      x: -0.67115
+      y: 0.4695
+      z: 0.21012
+      w: 0.53383
+cartesian_path: []
+
+Goal accepted with ID: 7eded99a5b8d4c70969b145e8a9f32ec
+
+Feedback:
+    stage: executing
+
+Result:
+    success: false
+code: 4
+
+Goal finished with status: ABORTED

@@ -131,6 +131,11 @@ constexpr double RAD_TO_DEG{180.0 / 3.14159265358979323846};
 /// How often the component's node looks for a new fault to put on /diagnostics at once (#121).
 /// The supervisor halts on the code; the reason follows within this.
 constexpr std::chrono::milliseconds FAULT_WATCH_PERIOD{50};
+/// #209, ADR 0009: how often the publishers of the supervisor's heartbeat topic are read. A new
+/// publisher stops the heartbeats counting at most this much after the graph shows it.
+constexpr std::chrono::milliseconds SENDERS_CHECK_PERIOD{100};
+/// At most one line this often while another node publishes on that topic.
+constexpr int SENDERS_LOG_PERIOD_MS{1000};
 
 /// Logs a refused check (#34) as "<what>: joint '<name>' = <rad> rad (<deg> deg), <fault>
 /// [<lower>, <upper>] rad.", the joint name and value the issue asks for.
@@ -280,13 +285,24 @@ bool RobotSystem::start_supervisor_check()
   heartbeat_subscription_ = node->create_subscription<positronic_interfaces::msg::Heartbeat>(
     std::string{SUPERVISOR_HEARTBEAT_TOPIC}, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort(),
     [this](const positronic_interfaces::msg::Heartbeat & /*message*/) {
+      // #209: only while the supervisor is the topic's only publisher. A bag being played or a
+      // second node there leaves the deadline to run out, and read() halts the arm.
+      if (supervisor_senders_.load() != Senders::EXPECTED_ONLY) {
+        return;
+      }
       // When it arrived on this machine's steady clock, not the stamp it carries: a clock that
       // jumps, or sim time, cannot fake or hide a heartbeat.
       supervisor_watchdog_->on_reply(LinkWatchdog::Clock::now());
     });
+  check_supervisor_senders();
+  supervisor_senders_timer_ = node->create_wall_timer(SENDERS_CHECK_PERIOD, [this]() {
+        check_supervisor_senders();
+  });
   RCLCPP_INFO(
-    get_logger(), "Dead-man check on: the arm halts after %d ms without a heartbeat on %s.",
-    config_.supervisor_timeout_ms, std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str());
+    get_logger(),
+    "Dead-man check on: the arm halts after %d ms without a heartbeat on %s from %s alone.",
+    config_.supervisor_timeout_ms, std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str(),
+    std::string{SUPERVISOR_NODE}.c_str());
   return true;
 }
 
@@ -653,15 +669,52 @@ bool RobotSystem::supervisor_allows_activation()
     if (LinkWatchdog::Clock::now() >= deadline) {
       RCLCPP_ERROR(
         get_logger(),
-        "No heartbeat from the safety supervisor on %s for %d ms; not activating. Activate the "
-        "supervisor, which asks for this activate, or set supervisor_timeout_ms:=0 for a run "
+        "No heartbeat from the safety supervisor on %s for %d ms (%s); not activating. Activate "
+        "the supervisor, which asks for this activate, or set supervisor_timeout_ms:=0 for a run "
         "without it.",
-        std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str(), config_.supervisor_timeout_ms);
+        std::string{SUPERVISOR_HEARTBEAT_TOPIC}.c_str(), config_.supervisor_timeout_ms,
+        to_string(supervisor_senders_.load()));
       return false;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
   return true;
+}
+
+void RobotSystem::check_supervisor_senders()
+{
+  const rclcpp::Node::SharedPtr node{get_node()};
+  const std::string topic{SUPERVISOR_HEARTBEAT_TOPIC};
+  const std::string expected{SUPERVISOR_NODE};
+  const std::vector<rclcpp::TopicEndpointInfo> publishers{
+    node->get_publishers_info_by_topic(topic)};
+  std::vector<std::string> nodes;
+  nodes.reserve(publishers.size());
+  for (const rclcpp::TopicEndpointInfo & publisher : publishers) {
+    nodes.push_back(full_node_name(publisher.node_namespace(), publisher.node_name()));
+  }
+  const Senders senders{classify_senders(nodes, expected)};
+  supervisor_senders_.store(senders);
+  const auto refused = [](Senders value) {
+      return value == Senders::OTHER_PUBLISHER || value == Senders::EXPECTED_TWICE;
+    };
+  if (refused(senders)) {
+    // No publisher at all is normal while the supervisor is stopped: read() and on_activate
+    // already say when that matters.
+    std::string names;
+    for (const std::string & name : nodes) {
+      names += names.empty() ? name : ", " + name;
+    }
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), SENDERS_LOG_PERIOD_MS,
+      "Supervisor heartbeats on %s do not count: %s (publishers: %s). Only %s may publish there.",
+      topic.c_str(), to_string(senders), names.c_str(), expected.c_str());
+  } else if (senders == Senders::EXPECTED_ONLY && refused(reported_senders_)) {
+    RCLCPP_INFO(
+      get_logger(), "Supervisor heartbeats on %s count again: only %s publishes there.",
+      topic.c_str(), expected.c_str());
+  }
+  reported_senders_ = senders;
 }
 
 bool RobotSystem::supervisor_silent() const
