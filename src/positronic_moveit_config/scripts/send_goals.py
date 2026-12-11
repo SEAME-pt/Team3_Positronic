@@ -20,6 +20,9 @@
 #   /execute_trajectory. Nothing moves if the #42 scene objects are missing. Ctrl-C during a
 #   move cancels it.
 #   Then: scaling 1.0/1.0, the team's speed after #247, instead of 0.3/0.2.
+#   Then (PR review): after Ctrl-C, say "canceled" only when move_group accepted the cancel
+#   and the result is CANCELED; a refused cancel or no result points to the e-stop. A Ctrl-C
+#   outside a move (or a second one) no longer claims that nothing is running.
 """
 Run the sim-to-real goals of #53 through MoveIt with Pilz PTP.
 
@@ -42,6 +45,8 @@ import sys
 import time
 import xml.etree.ElementTree as ElementTree
 
+from action_msgs.msg import GoalStatus
+from action_msgs.srv import CancelGoal
 from ament_index_python.packages import get_package_share_directory
 from moveit_msgs.action import ExecuteTrajectory
 from moveit_msgs.msg import (Constraints, JointConstraint, MoveItErrorCodes,
@@ -420,16 +425,36 @@ class MoveGroupClient(Node):
             raise Failed(f'the execution ended with MoveIt error {code}')
 
     def _cancel(self, goal_future):
-        """Ctrl-C with a goal out: cancel it once accepted, and say what happened."""
+        """
+        Ctrl-C with a goal out: cancel it once accepted, and say what happened.
+
+        "Canceled" only once move_group accepted the cancel and the goal's result says so: a
+        refused cancel, or a cancel with no result, may leave the arm moving.
+        """
         if goal_future is None:
             return 'Ctrl-C: nothing was sent'
         print('\nCtrl-C: canceling the move...', flush=True)
         if not self._spin_until(goal_future, CANCEL_TIMEOUT_S) or \
                 not goal_future.result().accepted:
             return 'Ctrl-C: the move was not accepted; check the arm is still'
-        cancel_future = goal_future.result().cancel_goal_async()
+        handle = goal_future.result()
+        cancel_future = handle.cancel_goal_async()
         if not self._spin_until(cancel_future, CANCEL_TIMEOUT_S):
             return f'Ctrl-C: no answer to the cancel in {CANCEL_TIMEOUT_S} s: use the e-stop'
+        # A refused cancel shows as a return code (rclcpp servers) or as no goal in
+        # goals_canceling with ERROR_NONE (rclpy servers): check both.
+        answer = cancel_future.result()
+        if answer.return_code != CancelGoal.Response.ERROR_NONE or not answer.goals_canceling:
+            return (f'Ctrl-C: move_group refused the cancel (code {answer.return_code}, '
+                    f'{len(answer.goals_canceling)} goals canceling): if the arm is still '
+                    'moving, use the e-stop')
+        result_future = handle.get_result_async()
+        if not self._spin_until(result_future, CANCEL_TIMEOUT_S):
+            return (f'Ctrl-C: cancel accepted, but no result in {CANCEL_TIMEOUT_S} s: check the '
+                    'arm is still, or stop it with the e-stop')
+        if result_future.result().status != GoalStatus.STATUS_CANCELED:
+            return (f'Ctrl-C: the move ended with status {result_future.result().status}, not '
+                    'canceled: check the arm is still')
         return 'Ctrl-C: the move was canceled'
 
     def plan_and_run(self, label, goal_joints, start=None):
@@ -575,7 +600,10 @@ def main(argv=None):
         print(f'Stopped: {exc}')
         return EXIT_FAILED
     except KeyboardInterrupt:
-        print('\nInterrupted between moves: nothing is running. Check the arm is still.')
+        # A Ctrl-C while planning, during the hold, or a second one while a move is being
+        # canceled: a move may still be running.
+        print('\nInterrupted: a move may still be running. Check the arm is still, or stop it '
+              'with the e-stop.')
         return EXIT_FAILED
     finally:
         node.destroy_node()

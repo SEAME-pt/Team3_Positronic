@@ -14,6 +14,9 @@
 #   test_go_to_point.py does: a run sends three Pilz PTP requests and runs three plans; a plan
 #   too fast, a failed execution or a missing scene object stop it; --plan-only and --solve-ik
 #   never execute; no move_group has its own message; Ctrl-C during a move sends the cancel.
+#   Then (PR review): the failure paths of the cancel: move_group refuses it, accepts it but
+#   the move ends another way, accepts it with no result in time; and a Ctrl-C outside a move
+#   does not claim that nothing is running.
 """
 Check send_goals.py: what it refuses, what it asks MoveIt for, and what it runs.
 
@@ -60,6 +63,10 @@ CANCEL_WAIT_S = 10.0
 # Ctrl-C comes this long after an execution starts, so SIGINT lands while the script waits idle
 # for the result, as a person's Ctrl-C does (the same margin as test_go_to_point.py).
 SIGINT_DELAY_S = 0.5
+# With cancel='slow' the result comes this long after the cancel; the test waits only
+# SHORT_CANCEL_S for it, so it sees no result. 1.5 s of margin either way.
+SLOW_RESULT_S = 2.0
+SHORT_CANCEL_S = 0.5
 
 GOALS_TEXT = """
 frame: g_base
@@ -344,16 +351,22 @@ class FakeMoveGroup:
 
     plan_speed=None answers plans at their average speed; a number sets every velocity.
     execute[i] says how execution i ends ('ok', 'abort', 'until_cancel'); later ones are 'ok'.
+    cancel says how a cancel is answered: 'accept' (then the move ends CANCELED), 'reject',
+    'finish' (accepted, but the move ends SUCCEEDED) or 'slow' (accepted, result after
+    SLOW_RESULT_S).
     ik=None fails every IK request. scene drops the ids in `missing`.
     """
 
-    def __init__(self, plan_speed=None, execute=(), ik=GOAL_JOINTS, missing=()):
+    def __init__(self, plan_speed=None, execute=(), ik=GOAL_JOINTS, missing=(),
+                 cancel='accept'):
         self.plan_speed = plan_speed
         self.steps = list(execute)
         self.ik = ik
         self.missing = set(missing)
         self.plans, self.executions, self.ik_requests = [], [], []
         self.cancels = 0
+        self.cancel = cancel
+        self.cancel_refused = threading.Event()
         self.context = rclpy.Context()
         rclpy.init(context=self.context, signal_handler_options=SignalHandlerOptions.NO)
         self.node = rclpy.create_node('fake_move_group', context=self.context)
@@ -406,6 +419,9 @@ class FakeMoveGroup:
 
     def on_cancel(self, _):
         self.cancels += 1
+        if self.cancel == 'reject':
+            self.cancel_refused.set()
+            return CancelResponse.REJECT
         return CancelResponse.ACCEPT
 
     def on_execute(self, goal_handle):
@@ -417,9 +433,19 @@ class FakeMoveGroup:
             time.sleep(SIGINT_DELAY_S)
             os.kill(os.getpid(), signal.SIGINT)
             deadline = time.monotonic() + CANCEL_WAIT_S
-            while not goal_handle.is_cancel_requested and time.monotonic() < deadline:
+            while not (goal_handle.is_cancel_requested or self.cancel_refused.is_set()) and \
+                    time.monotonic() < deadline:
                 time.sleep(0.01)
-            goal_handle.canceled() if goal_handle.is_cancel_requested else goal_handle.abort()
+            if not goal_handle.is_cancel_requested:
+                goal_handle.abort()  # refused or never asked: the move goes on, then fails
+            elif self.cancel == 'finish':
+                goal_handle.succeed()
+                result.error_code.val = MoveItErrorCodes.SUCCESS
+                return result
+            else:
+                if self.cancel == 'slow':
+                    time.sleep(SLOW_RESULT_S)
+                goal_handle.canceled()
             result.error_code.val = MoveItErrorCodes.PREEMPTED
             return result
         if step == 'abort':
@@ -531,6 +557,47 @@ def test_ctrl_c_during_a_move_sends_the_cancel(script, move_group, goals_file, c
     assert move_group.cancels == 1
     assert len(move_group.executions) == 2
     assert 'the move was canceled' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('move_group', [{'execute': ['ok', 'until_cancel'], 'cancel': 'reject'}],
+                         indirect=True)
+def test_a_refused_cancel_points_to_the_e_stop(script, move_group, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1']) == 1
+    assert move_group.cancels == 1
+    out = capsys.readouterr().out
+    assert 'refused the cancel' in out and 'e-stop' in out
+    assert 'the move was canceled' not in out
+
+
+@pytest.mark.parametrize('move_group', [{'execute': ['ok', 'until_cancel'], 'cancel': 'finish'}],
+                         indirect=True)
+def test_a_move_that_ends_another_way_is_not_called_canceled(
+        script, move_group, goals_file, capsys):
+    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1']) == 1
+    out = capsys.readouterr().out
+    assert 'not canceled: check the arm is still' in out
+    assert 'the move was canceled' not in out
+
+
+@pytest.mark.parametrize('move_group', [{'execute': ['ok', 'until_cancel'], 'cancel': 'slow'}],
+                         indirect=True)
+def test_a_cancel_without_a_result_points_to_the_e_stop(script, move_group, goals_file, capsys):
+    script.CANCEL_TIMEOUT_S = SHORT_CANCEL_S
+    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1']) == 1
+    out = capsys.readouterr().out
+    assert 'cancel accepted, but no result' in out and 'e-stop' in out
+    assert 'the move was canceled' not in out
+
+
+def test_ctrl_c_outside_a_move_does_not_claim_nothing_runs(
+        script, move_group, goals_file, monkeypatch, capsys):
+    def interrupted(*_):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(script, 'run_goal', interrupted)
+    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1']) == 1
+    out = capsys.readouterr().out
+    assert 'a move may still be running' in out and 'e-stop' in out
+    assert 'nothing is running' not in out
 
 
 @pytest.mark.parametrize('args', [
