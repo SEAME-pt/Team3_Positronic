@@ -1,0 +1,4 @@
+At time 1796067686.252072057
+- Translation: [0.179, -0.039, 0.368]
+- Rotation: in Quaternion (xyzw) [-0.434, 0.721, 0.005, 0.540]
+- Rotation: in RPY (radian) [-2.304, 0.899, -1.634]
