@@ -449,13 +449,13 @@ def run(args):
             return 0
         for goal in goals:
             if on_arm:
+                if not cool_enough():
+                    print('Stopped by the operator.')
+                    return 0
                 if not monitoring():
                     print('The supervisor is not MONITORING: the run stops here. After a halt: '
                           f'check the arm, {ACTIVATE_COMMAND}, then go on with --only.')
                     return 1
-                if not cool_enough():
-                    print('Stopped by the operator.')
-                    return 0
             print(f'{goal.label}: to the start pose {start.id}...', flush=True)
             result = move(start)
             if result != RESULT_OK:
