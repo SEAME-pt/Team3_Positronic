@@ -29,8 +29,8 @@
 #   and no goal after it; a rejected goal exits 1; a goal still running at the timeout is
 #   canceled, the server's answer is in the log, and it exits 1; Ctrl+C (SIGINT) while a goal
 #   runs cancels it and exits 130; SIGTERM between two goals sends no further goal and exits
-#   130; a cancel the server refuses is logged as refused, not accepted. Run it in the dev
-#   container:
+#   130; a cancel the server refuses is logged as refused, not accepted; Ctrl+C while it waits
+#   for a server that never comes exits 130 within a second. Run it in the dev container:
 #   python3 -m pytest -q docs/03_verification/rt_profile/tools/bench
 
 """Tests for goals_node.py (#293) against a fake arm_controller, in another process."""
@@ -50,8 +50,8 @@ T2 = os.path.join(HERE, '..', '..', '..', 'jtc_on_the_arm', 'trajectories', 'T2.
 # Generous: the fake server and goals_node each start rclpy and discover each other.
 START_TIMEOUT = 20.0
 # Domains 30 to 99, never 17 (the arm's), inside the 0 to 101 ROS 2 gives as safe on Linux. The
-# start depends on the pid, seven apart for the seven tests, so two runs don't meet.
-DOMAINS = itertools.count(30 + os.getpid() % 10 * 7)
+# start depends on the pid, eight apart for the eight tests, so two runs don't meet.
+DOMAINS = itertools.count(30 + os.getpid() % 8 * 8)
 
 
 def serve(mode, events_path):
@@ -268,6 +268,18 @@ def test_a_refused_cancel_is_logged_as_refused(server, goals_node):
     assert statuses(log) == [(1, 'timeout')]
     cancel = [line for line in log_lines(log) if line.startswith('cancel 1 ')]
     assert len(cancel) == 1 and 'refused' in cancel[0] and 'may still run' in cancel[0]
+
+
+def test_ctrl_c_while_waiting_for_the_server_exits_at_once(goals_node):
+    """Check SIGINT before any server shows up exits 130 in under a second, no goal sent."""
+    process, log = goals_node('--period', '0.5', '--duration', '2.0')
+    time.sleep(2.0)  # rclpy started and waiting for the server
+    assert process.poll() is None
+    start = time.monotonic()
+    process.send_signal(signal.SIGINT)
+    assert process.wait(timeout=5) == 130
+    assert time.monotonic() - start < 1.0  # was up to 15 s, the end of wait_for_server
+    assert not os.path.exists(log)
 
 
 if __name__ == '__main__':

@@ -171,9 +171,13 @@ def main():
     node = rclpy.create_node('goals_node_124')
     client = ActionClient(node, FollowJointTrajectory, '/arm_controller/follow_joint_trajectory')
     try:
-        if not client.wait_for_server(timeout_sec=15.0):
-            print('no action server', file=sys.stderr)
-            return 1
+        # Short waits, so a Ctrl+C before the server shows up is seen at once, not after 15 s.
+        end = time.monotonic() + 15.0
+        while not client.wait_for_server(timeout_sec=SPIN_SLICE):
+            check_stop()
+            if time.monotonic() >= end:
+                print('no action server', file=sys.stderr)
+                return 1
         with open(args.log, 'a', buffering=1) as log:
             return run(node, client, goal, args, log)
     except KeyboardInterrupt:

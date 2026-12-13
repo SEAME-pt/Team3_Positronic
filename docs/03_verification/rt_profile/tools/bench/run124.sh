@@ -78,8 +78,11 @@ case "$V" in
   # cancels the running goal (in the foreground the trap would wait for the 10 minutes).
   H) python3 "$HERE/goals_node.py" --trajectory "$TR/T2.yaml" --period 23 --duration "$DUR" \
        --log "$OUT/goals.txt" > "$OUT/goals_out.txt" 2>&1 & gpid=$!; pids+=("$gpid")
-     wait "$gpid" \
-       || echo "goals_node.py stopped early (exit $?): $(tail -n 2 "$OUT/goals_out.txt" | tr '\n' ' ')" ;;
+     wait "$gpid"; rc=$?
+     # A signal to this script ends wait with 128+n while goals_node still cancels: wait again.
+     while kill -0 "$gpid" 2>/dev/null; do wait "$gpid"; rc=$?; done
+     [ "$rc" -eq 0 ] \
+       || echo "goals_node.py stopped early (exit $rc): $(tail -n 2 "$OUT/goals_out.txt" | tr '\n' ' ')" ;;
   *) echo "unknown variant $V"; exit 1 ;;
 esac
 sleep 20
