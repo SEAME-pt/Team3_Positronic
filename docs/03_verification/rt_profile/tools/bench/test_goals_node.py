@@ -23,12 +23,14 @@
 #   Write a pytest suite for goals_node.py (#293) against a fake arm_controller action server
 #   run in its own process, on a domain of its own and on localhost only. The fake server
 #   succeeds, aborts the second goal, rejects, or keeps the goal running until it is canceled
-#   while it publishes feedback at 1 kHz, and writes each goal and cancel it sees to a file.
+#   while it publishes feedback at 1 kHz (or refuses the cancel), and writes each goal and
+#   cancel it sees to a file.
 #   Cover: every goal succeeds and the exit code is 0; an aborted goal stops the loop with exit 1
 #   and no goal after it; a rejected goal exits 1; a goal still running at the timeout is
 #   canceled, the server's answer is in the log, and it exits 1; Ctrl+C (SIGINT) while a goal
 #   runs cancels it and exits 130; SIGTERM between two goals sends no further goal and exits
-#   130. Run it in the dev container:
+#   130; a cancel the server refuses is logged as refused, not accepted. Run it in the dev
+#   container:
 #   python3 -m pytest -q docs/03_verification/rt_profile/tools/bench
 
 """Tests for goals_node.py (#293) against a fake arm_controller, in another process."""
@@ -47,9 +49,9 @@ GOALS_NODE = os.path.join(HERE, 'goals_node.py')
 T2 = os.path.join(HERE, '..', '..', '..', 'jtc_on_the_arm', 'trajectories', 'T2.yaml')
 # Generous: the fake server and goals_node each start rclpy and discover each other.
 START_TIMEOUT = 20.0
-# Domains 30 to 95, never 17 (the arm's), inside the 0 to 101 ROS 2 gives as safe on Linux. The
-# start depends on the pid, six apart for the six tests, so two runs don't meet.
-DOMAINS = itertools.count(30 + os.getpid() % 11 * 6)
+# Domains 30 to 99, never 17 (the arm's), inside the 0 to 101 ROS 2 gives as safe on Linux. The
+# start depends on the pid, seven apart for the seven tests, so two runs don't meet.
+DOMAINS = itertools.count(30 + os.getpid() % 10 * 7)
 
 
 def serve(mode, events_path):
@@ -77,14 +79,14 @@ def serve(mode, events_path):
 
     def on_cancel(_handle):
         event('cancel')
-        return CancelResponse.ACCEPT
+        return CancelResponse.REJECT if mode == 'refuse-cancel' else CancelResponse.ACCEPT
 
     def execute(handle):
         with lock:
             count[0] += 1
             n = count[0]
         event(f'goal {n}')
-        if mode == 'hang':
+        if mode in ('hang', 'refuse-cancel'):
             # Feedback as fast as it goes: a Ctrl+C then lands while rclpy takes a message.
             feedback = FollowJointTrajectory.Feedback()
             while not handle.is_cancel_requested:
@@ -256,6 +258,16 @@ def test_sigterm_between_goals_sends_no_further_goal(server, goals_node):
     assert log_lines(log)[-2:] == ['goals_node interrupted at goal 1', 'goals_node end goals 1']
     time.sleep(3.0)  # one period: goal 2 would have reached the server by now
     assert 'goal 2' not in events(path)
+
+
+def test_a_refused_cancel_is_logged_as_refused(server, goals_node):
+    """Check a cancel the server refuses is logged as refused, the goal may still run."""
+    server('refuse-cancel')
+    process, log = goals_node('--period', '0.5', '--duration', '2.0', '--timeout', '1.0')
+    assert process.wait(timeout=START_TIMEOUT + 10) == 1
+    assert statuses(log) == [(1, 'timeout')]
+    cancel = [line for line in log_lines(log) if line.startswith('cancel 1 ')]
+    assert len(cancel) == 1 and 'refused' in cancel[0] and 'may still run' in cancel[0]
 
 
 if __name__ == '__main__':

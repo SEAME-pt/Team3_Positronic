@@ -85,7 +85,8 @@ def cancel(node, request):
         return 'no answer, the goal may still run'
     if response.return_code == CancelGoal.Response.ERROR_GOAL_TERMINATED:
         return 'goal already ended'
-    if response.return_code != CancelGoal.Response.ERROR_NONE:
+    # rclpy servers answer a refused cancel with code 0 and no goal in goals_canceling.
+    if response.return_code != CancelGoal.Response.ERROR_NONE or not response.goals_canceling:
         return f'refused (code {response.return_code}), the goal may still run'
     return 'accepted'
 
