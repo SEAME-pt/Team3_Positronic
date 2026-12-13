@@ -70,7 +70,7 @@ def generate_launch_description():
         raise RuntimeError(
             f"ROS_DOMAIN_ID '{value}' is domain 17, the real arm's: a goal sent to Gazebo would "
             'also reach the arm. Start the simulation on another domain: '
-            'make ROS_DOMAIN_ID=18 shell')
+            'export ROS_DOMAIN_ID=18')
 
     # Gazebo finds package://positronic_description/... under this folder.
     resource_path = SetEnvironmentVariable(
