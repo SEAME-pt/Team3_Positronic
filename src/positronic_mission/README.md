@@ -214,7 +214,8 @@ ros2 service call /mission/reset positronic_interfaces/srv/StateTrigger "{}"
 - This sends a signal to the emergency stop service
 `ros2 service call /mission/stop positronic_interfaces/srv/StateTrigger "{}"`
 
-- This resets the node to IDLE state after an ERROR or STOPPED
+- This resets the node to IDLE state after an ERROR or STOPPED. Refused until the stopped
+  goal's thread has ended, just after its result: try again
 `ros2 service call /mission/reset positronic_interfaces/srv/StateTrigger "{}"`
 
 ---
