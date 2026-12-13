@@ -28,7 +28,13 @@ controller spawners are chained after the spawn exits: joint_state_broadcaster
 first, then arm_controller. The /clock bridge makes ROS 2 follow the
 simulation time, and the same bridge carries the wrist camera image to
 /wrist_camera/image_raw. The world argument picks a file from worlds/.
+
+It refuses to start on ROS_DOMAIN_ID 17, the real arm's domain: Gazebo has the
+arm's controller manager, /arm_controller/follow_joint_trajectory and
+/joint_states, so a goal sent to the simulation would also reach the arm.
 """
+
+import os
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, RegisterEventHandler
@@ -42,6 +48,11 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
+    if os.environ.get('ROS_DOMAIN_ID', '').strip() == '17':
+        raise RuntimeError(
+            "ROS_DOMAIN_ID is 17, the real arm's domain: a goal sent to Gazebo would also reach "
+            'the arm. Start the simulation on another domain: make ROS_DOMAIN_ID=18 shell')
+
     # Gazebo finds package://positronic_description/... under this folder.
     resource_path = SetEnvironmentVariable(
         'GZ_SIM_RESOURCE_PATH',

@@ -52,6 +52,9 @@
 #
 # Follow-up prompt (#208):
 #   idle_park_s defaults to 0, the idle park off.
+#
+# Follow-up prompt (#292):
+#   gazebo.launch.py refuses ROS_DOMAIN_ID 17, the real arm's domain, and builds on any other.
 
 """Check that the launch files of the real arm build their description."""
 
@@ -263,3 +266,21 @@ def test_driver_starts_the_camera_only_when_asked():
     names = [entity.name for entity in included.entities
              if isinstance(entity, DeclareLaunchArgument)]
     assert 'device' in names and 'frame_id' in names
+
+
+@pytest.mark.parametrize('domain', ['17', ' 17 '])
+def test_gazebo_refuses_the_real_arms_domain(monkeypatch, domain):
+    """Check that the simulation does not start on 17, where its goals would reach the arm."""
+    monkeypatch.setenv('ROS_DOMAIN_ID', domain)
+    with pytest.raises(RuntimeError, match='real arm'):
+        describe('gazebo.launch.py')
+
+
+@pytest.mark.parametrize('domain', [None, '0', '18', '170'])
+def test_gazebo_builds_on_any_other_domain(monkeypatch, domain):
+    """Check that the simulation builds its description on any domain but 17, or none."""
+    if domain is None:
+        monkeypatch.delenv('ROS_DOMAIN_ID', raising=False)
+    else:
+        monkeypatch.setenv('ROS_DOMAIN_ID', domain)
+    assert isinstance(describe('gazebo.launch.py'), LaunchDescription)
