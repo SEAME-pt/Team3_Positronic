@@ -108,7 +108,6 @@ After a Dockerfile change: `make image`, then stop the old container (`docker ps
 | Still red after `make build` | clangd started before `compile_commands.json` existed | Restart the language server once (VS Code: **clangd: Restart language server**; Zed: **editor: restart language server**) |
 | `make: docker: No such file or directory` | You ran `make image` inside the container | Run it from a terminal on your machine |
 | `make: rsync: No such file or directory`, or `ssh: Could not resolve hostname nano` | You ran a `nano-*` target inside the container | Run it from a terminal on your machine |
-| A `compile_commands.json` in the repo root | Leftover from an old setup. clangd uses it instead of `build/` | Delete it |
 
 ## Workflow
 
