@@ -54,15 +54,9 @@
 #   idle_park_s defaults to 0, the idle park off.
 #
 # Follow-up prompt (#292):
-#   gazebo.launch.py refuses ROS_DOMAIN_ID 17, the real arm's domain, and builds on any other.
-#
-# Follow-up prompt (#292, after the review):
-#   Read the domain as rcl does (strtoul, base 0): '0x11', '021', '+17' and '17.0' refuse,
-#   '017' (domain 15) builds.
-#
-# Follow-up prompt (#292, bug review):
-#   2**32 + 17 refuses (Fast DDS keeps the low 32 bits), and a value with a byte that is not
-#   UTF-8 gets the refusal, not a UnicodeEncodeError.
+#   gazebo.launch.py refuses the domain ROS reads as 17, the real arm's (strtoul, base 0, low
+#   32 bits as in Fast DDS): '17', ' 17 ', '0x11', '021', '+17', '17.0', 2**32 + 17 and a value
+#   with a byte that is not UTF-8 refuse; unset, '', '0', '18', '170' and '017' (domain 15) build.
 
 """Check that the launch files of the real arm build their description."""
 
