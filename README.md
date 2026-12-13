@@ -1,8 +1,32 @@
 # Positronic
-Repository for our work at @seame-pt: ROS 2 control of a myCobot 280 (Jetson Nano).
+Repository for our work at @seame-pt: ROS 2 Jazzy control of a myCobot 280 (Jetson Nano).
+
+The Jetson runs everything that touches or guards the arm: the ros2_control driver on the serial
+link (30 Hz), the safety supervisor and the thermal park. The laptops run MoveIt 2, the mission
+node, RViz and the Gazebo simulation. They talk over CycloneDDS on `ROS_DOMAIN_ID` 17. How it fits
+together: [architecture](docs/02_architecture/architecture.md).
+
+## Packages
+
+| Package | What it is |
+|---|---|
+| [`positronic_protocol`](src/positronic_protocol/) | Encodes and decodes the arm's serial frames: pure functions, no I/O |
+| [`positronic_hardware`](src/positronic_hardware/) | The driver: the ros2_control hardware interface, its serial thread, joint limits, faults and servo temperatures |
+| [`positronic_safety`](src/positronic_safety/) | The safety supervisor: halts the arm on a stop request, a lost mission heartbeat or a driver fault, keeps it stopped until a person resumes |
+| [`positronic_mission`](src/positronic_mission/) | The mission node: serves `/mission/go_to_pose`, plans and executes through MoveIt, sends the mission heartbeat |
+| [`positronic_moveit_config`](src/positronic_moveit_config/) | MoveIt 2 configuration, the planning scene and the goal tools (`go_to_point.py`, `send_goals.py`) |
+| [`positronic_description`](src/positronic_description/) | URDF and meshes of the arm |
+| [`positronic_bringup`](src/positronic_bringup/) | Launch files and controller configs: the driver, Gazebo, the wrist camera, the thermal park, session recording |
+| [`positronic_interfaces`](src/positronic_interfaces/) | Our action, messages and service: `GoToPose`, `Heartbeat`, `SafetyStatus`, `StateTrigger` |
+| [`positronic_hil`](src/positronic_hil/) | Hardware-in-the-loop tests: the real driver against the real arm, started by hand (`hil.yml`) |
 
 ## Docs
 
+- [Architecture](docs/02_architecture/architecture.md): layers, nodes, interfaces, timing and the
+  safety view; the decisions are in [ADRs](docs/02_architecture/adr/)
+- [Verification](docs/03_verification/): one folder per measurement on the arm or in simulation,
+  with its tools
+- [HIL runner](docs/05_operations/hil_runner.md): the self-hosted runner on the Jetson
 - [M1 plan](docs/M1_plan.md): epics, user stories and split by pairs
 - [Sprints](docs/06_project_management/sprints/): one file per sprint, goals, review, notes
 - [Standups](docs/06_project_management/standups/): one file per day in `sprint_NN/`, copied from
@@ -37,6 +61,9 @@ make format-check    # ROS lint on src/ (uncrustify, cpplint, cppcheck, copyrigh
 make format          # format src/ (clang-format, then ROS uncrustify), changes your files
 make help            # all targets
 ```
+
+On the Jetson, from your machine: `make nano-build`, then `make nano-shell` (the arm's serial
+port); `make nano-service` installs the boot service. See [docs/build.md](docs/build.md).
 
 Every session on the real arm is recorded: `ros2 run positronic_bringup record_session.py --issue <n> --who <you> --what "<what you run>"`,
 see [Recording a session](src/positronic_bringup/README.md#recording-a-session).
@@ -77,3 +104,7 @@ After a Dockerfile change: `make image`, then stop the old container (`docker ps
 ## Workflow
 
 Issue → "Create a branch" from the issue (base `dev`) → PR to `dev` with 2 approvals (pair partner + one from another pair), squash merge → `dev` to `main` at the end of the sprint. Full rules: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
+
+Before asking for reviews, you can comment `@claude` on the PR for an automated first pass
+(`.github/workflows/claude.yml`, rules in [CLAUDE.md](CLAUDE.md)). It is not one of the two
+approvals and none of its points block the merge (CONTRIBUTING §2.6).
