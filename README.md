@@ -16,7 +16,7 @@ together: [architecture](docs/02_architecture/architecture.md).
 | [`positronic_mission`](src/positronic_mission/) | The mission node: serves `/mission/go_to_pose`, plans and executes through MoveIt, sends the mission heartbeat |
 | [`positronic_moveit_config`](src/positronic_moveit_config/) | MoveIt 2 configuration, the planning scene and the goal tools (`go_to_point.py`, `send_goals.py`) |
 | [`positronic_description`](src/positronic_description/) | URDF and meshes of the arm |
-| [`positronic_bringup`](src/positronic_bringup/) | Launch files and controller configs: the driver, Gazebo, the wrist camera, the thermal park, session recording |
+| [`positronic_bringup`](src/positronic_bringup/) | Launch files (driver, supervised, mission, mirror, Gazebo, wrist camera), controller configs, and the scripts `thermal_park.py` and `record_session.py` |
 | [`positronic_interfaces`](src/positronic_interfaces/) | Our action, messages and service: `GoToPose`, `Heartbeat`, `SafetyStatus`, `StateTrigger` |
 | [`positronic_hil`](src/positronic_hil/) | Hardware-in-the-loop tests: the real driver against the real arm, started by hand (`hil.yml`) |
 
@@ -35,7 +35,7 @@ together: [architecture](docs/02_architecture/architecture.md).
 - [Hardware specs](docs/00_specs/hardware/): the arm, Jetson Nano, gripper, camera, pinouts,
   serial protocol
 - [Board](https://github.com/orgs/SEAME-pt/projects/116): Backlog, Sprint backlog,
-  In progress, In review, Done
+  In progress, In review, Done, Epics
 
 ## Setup (Ubuntu)
 
@@ -58,19 +58,26 @@ make tidy            # clang-tidy on src/, warns only, bugprone only on test/ fi
 make tidy-strict     # clang-tidy on hardware, protocol, mission and safety, warnings are errors (CI, on dev)
 make tidy-changed    # tidy-strict on only the files your branch can affect (CI, on PRs)
 make format-check    # ROS lint on src/ (uncrustify, cpplint, cppcheck, copyright...), changes nothing
-make format          # format src/ (clang-format, then ROS uncrustify), changes your files
+make format          # format the C/C++ in src/ (clang-format, then ROS uncrustify), changes your files
 make help            # all targets
 ```
 
 On the Jetson, from your machine: `make nano-build`, then `make nano-shell` (the arm's serial
-port); `make nano-service` installs the boot service. See [docs/build.md](docs/build.md).
+port); `make nano-service` installs the boot service. See [docs/build.md](docs/build.md). The
+`nano-*` targets reach the Jetson as the ssh host `nano` (user `er`): a `Host nano` entry in
+`~/.ssh/config`, or `make NANO=er@<Jetson IP> nano-build`.
+
+To run the arm or the simulation: [Arm in Gazebo](src/positronic_bringup/README.md#arm-in-gazebo)
+and [Real arm under the safety supervisor](src/positronic_bringup/README.md#real-arm-under-the-safety-supervisor).
 
 Every session on the real arm is recorded: `ros2 run positronic_bringup record_session.py --issue <n> --who <you> --what "<what you run>"`,
-see [Recording a session](src/positronic_bringup/README.md#recording-a-session).
+started before the safety supervisor is activated (a ros2 process that starts next to an active
+supervisor can halt the arm), see [Recording a session](src/positronic_bringup/README.md#recording-a-session).
 
-Per-machine settings (the GPU mode, the Jetson's IP) live in `.env`: `cp .env.example .env`, then edit it
-(see [docs/build.md](docs/build.md), "GPU for Gazebo and RViz"). With `ARM_IP` set, `make doctor` also checks
-that the Jetson is reachable.
+Per-machine settings live in `.env`: `cp .env.example .env`, then set `POSITRONIC_DDS_INTERFACE`
+(your network interface, from `ip -br addr`: without it every ROS 2 node in the container fails at
+start-up), `GPU` (see [docs/build.md](docs/build.md), "GPU for Gazebo and RViz") and `ARM_IP` (the
+Jetson's IP: `make doctor` then also checks that the Jetson is reachable).
 
 ## Errors and warnings in your editor (dev container)
 
@@ -89,7 +96,8 @@ from `make image`.
 In the editor's terminal, `make build`, `make test`, `make coverage`, `make format`,
 `make format-check`, `make tidy` and `make doctor` run directly in that container. Run
 `make image`, the `nano-*` targets, `git` and GUI apps (RViz through `make shell`) from a normal
-terminal on your machine.
+terminal on your machine. The editor's container doesn't read `.env`: for `ros2` commands there,
+`export POSITRONIC_DDS_INTERFACE=<yours>` before opening the editor.
 
 After a Dockerfile change: `make image`, then stop the old container (`docker ps`,
 `docker kill <id>`) and reopen. Zed doesn't rebuild it on its own; VS Code has **Rebuild Container**.
@@ -98,7 +106,8 @@ After a Dockerfile change: `make image`, then stop the old container (`docker ps
 |---|---|---|
 | Every ROS include is "file not found" | The file isn't in a package, or `make build` hasn't run since the package was created. clangd only knows files listed in `build/compile_commands.json` | Put the file in a package under `src/`, run `make build` |
 | Still red after `make build` | clangd started before `compile_commands.json` existed | Restart the language server once (VS Code: **clangd: Restart language server**; Zed: **editor: restart language server**) |
-| `make: docker: No such file or directory` | You ran `make image` or a `nano-*` target inside the container | Run it from a terminal on your machine |
+| `make: docker: No such file or directory` | You ran `make image` inside the container | Run it from a terminal on your machine |
+| `make: rsync: No such file or directory`, or `ssh: Could not resolve hostname nano` | You ran a `nano-*` target inside the container | Run it from a terminal on your machine |
 | A `compile_commands.json` in the repo root | Leftover from an old setup. clangd uses it instead of `build/` | Delete it |
 
 ## Workflow
