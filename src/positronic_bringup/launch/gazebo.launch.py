@@ -29,11 +29,12 @@ first, then arm_controller. The /clock bridge makes ROS 2 follow the
 simulation time, and the same bridge carries the wrist camera image to
 /wrist_camera/image_raw. The world argument picks a file from worlds/.
 
-It refuses to start on ROS_DOMAIN_ID 17, the real arm's domain: Gazebo has the
-arm's controller manager, /arm_controller/follow_joint_trajectory and
-/joint_states, so a goal sent to the simulation would also reach the arm.
+It refuses to start when ROS reads ROS_DOMAIN_ID as 17, the real arm's domain:
+Gazebo has the arm's controller manager, /arm_controller/follow_joint_trajectory
+and /joint_states, so a goal sent to the simulation would also reach the arm.
 """
 
+import ctypes
 import os
 
 from launch import LaunchDescription
@@ -47,11 +48,29 @@ from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
+def domain_id(value):
+    """
+    Return the domain ROS uses for this ROS_DOMAIN_ID value.
+
+    rcl reads it with strtoul(value, &end, 0): octal and hex count ('021' and
+    '0x11' are 17, '017' is 15) and what follows the number is ignored ('17.0'
+    is 17). The same libc call reads it here, so the check can't disagree.
+    Fast DDS keeps the low 32 bits (2**32 + 17 is 17 there); CycloneDDS refuses
+    a value that big.
+    """
+    libc = ctypes.CDLL(None)
+    libc.strtoul.restype = ctypes.c_ulong
+    libc.strtoul.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_int]
+    return libc.strtoul(os.fsencode(value), None, 0) % 2**32
+
+
 def generate_launch_description():
-    if os.environ.get('ROS_DOMAIN_ID', '').strip() == '17':
+    value = os.environ.get('ROS_DOMAIN_ID', '')
+    if domain_id(value) == 17:
         raise RuntimeError(
-            "ROS_DOMAIN_ID is 17, the real arm's domain: a goal sent to Gazebo would also reach "
-            'the arm. Start the simulation on another domain: make ROS_DOMAIN_ID=18 shell')
+            f"ROS_DOMAIN_ID '{value}' is domain 17, the real arm's: a goal sent to Gazebo would "
+            'also reach the arm. Start the simulation on another domain: '
+            'make ROS_DOMAIN_ID=18 shell')
 
     # Gazebo finds package://positronic_description/... under this folder.
     resource_path = SetEnvironmentVariable(

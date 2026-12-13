@@ -55,6 +55,14 @@
 #
 # Follow-up prompt (#292):
 #   gazebo.launch.py refuses ROS_DOMAIN_ID 17, the real arm's domain, and builds on any other.
+#
+# Follow-up prompt (#292, after the review):
+#   Read the domain as rcl does (strtoul, base 0): '0x11', '021', '+17' and '17.0' refuse,
+#   '017' (domain 15) builds.
+#
+# Follow-up prompt (#292, bug review):
+#   2**32 + 17 refuses (Fast DDS keeps the low 32 bits), and a value with a byte that is not
+#   UTF-8 gets the refusal, not a UnicodeEncodeError.
 
 """Check that the launch files of the real arm build their description."""
 
@@ -268,7 +276,9 @@ def test_driver_starts_the_camera_only_when_asked():
     assert 'device' in names and 'frame_id' in names
 
 
-@pytest.mark.parametrize('domain', ['17', ' 17 '])
+# What rcl makes of each value, measured with rclpy's get_domain_id() in the dev image.
+@pytest.mark.parametrize(
+    'domain', ['17', ' 17 ', '0x11', '021', '+17', '17.0', '4294967313', '17\udcff'])
 def test_gazebo_refuses_the_real_arms_domain(monkeypatch, domain):
     """Check that the simulation does not start on 17, where its goals would reach the arm."""
     monkeypatch.setenv('ROS_DOMAIN_ID', domain)
@@ -276,7 +286,7 @@ def test_gazebo_refuses_the_real_arms_domain(monkeypatch, domain):
         describe('gazebo.launch.py')
 
 
-@pytest.mark.parametrize('domain', [None, '0', '18', '170'])
+@pytest.mark.parametrize('domain', [None, '', '0', '18', '170', '017'])
 def test_gazebo_builds_on_any_other_domain(monkeypatch, domain):
     """Check that the simulation builds its description on any domain but 17, or none."""
     if domain is None:
