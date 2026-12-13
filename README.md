@@ -8,9 +8,9 @@ Repository for our work at @seame-pt: ROS 2 control of a myCobot 280 (Jetson Nan
 - [Standups](docs/06_project_management/standups/): one file per day in `sprint_NN/`, copied from
   the template, committed to the sprint file issue's branch, then merged to dev weekly.
 - [Build and run](docs/build.md): `make` targets, laptop and Jetson workflow
-- [Hardware specs](docs/hardware_specs/): Jetson Nano, pinouts
-- [SEA:ME 2.0](docs/seame-2.0/): the programme's modules and hardware classes
-- [Board](https://github.com/users/feazeved/projects/6): Backlog, Sprint backlog,
+- [Hardware specs](docs/00_specs/hardware/): the arm, Jetson Nano, gripper, camera, pinouts,
+  serial protocol
+- [Board](https://github.com/orgs/SEAME-pt/projects/116): Backlog, Sprint backlog,
   In progress, In review, Done
 
 ## Setup (Ubuntu)
