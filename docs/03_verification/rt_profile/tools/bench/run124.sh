@@ -74,8 +74,11 @@ case "$V" in
        n=$((n+1)); echo "participant $n start $(date +%s.%N)" >> "$OUT/churn.txt"
        ros2 node list > /dev/null 2>&1; sleep 23
      done ;;
+  # In the background and in pids, so a kill of this script reaches it through cleanup and it
+  # cancels the running goal (in the foreground the trap would wait for the 10 minutes).
   H) python3 "$HERE/goals_node.py" --trajectory "$TR/T2.yaml" --period 23 --duration "$DUR" \
-       --log "$OUT/goals.txt" > "$OUT/goals_out.txt" 2>&1 \
+       --log "$OUT/goals.txt" > "$OUT/goals_out.txt" 2>&1 & gpid=$!; pids+=("$gpid")
+     wait "$gpid" \
        || echo "goals_node.py stopped early (exit $?): $(tail -n 2 "$OUT/goals_out.txt" | tr '\n' ' ')" ;;
   *) echo "unknown variant $V"; exit 1 ;;
 esac
