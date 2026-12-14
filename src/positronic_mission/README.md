@@ -222,7 +222,8 @@ ros2 service call /mission/reset positronic_interfaces/srv/StateTrigger "{}"
 
 - If move_group has not ended a stopped goal 5 s after the stop, every later goal fails. On the
   arm, halt with `/safety_supervisor/stop` first (a goal move_group still holds can run once it
-  frees up). Then restart move_group, then the mission node.
+  frees up). Then restart move_group, then the mission node process (cleanup and configure
+  do not clear this).
 
 ---
 
