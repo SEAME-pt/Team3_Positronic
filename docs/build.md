@@ -164,6 +164,9 @@ For now it only keeps a ROS 2 container alive with the arm's serial port mapped;
 replaces that placeholder once it exists (#21-#23). It doesn't open the serial port and has its
 own name, so `make nano-shell` works as before. Both containers start with `--ulimit rtprio=99`,
 so the control loop and the driver's serial thread can get the real-time priority they ask for (#186).
+Both also reach the GPU (#270): `--runtime nvidia` mounts CUDA and TensorRT from the Jetson, and the
+seccomp profile `docker/jetson/seccomp.json` is Docker's default with `clone3` allowed, without which
+CUDA fails to start in the container. Neither runs with `--privileged` or `SYS_ADMIN`.
 
 **Install or update it** (needs the Jetson's sudo password, once per change of the unit file):
 
@@ -171,7 +174,8 @@ so the control loop and the driver's serial thread can get the real-time priorit
 make nano-service
 ```
 
-It copies the unit to `/etc/systemd/system/`, enables it at boot and (re)starts it.
+It copies the unit to `/etc/systemd/system/`, `docker/cyclonedds.xml` and `docker/jetson/seccomp.json`
+to `/etc/positronic/`, enables the unit at boot and (re)starts it.
 The file in the repo is the source of truth: never edit the copy on the Jetson.
 
 **Wi-Fi power saving.** Before the container starts, the unit turns Wi-Fi power saving off

@@ -58,12 +58,19 @@ ExecStartPre=-/bin/sh -c '\
 # CycloneDDS (#142), as in compose.yaml and the Makefile's NANO_RUN. The file is the repo's
 # docker/cyclonedds.xml, installed by `make nano-service`; it pins wlan0 by default.
 # Rollback: -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp here, then `make nano-service`.
+# The GPU (#270), same flags as NANO_RUN: --runtime nvidia and the two NVIDIA_ variables mount
+# TensorRT and CUDA from the Jetson. The seccomp profile is the repo's docker/jetson/seccomp.json,
+# installed by `make nano-service`: Docker's default with clone3 allowed, without which CUDA fails
+# to start in the container. No --privileged and no SYS_ADMIN.
+# Rollback: drop the three GPU lines and the --security-opt line, then `make nano-service`.
 ExecStart=/usr/bin/docker run --rm --init --name positronic-driver \
   --network host --ipc host -e ROS_DOMAIN_ID=17 \
   --ulimit rtprio=99 \
   -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
   -e CYCLONEDDS_URI=file:///etc/positronic/cyclonedds.xml \
   --mount type=bind,src=/etc/positronic/cyclonedds.xml,dst=/etc/positronic/cyclonedds.xml,readonly \
+  --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all \
+  --security-opt seccomp=/etc/positronic/seccomp.json \
   --device /dev/ttyTHS1 \
   positronic-runtime:nano \
   bash -c 'source /opt/ros/jazzy/setup.bash && exec sleep infinity'

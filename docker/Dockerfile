@@ -92,6 +92,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 FROM core AS runtime
 
 ARG ROS_DISTRO
+
+# The GPU (#270). TensorRT 8.0 and CUDA 10.2 are not installed: started with --runtime nvidia
+# (NANO_RUN, docker/jetson/positronic-driver.service), the container gets them mounted from the
+# Jetson (L4T R32.6.1). The runtime mounts libnvidia-ptxjitcompiler.so.440.18 but not its .so.1
+# link: without it TensorRT skips the fused kernels ("Skipping tactic"), so the link is made
+# here, dangling until the runtime mounts its target. The library path: the runtime mounts CUDA
+# and the driver where the dynamic loader does not look. Elsewhere (CI, no GPU) both do nothing.
+RUN ln -s /usr/lib/aarch64-linux-gnu/tegra/libnvidia-ptxjitcompiler.so.440.18 \
+      /usr/local/lib/libnvidia-ptxjitcompiler.so.1
+ENV LD_LIBRARY_PATH=/usr/local/lib:/usr/local/cuda-10.2/lib64:/usr/lib/aarch64-linux-gnu/tegra
+
 ARG USERNAME=dev
 ARG USER_UID=1000
 ARG USER_GID=1000

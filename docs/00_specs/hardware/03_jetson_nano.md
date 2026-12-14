@@ -42,6 +42,7 @@ The parameter table calls the SoC a *Broadcom BCM2711*; the board reports Tegra 
 | Kernel / architecture | Linux 4.9.253-tegra, aarch64 |
 | JetPack | L4T R32.6.1 (JetPack 4.6) |
 | CUDA | 10.2 |
+| TensorRT | **TO READ** on the Jetson (#270): `dpkg -l libnvinfer8`. The trtexec runs of 5 Dec printed `TensorRT v8001` (8.0.1) |
 | Power mode | MAXN (mode 0) |
 | GPU clock | 76.8 – 921.6 MHz |
 | Idle temperature | CPU 27 °C, GPU 25.5 °C, PMIC 50 °C, AO 33.5 °C (measured) |
@@ -119,6 +120,7 @@ The root filesystem microSD (TF) card is inside the base; replacement and re-ima
 | C / C++ | gcc 8.4.0, CMake 3.16.3 |
 | Docker | 24.0.7 (no docker compose plugin; use `docker run` as per Makefile) |
 | Docker Compose | missing |
+| GPU in containers | `--runtime nvidia` mounts CUDA, cuDNN and TensorRT from the host. Our containers also need Docker's default seccomp profile with `clone3` allowed (`docker/jetson/seccomp.json`, #270) |
 
 
 <!-- nav:auto -->
