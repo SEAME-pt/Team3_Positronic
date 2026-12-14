@@ -22,6 +22,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <thread>
 
 #include <moveit/move_group_interface/move_group_interface.hpp>
@@ -45,6 +46,29 @@ using moveit::core::MoveItErrorCode;
 static constexpr double EEF_STEP = 0.01;
 // How much of the Cartesian Path moveit could achieve. 1.0 is the whole path
 static constexpr double MIN_PLAN_FRACTION = 0.999;
+// How often a pending stop is sent again while move_group has not ended the execution (#291).
+static constexpr std::chrono::milliseconds STOP_REPEAT_PERIOD{20};
+
+// MoveIt ends a stopped execution as ABORTED with PREEMPTED, or with CONTROL_FAILED when the
+// stop lands as its execution thread starts: this node's stop decides, not the error code.
+// PREEMPTED without it is a stop from another client.
+static MotionOutcome outcome_of(
+  const rclcpp_action::ClientGoalHandle<moveit_msgs::action::ExecuteTrajectory>::WrappedResult &
+  wrapped,
+  bool stopped)
+{
+  using moveit_msgs::msg::MoveItErrorCodes;
+  if (stopped || wrapped.result->error_code.val == MoveItErrorCodes::PREEMPTED) {
+    return MotionOutcome::PREEMPTED;
+  }
+  if (
+    wrapped.code != rclcpp_action::ResultCode::SUCCEEDED ||
+    wrapped.result->error_code.val != MoveItErrorCodes::SUCCESS)
+  {
+    return MotionOutcome::EXECUTION_FAILED;
+  }
+  return MotionOutcome::OK;
+}
 
 MoveitBackend::MoveitBackend(std::string group_name)
 : group_name_(std::move(group_name))
@@ -53,13 +77,22 @@ MoveitBackend::MoveitBackend(std::string group_name)
     "positronic_mission_moveit",
     rclcpp::NodeOptions().automatically_declare_parameters_from_overrides(true));
 
+  // Made here, not in ready(): the tests play move_group without MoveIt, and a stop() before
+  // ready() still reaches move_group.
+  execute_client_ = rclcpp_action::create_client<moveit_msgs::action::ExecuteTrajectory>(
+    node_, "execute_trajectory");
+  // The topic and QoS move_group subscribes with
+  // (TrajectoryExecutionManager::EXECUTION_EVENT_TOPIC).
+  stop_event_pub_ = node_->create_publisher<std_msgs::msg::String>(
+    "trajectory_execution_event", rclcpp::ServicesQoS());
+
   executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
 
   executor_->add_node(node_);
   spin_thread_ = std::thread([this]() {
         executor_->spin();
   });
-  // Wait until spinning, so a cancel from the destructor can’t be lost
+  // Wait until spinning, so the destructor's executor_->cancel() can't come before spin().
   while (!executor_->is_spinning() && rclcpp::ok()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
@@ -67,7 +100,12 @@ MoveitBackend::MoveitBackend(std::string group_name)
 
 MoveitBackend::~MoveitBackend()
 {
-  MoveitBackend::stop();
+  try {
+    MoveitBackend::stop();
+  } catch (const std::exception & e) {
+    // A destructor must not throw. stop() can only fail on the publish.
+    RCLCPP_ERROR(node_->get_logger(), "stop() failed while destroying the backend: %s", e.what());
+  }
   executor_->cancel();
   if (spin_thread_.joinable()) {
     spin_thread_.join();
@@ -97,21 +135,7 @@ MotionOutcome MoveitBackend::plan_and_execute(const geometry_msgs::msg::PoseStam
     return MotionOutcome::PLANNING_FAILED;
   }
 
-  // Stop happened while planning
-  if (stop_requested_) {
-    return MotionOutcome::PREEMPTED;
-  }
-
-  // Blocking call
-  auto result = move_group_->execute(plan);
-  if (stop_requested_ || result == MoveItErrorCode::PREEMPTED) {
-    return MotionOutcome::PREEMPTED;
-  }
-  if (result != MoveItErrorCode::SUCCESS) {
-    return MotionOutcome::EXECUTION_FAILED;
-  }
-
-  return MotionOutcome::OK;
+  return execute_trajectory(plan.trajectory);
 }
 
 MotionOutcome MoveitBackend::plan_and_execute_cartesian(
@@ -139,27 +163,97 @@ MotionOutcome MoveitBackend::plan_and_execute_cartesian(
     return MotionOutcome::PLANNING_FAILED;
   }
 
+  return execute_trajectory(trajectory);
+}
+
+MotionOutcome MoveitBackend::execute_trajectory(
+  const moveit_msgs::msg::RobotTrajectory & trajectory)
+{
+  using moveit_msgs::action::ExecuteTrajectory;
+
+  if (move_group_stuck_) {
+    RCLCPP_ERROR(
+      node_->get_logger(),
+      "execute_trajectory: move_group did not end an earlier stopped execution. Restart "
+      "move_group and this node.");
+    return MotionOutcome::EXECUTION_FAILED;
+  }
+  if (!execute_client_->wait_for_action_server(EXECUTE_SERVER_TIMEOUT)) {
+    RCLCPP_WARN(node_->get_logger(), "move_group not answering on execute_trajectory");
+    return MotionOutcome::EXECUTION_FAILED;
+  }
+  // The last check before the goal goes out: a stop during planning or during the wait above.
   if (stop_requested_) {
     return MotionOutcome::PREEMPTED;
   }
 
-  auto result = move_group_->execute(trajectory);
-  if (stop_requested_ || result == MoveItErrorCode::PREEMPTED) {
-    return MotionOutcome::PREEMPTED;
-  }
-  if (result != MoveItErrorCode::SUCCESS) {
+  // #291: move_group drops a "stop" that comes before its execution has started, that is
+  // until TrajectoryExecutionManager::execute() starts it, after push() and validate(). So
+  // while a stop is pending it is sent again every STOP_REPEAT_PERIOD until move_group
+  // replies: the first one after the start stops the arm. Without a stop there is no time
+  // limit, as in MoveGroupInterface::execute(): MoveIt's execution monitoring bounds a
+  // trajectory that never ends. With one, STOP_GIVE_UP. False when the wait ends without a
+  // reply.
+  std::optional<std::chrono::steady_clock::time_point> give_up_at;
+  const auto wait_for_move_group = [this, &give_up_at](const auto & future) {
+      while (future.wait_for(STOP_REPEAT_PERIOD) != std::future_status::ready) {
+        if (stop_requested_) {
+          publish_stop();
+          const auto now = std::chrono::steady_clock::now();
+          if (!give_up_at) {
+            give_up_at = now + STOP_GIVE_UP;
+          } else if (now >= *give_up_at) {
+            RCLCPP_ERROR(
+            node_->get_logger(),
+            "execute_trajectory: move_group did not end the execution within %d s of the "
+            "stop. Restart move_group before anything else moves the arm (a goal it holds can "
+            "still run once it frees up), then this node.",
+            static_cast<int>(STOP_GIVE_UP.count()));
+            move_group_stuck_ = true;
+            return false;
+          }
+        }
+      // False when move_group leaves the graph (at once on a clean exit, after the DDS lease
+      // if it crashed) and after rclcpp::shutdown() (Ctrl+C).
+        if (!execute_client_->action_server_is_ready()) {
+          RCLCPP_WARN(node_->get_logger(), "execute_trajectory: move_group went away");
+          return false;
+        }
+      }
+      return true;
+    };
+
+  ExecuteTrajectory::Goal goal;
+  goal.trajectory = trajectory;
+  // node_ spins on spin_thread_, so the replies arrive while this thread waits.
+  const auto goal_future = execute_client_->async_send_goal(goal);
+  if (!wait_for_move_group(goal_future)) {
     return MotionOutcome::EXECUTION_FAILED;
   }
+  const auto & handle = goal_future.get();
+  if (!handle) {
+    RCLCPP_WARN(node_->get_logger(), "execute_trajectory: move_group rejected the goal");
+    return MotionOutcome::EXECUTION_FAILED;
+  }
+  const auto result_future = execute_client_->async_get_result(handle);
+  if (!wait_for_move_group(result_future)) {
+    return MotionOutcome::EXECUTION_FAILED;
+  }
+  return outcome_of(result_future.get(), stop_requested_);
+}
 
-  return MotionOutcome::OK;
+void MoveitBackend::publish_stop()
+{
+  // What MoveGroupInterface::stop() sends.
+  std_msgs::msg::String event;
+  event.data = "stop";
+  stop_event_pub_->publish(event);
 }
 
 void MoveitBackend::stop()
 {
   stop_requested_ = true;
-  if (move_group_) {
-    move_group_->stop();
-  }
+  publish_stop();
 }
 
 // Clears a pending stop. Called by the node only when a new goal is accepted.
