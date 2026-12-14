@@ -42,7 +42,8 @@ scp scripts/capture_frames/capture_frames.py er@nano:~/captures/
 ssh nano
 
 # on the Jetson: nobody else may have the port
-docker ps --filter name=mimesis-arm   # must list nothing
+docker ps --filter name=positronic-arm --filter name=positronic-driver \
+  --filter name=positronic-hil        # must list nothing
 fuser /dev/ttyTHS1                    # must print nothing
 cd ~/captures
 python3 capture_frames.py --operator <name> --arm <label>
@@ -51,8 +52,15 @@ python3 capture_frames.py --operator <name> --arm <label>
 scp nano:captures/frames_*.txt scripts/capture_frames/
 ```
 
-Run it from `~/captures`, not from `~/mimesis/<you>`: `make nano-*` mirrors that folder with
+`positronic-driver` starts at boot (`docker/jetson/positronic-driver.service`): stop it with
+`sudo systemctl stop positronic-driver` before the capture and start it again after.
+
+Run it from `~/captures`, not from `~/positronic/<you>`: `make nano-*` mirrors that folder with
 `--delete`, so a capture that only exists there is lost.
+
+`capture_frames.py` still says `mimesis-arm` and `~/mimesis` in its messages, and its folder check
+looks for `~/mimesis`, not `~/positronic`. It changes with the next capture, because the reference
+capture records its hash.
 
 ## What one run records
 
