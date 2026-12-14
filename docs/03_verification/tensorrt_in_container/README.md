@@ -30,8 +30,7 @@ Read on the Jetson host on 14 Dec.
 | PTX JIT library mounted by the runtime | `grep ptxjit /etc/nvidia-container-runtime/host-files-for-container.d/l4t.csv` | `.so.440.18` only, the target of the link in `docker/Dockerfile` |
 | Kernel | `uname -r` | 4.9.253-tegra |
 | NVIDIA container packages | `dpkg -l \| grep nvidia-container` | nvidia-container-runtime 3.1.0, nvidia-container-toolkit 1.0.1, libnvidia-container 0.10.0+jetpack |
-
-`nvidia-container-runtime --version` prints the version of the runc it wraps (1.1.12), not its own.
+| runc | `nvidia-container-runtime --version` (prints the runc it wraps, not its own version) | 1.1.12 |
 
 ## How the container reaches the GPU
 
@@ -96,12 +95,14 @@ Why, measured on the Jetson on 14 Dec, same image, one change at a time. Its ker
 `clone3`. Under `runc`, Docker's rule answers `ENOSYS`, as written. Under `--runtime nvidia`
 (nvidia-container-runtime 3.1.0) the same rule answers `EPERM`, the profile's default error:
 probably that runtime rewrites the container's spec without the `errnoRet` field (not checked).
-glibc 2.39 falls back to `clone` only on `ENOSYS`, so on `EPERM` no thread starts, and CUDA starts
-threads when it initialises:
+glibc 2.39 falls back to `clone` only on `ENOSYS` (glibc source), so on `EPERM` no thread starts.
+In these runs error 46 came only where a thread could not start (CUDA is expected to start
+threads when it initialises; not traced):
 
 | Runtime | Profile | `clone3` (`syscall(435, NULL, 0)`) | One Python thread | `trt_check` |
 |---|---|---|---|---|
 | `runc` | Docker's default | `ENOSYS` | starts | not run: no GPU without the nvidia runtime |
+| `runc` | this profile | `ENOSYS` | not run | not run |
 | `nvidia` | Docker's default | `EPERM` | `can't start new thread` | error 46 |
 | `nvidia` | this profile | `ENOSYS` | starts | class 5, score 0.873 |
 

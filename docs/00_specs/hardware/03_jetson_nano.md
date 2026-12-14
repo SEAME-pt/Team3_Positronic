@@ -120,7 +120,7 @@ The root filesystem microSD (TF) card is inside the base; replacement and re-ima
 | C / C++ | gcc 8.4.0, CMake 3.16.3 |
 | Docker | 24.0.7 (no docker compose plugin; use `docker run` as per Makefile) |
 | Docker Compose | missing |
-| GPU in containers | `--runtime nvidia` mounts CUDA, cuDNN and TensorRT from the host. Our containers also need Docker's default seccomp profile with `clone3` allowed (`docker/jetson/seccomp.json`, #270) |
+| GPU in containers | `--runtime nvidia` and a seccomp profile ([#270](../../03_verification/tensorrt_in_container/README.md)) |
 
 
 <!-- nav:auto -->

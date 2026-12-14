@@ -148,10 +148,7 @@ RMW_IMPLEMENTATION ?= rmw_cyclonedds_cpp
 export RMW_IMPLEMENTATION
 
 # --ulimit rtprio=99 as in docker/jetson/positronic-driver.service (#186): change both together.
-# The GPU (#270), same flags as the service: the nvidia runtime mounts TensorRT and CUDA, and the
-# seccomp profile is Docker's default with clone3 allowed, without which CUDA does not start in
-# the container (error 46 on 5 Dec). It reads this checkout's copy of docker/jetson/seccomp.json,
-# the service the one in /etc/positronic/.
+# The GPU (#270), same flags as the service, why: docs/03_verification/tensorrt_in_container.
 NANO_RUN = docker run --rm --network host --ipc host -e ROS_DOMAIN_ID=$(ROS_DOMAIN_ID) --ulimit rtprio=99 \
   -e RMW_IMPLEMENTATION=$(RMW_IMPLEMENTATION) -e CYCLONEDDS_URI=file:///ws/docker/cyclonedds.xml \
   --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all \

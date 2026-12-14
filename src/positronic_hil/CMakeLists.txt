@@ -18,9 +18,8 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 
-# trt_check: runs a TensorRT engine once on the Jetson's GPU (#270). TensorRT and CUDA are not
-# in the image: the nvidia runtime mounts them from the Jetson (NANO_RUN in the Makefile). Where
-# they are missing (CI, laptops) the target is left out and the rest of the package builds.
+# trt_check (#270): built only where the nvidia runtime mounts TensorRT and CUDA (the Jetson).
+# Why: docs/03_verification/tensorrt_in_container.
 find_path(TENSORRT_INCLUDE_DIR NvInfer.h)
 find_library(NVINFER_LIBRARY nvinfer)
 find_path(CUDA_INCLUDE_DIR cuda_runtime_api.h PATHS /usr/local/cuda-10.2/include)
