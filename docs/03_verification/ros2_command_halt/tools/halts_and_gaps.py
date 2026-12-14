@@ -25,11 +25,10 @@
 #
 #     python3 halts_and_gaps.py bags/<session> bags/259_jetson.csv bags/259_laptop.csv
 #
-# The CSV files are the rows of run_commands.py. Trial window: from the command's start to its
-# end plus AFTER_S. One line per trial:
+# The CSV files are the rows of run_commands.py. One line per trial (the window and which
+# trials count: README):
 #
-#   mode      the supervisor's mode when the trial started. A trial counts when it started in
-#             MONITORING, its command exited 0 and its window is all inside the bag
+#   mode      the supervisor's mode when the trial started
 #   halt      the reason of every halt (into HALTING, or MONITORING straight to STOPPED) in
 #             the window, or '-'
 #   dyn_ms    largest gap between two /dynamic_joint_states messages, by the time the bag
@@ -94,11 +93,6 @@ def read_trials(lines):
 AFTER_S = 5.0
 
 
-def window(trial):
-    """Return (start, end) in ns: the command, then AFTER_S after it."""
-    return trial['start_ns'], trial['end_ns'] + round(AFTER_S * NS_PER_S)
-
-
 def gaps(times, bag_end):
     """Return (from, to) of each gap of a stream, the last one up to the end of the bag."""
     points = list(times)
@@ -148,16 +142,16 @@ def analyse(trials, bag):
     'status' [(received, mode, reason)], each in the order received, and 'end', the last
     reception in the bag. Times in ns.
     """
-    received = bag['dynamic']
-    dynamic = gaps(received, bag['end'])
+    dynamic = gaps(bag['dynamic'], bag['end'])
     heartbeat = gaps(bag['heartbeat'], bag['end'])
     stops = halts(bag['status'])
-    windows = [window(trial) for trial in trials]
+    # The command, then AFTER_S after it.
+    windows = [(trial['start_ns'], trial['end_ns'] + round(AFTER_S * NS_PER_S))
+               for trial in trials]
 
     rows = []
     for trial, span in zip(trials, windows):
         mode = mode_at(bag['status'], trial['start_ns'])
-        inside = [index for index, gap in enumerate(dynamic) if overlaps(gap, span)]
         rows.append({
             'machine': trial['machine'], 'trial': trial['trial'], 'command': trial['command'],
             'exit_code': trial['exit_code'], 'mode': MODES.get(mode, str(mode)),
@@ -165,7 +159,7 @@ def analyse(trials, bag):
             'counts': (mode == MODE_MONITORING and trial['exit_code'] == '0'
                        and span[1] <= bag['end']),
             'halts': [reason for at, reason in stops if span[0] <= at <= span[1]],
-            'dyn_ms': largest_ms(dynamic[index] for index in inside),
+            'dyn_ms': largest_ms(gap for gap in dynamic if overlaps(gap, span)),
             'hb_ms': largest_ms(gap for gap in heartbeat if overlaps(gap, span)),
         })
 
@@ -175,7 +169,7 @@ def analyse(trials, bag):
 
     # Only gaps between two messages: the open one at the end is the session ending.
     baseline = {
-        'dyn_ms': largest_ms(gap for gap in dynamic[:len(received) - 1] if outside(gap)),
+        'dyn_ms': largest_ms(gap for gap in dynamic[:len(bag['dynamic']) - 1] if outside(gap)),
         'hb_ms': largest_ms(gap for gap in heartbeat[:len(bag['heartbeat']) - 1]
                             if outside(gap)),
         'halts': [reason for at, reason in stops

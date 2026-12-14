@@ -29,6 +29,9 @@
 #   normal case, the failure paths and the edges, no timing-dependent asserts.
 #   After review: --no-daemon on each command, the session recorder as a fourth command, only
 #   on CycloneDDS, and only trials that exited 0 inside the bag count.
+# Follow-up prompt (simplify):
+#   Remove tests of the standard library and duplicates, inline helpers used once, shorten
+#   docstrings that repeat the README.
 """Tests for halts_and_gaps.py on bags written by hand, no ROS needed."""
 
 import io
@@ -85,16 +88,11 @@ def test_read_trials_refuses_a_missing_column():
         hg.read_trials(io.StringIO('machine,trial,command,start_s,exit_code\n'))
 
 
-@pytest.mark.parametrize('start,end', [('nan', '1.0'), ('1.0', 'inf'), ('-inf', '1.0'),
-                                       ('abc', '1.0'), ('2.0', '1.0')])
-def test_read_trials_refuses_bad_times(start, end):
+@pytest.mark.parametrize('times', ['nan,1.0,0', '1.0,inf,0', '-inf,1.0,0', 'abc,1.0,0',
+                                   '2.0,1.0,0', '1.0'])
+def test_read_trials_refuses_bad_times(times):
     with pytest.raises(ValueError, match='line 2'):
-        hg.read_trials(rows(f'nano,1,ros2 node list,{start},{end},0'))
-
-
-def test_read_trials_refuses_a_short_row():
-    with pytest.raises(ValueError, match='line 2'):
-        hg.read_trials(rows('nano,1,ros2 node list,1.0'))
+        hg.read_trials(rows(f'nano,1,ros2 node list,{times}'))
 
 
 def test_read_trials_takes_a_command_that_ends_when_it_starts():
@@ -102,11 +100,6 @@ def test_read_trials_takes_a_command_that_ends_when_it_starts():
 
 
 # --- pieces ----------------------------------------------------------------------------------
-
-def test_window_is_the_command_then_after_s():
-    assert hg.window(trial(1, 10, 12)) == (10 * S, 12 * S + AFTER)
-    assert hg.AFTER_S < run_commands.PAUSE_S
-
 
 def test_gaps_run_to_the_end_of_the_bag():
     assert hg.gaps([0, 10, 30], 100) == [(0, 10), (10, 30), (30, 100)]
@@ -169,6 +162,8 @@ def test_a_pause_and_a_halt_in_the_window_belong_to_the_trial():
 
 
 def test_a_halt_exactly_at_the_end_of_the_window_counts_and_just_after_does_not():
+    # The window ends before the next command starts.
+    assert hg.AFTER_S < run_commands.PAUSE_S
     end = 62 * S + AFTER
     for at, inside in ((end, True), (end + 1, False)):
         statuses = MONITORING_AT_0 + [(at, hg.MODE_HALTING, 2)]

@@ -29,6 +29,9 @@
 #   normal case, the failure paths and the edges, no timing-dependent asserts.
 #   After review: --no-daemon on each command, the session recorder as a fourth command, only
 #   on CycloneDDS, and only trials that exited 0 inside the bag count.
+# Follow-up prompt (simplify):
+#   Remove tests of the standard library and duplicates, inline helpers used once, shorten
+#   docstrings that repeat the README.
 """Tests for run_commands.py, no ROS needed (python3 -m pytest on this folder)."""
 
 import csv
@@ -75,18 +78,6 @@ def test_run_one_returns_the_times_and_the_exit_code():
     assert calls == [(('ros2', 'node', 'list'), rc.TIMEOUT_S, True, True)]
 
 
-def test_run_one_deletes_the_folder_the_command_ran_in():
-    folders = []
-
-    def run(command, **kwargs):
-        folders.append(kwargs['cwd'])
-        open(os.path.join(kwargs['cwd'], 'bag.mcap'), 'w').close()
-        return Done(0)
-
-    rc.run_one(('ros2', 'bag', 'record'), run, ticking(1.0, 2.0))
-    assert len(folders) == 1 and not os.path.exists(folders[0])
-
-
 def test_a_failed_command_keeps_its_exit_code():
     assert rc.run_one(('false',), lambda command, **_: Done(1), ticking(1.0, 2.0))[2] == 1
 
@@ -97,11 +88,6 @@ def test_a_command_past_the_timeout_says_timeout():
 
     assert rc.run_one(('ros2', 'topic', 'echo'), run, ticking(5.0, 35.0)) == (5.0, 35.0,
                                                                               'timeout')
-
-
-def test_row_joins_the_command_and_keeps_microseconds():
-    row = rc.row('nano', 3, ('ros2', 'node', 'list'), 1765650000.1234567, 1765650002.0, 0)
-    assert row == ['nano', 3, 'ros2 node list', '1765650000.123457', '1765650002.000000', 0]
 
 
 def test_main_waits_for_enter_then_prints_a_header_and_a_row_per_trial():

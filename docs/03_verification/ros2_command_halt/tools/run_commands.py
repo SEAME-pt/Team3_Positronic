@@ -26,17 +26,7 @@
 #     python3 run_commands.py | tee bags/259_<machine>.csv
 #
 # It waits for Enter, then runs each command, waits PAUSE_S, and goes on. A row is printed as
-# soon as its command ends, so a Ctrl+C keeps the rows already run. Columns:
-#
-#   machine    the host name
-#   trial      1 to 20, in the order run
-#   command    the command, as typed
-#   start_s    when the command started, epoch seconds on this machine's clock
-#   end_s      when it ended
-#   exit_code  the command's exit code, or 'timeout' when it ran longer than TIMEOUT_S
-#
-# halts_and_gaps.py reads these rows next to the bag of record_session.py. The command's own
-# output is not printed: only when it ran matters.
+# soon as its command ends, so a Ctrl+C keeps the rows already run.
 
 import csv
 import os
@@ -84,11 +74,6 @@ def run_one(command, run=subprocess.run, clock=time.time):
         return start, clock(), code
 
 
-def row(machine, trial, command, start, end, code):
-    """Return the CSV row of one trial, times with microseconds."""
-    return [machine, trial, ' '.join(command), f'{start:.6f}', f'{end:.6f}', code]
-
-
 def main(run=subprocess.run, clock=time.time, sleep=time.sleep, ask=input, out=sys.stdout,
          env=os.environ):
     """Wait for Enter, then run every trial and print its row."""
@@ -104,14 +89,12 @@ def main(run=subprocess.run, clock=time.time, sleep=time.sleep, ask=input, out=s
     writer.writerow(COLUMNS)
     machine = socket.gethostname()
     for trial, command in enumerate(trials(), start=1):
-        writer.writerow(row(machine, trial, command, *run_one(command, run, clock)))
+        start, end, code = run_one(command, run, clock)
+        writer.writerow([machine, trial, ' '.join(command), f'{start:.6f}', f'{end:.6f}', code])
         out.flush()
         sleep(PAUSE_S)
     return 0
 
 
 if __name__ == '__main__':
-    try:
-        sys.exit(main())
-    except KeyboardInterrupt:
-        sys.exit(130)
+    sys.exit(main())
