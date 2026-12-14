@@ -2,32 +2,35 @@
 
 ## Verdict
 
-TO FILL after the Jetson session. Nothing below has been run on the Jetson with this branch yet:
-every result marked TO RUN or TO READ is still open.
+TO FILL after the driver session. Run on the Jetson on 14 Dec with this branch: the versions, the
+image, the engine build in the container and the C++ program. Every result marked TO RUN is still
+open.
 
 | Criterion (#270, GPU part) | Result | Evidence |
 |---|---|---|
-| A C++ program linked to `nvinfer` builds in the nano image and runs a yolov8n engine on a saved image | TO RUN | [C++ program](#c-program) |
+| A C++ program linked to `nvinfer` builds in the nano image and runs a yolov8n engine on a saved image | PASS | [C++ program](#c-program) |
 | In the container, `trtexec` builds the engine with 0 "Skipping tactic" warnings and reaches at least 95 % of the host's fps | TO RUN | [trtexec](#trtexec) |
 | The seccomp profile is in the repo and differs from Docker's default only in `clone3` | PASS | [Seccomp profile](#seccomp-profile) |
 | The new `docker run` flags are in `NANO_RUN` and `docker/jetson/positronic-driver.service` | PASS | Both files, same flags |
 | CMake still builds in CI, where there is no `nvinfer` | TO CHECK in CI | `src/positronic_hil/CMakeLists.txt` |
 | The driver runs from the new image: `supervised.launch.py`, supervisor active, `/joint_states` at 30 Hz and 0 halts over 10 min, arm on and still in the rest pose | TO RUN | [Driver](#driver) |
-| L4T, TensorRT and Docker versions read on the Jetson | TO READ | [Versions](#versions) |
+| L4T, TensorRT and Docker versions read on the Jetson | PASS | [Versions](#versions) |
 
 ## Versions
 
-Read on the Jetson host. The last column is what earlier runs printed, kept as a note only.
+Read on the Jetson host on 14 Dec.
 
-| Item | Command | Value | Earlier reading (5 Dec) |
-|---|---|---|---|
-| L4T | `head -1 /etc/nv_tegra_release` | TO READ | R32.6.1 |
-| TensorRT | `dpkg -l libnvinfer8 \| tail -1` | TO READ | 8.0.1 (`trtexec` printed `TensorRT v8001`) |
-| Docker | `docker version --format '{{.Server.Version}}'` | TO READ | 24.0.7 |
-| PTX JIT library | `ls /usr/lib/aarch64-linux-gnu/tegra/libnvidia-ptxjitcompiler.so.*` | TO READ | `.so.440.18`, the target of the link in `docker/Dockerfile` |
-| PTX JIT library mounted by the runtime | `grep ptxjit /etc/nvidia-container-runtime/host-files-for-container.d/l4t.csv` | TO READ | not read |
-| Kernel | `uname -r` | TO READ | not read |
-| nvidia-container-runtime | `nvidia-container-runtime --version` | TO READ | not read |
+| Item | Command | Value |
+|---|---|---|
+| L4T | `head -1 /etc/nv_tegra_release` | R32.6.1 (JetPack 4.6) |
+| TensorRT | `dpkg -l libnvinfer8 \| tail -1` | 8.0.1-1+cuda10.2 |
+| Docker | `docker version --format '{{.Server.Version}}'` | 24.0.7 |
+| PTX JIT library | `ls /usr/lib/aarch64-linux-gnu/tegra/libnvidia-ptxjitcompiler.so.*` | `.so.1` and `.so.440.18` |
+| PTX JIT library mounted by the runtime | `grep ptxjit /etc/nvidia-container-runtime/host-files-for-container.d/l4t.csv` | `.so.440.18` only, the target of the link in `docker/Dockerfile` |
+| Kernel | `uname -r` | 4.9.253-tegra |
+| NVIDIA container packages | `dpkg -l \| grep nvidia-container` | nvidia-container-runtime 3.1.0, nvidia-container-toolkit 1.0.1, libnvidia-container 0.10.0+jetpack |
+
+`nvidia-container-runtime --version` prints the version of the runc it wraps (1.1.12), not its own.
 
 ## How the container reaches the GPU
 
@@ -78,18 +81,22 @@ diff -u /tmp/default.json docker/jetson/seccomp.json
 
 On 5 Dec the syscalls that `SYS_ADMIN` unlocks were allowed one at a time on top of the default:
 only `clone3` made `trtexec` pass (`bpf`, `clone`, `fanotify_init` and `fsconfig` alone did not).
-That profile added a second `clone3` rule after Docker's. The repo changes Docker's rule instead:
-on a laptop (Docker 29.10.1) the added rule did not win, `clone3` still returned `ENOSYS`, while
-the changed rule lets it through. One rule per syscall leaves nothing to the order. Why the added
-rule did pass on the Jetson is not known: the nvidia-container-runtime version in
-[Versions](#versions) is the first thing to check. The Jetson's kernel 4.9 has no `clone3`, so
-allowing it there only turns the error into `ENOSYS` from the kernel, and glibc falls back to
-`clone`, which the profile still filters.
+That profile added a second `clone3` rule after Docker's. The repo changes Docker's rule instead: on
+a laptop (Docker 29.10.1) the added rule did not win, `clone3` still returned `ENOSYS`, while the
+changed rule lets it through. One rule per syscall leaves nothing to the order.
+
+Why the change works on the Jetson is not known. Its kernel 4.9 has no `clone3`: a direct `clone3`
+call returns `ENOSYS` on the host, and in the container with no filter, with this profile and with
+Docker's default (14 Dec). So the rule cannot change what `clone3` itself returns. Yet with the same
+engine and image, `trt_check` fails with error 46 under Docker's built-in default and under the
+unchanged `default.json` file above, and passes under this profile and with `seccomp=unconfined` (14
+Dec). On a kernel 5.3 or newer, which has `clone3`, the change would also skip the namespace check
+Docker puts on it.
 
 ## Model
 
-The ONNX file and the engine never go into the repo. Ultralytics yolov8n (COCO), opset 12, 320 × 320,
-exported on a laptop:
+The ONNX file and the engine never go into the repo. Ultralytics yolov8n (COCO), opset 12, 320 × 320
+(`trtexec` prints `Opset version: 12`), exported on a laptop:
 
 ```bash
 python3 -m venv ~/yolo && ~/yolo/bin/pip install ultralytics onnx
@@ -119,8 +126,12 @@ grep -h "Throughput" trt_container.log trt_host.log
 
 | Where | Clocks | "Skipping tactic" | Throughput (qps) | Container / host |
 |---|---|---|---|---|
-| Container | TO RUN | TO RUN | TO RUN | TO RUN |
-| Host | TO RUN | TO RUN | TO RUN | - |
+| Container, 14 Dec | not fixed (CPU `schedutil`, GPU `nvhost_podgov`) | 0 | 65.1 | - |
+| Container | `jetson_clocks` | TO RUN | TO RUN | TO RUN |
+| Host | `jetson_clocks` | TO RUN | TO RUN | - |
+
+The first row is the build of the engine the C++ program uses (10 min). With the clocks not fixed
+its throughput is not compared with the host's.
 
 ## C++ program
 
@@ -140,7 +151,17 @@ docker run --rm --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_
   bash -c 'source /ws/install/setup.bash && ros2 run positronic_hil trt_check /trt/yolov8n_320_fp16.engine /trt/bus.jpg'
 ```
 
-Printed: TO RUN.
+Printed on 14 Dec, with this profile:
+
+```
+input  images 1x3x320x320
+output output0 1x84x2100
+inference 1518.8 ms (one run, the first, so it includes the warm-up)
+best class 5, score 0.873, candidate 2036
+```
+
+Class 5 is `bus` in COCO. The same run under Docker's default profile stops at
+`CUDA initialization failure with error 46` and `cannot deserialize the engine`, exit 1.
 
 ## Driver
 
