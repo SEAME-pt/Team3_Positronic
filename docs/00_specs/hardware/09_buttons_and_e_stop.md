@@ -101,7 +101,7 @@ Normally-closed: if the wire is cut, the pin floats high, which reads the same a
 | Pressed | high | stop |
 | Wire cut | high | stop |
 
-On this JetPack (4.6.1 / L4T R32.6.1) the supported GPIO library is **`Jetson.GPIO`**.
+On this JetPack (4.6 / L4T R32.6.1) the supported GPIO library is **`Jetson.GPIO`**.
 
 ---
 
