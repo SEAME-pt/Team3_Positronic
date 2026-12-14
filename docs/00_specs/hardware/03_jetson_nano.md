@@ -40,7 +40,7 @@ The parameter table calls the SoC a *Broadcom BCM2711*; the board reports Tegra 
 | :--- | :--- |
 | Operating system | Ubuntu 20.04.6 LTS (Focal) |
 | Kernel / architecture | Linux 4.9.253-tegra, aarch64 |
-| JetPack | L4T R32.6.1 (JetPack 4.6.1) |
+| JetPack | L4T R32.6.1 (JetPack 4.6) |
 | CUDA | 10.2 |
 | Power mode | MAXN (mode 0) |
 | GPU clock | 76.8 – 921.6 MHz |

@@ -23,7 +23,8 @@ same `rt_record.py` plus the tools marked #124 below, see [`../pauses.md`](../pa
 | `thread_sampler.py` | No ROS 2: state, wchan and run time of every thread of one process from `/proc`, every ~17 ms, into a csv. Used in #124 to show the loop keeps running during a `/joint_states` pause. |
 | `pauses_124.py` | No ROS 2: finds the gaps above 100 ms in the `cycles.csv` of a #124 run, prints what happened around each one, and draws the figure of `../pauses.md`. |
 | `bench/run124.sh` | The #124 runs on the Jetson: goals through the ros2 CLI (A), `ros2 node list` in a loop through the ros2 daemon, no goal (G), goals from one persistent node (H). |
-| `bench/goals_node.py` | ROS 2 node: the persistent action client of the H run, one goal every 23 s, send time and result logged. |
+| `bench/goals_node.py` | ROS 2 node: the persistent action client of the H run, one goal every 23 s, send time and result logged. Stops at the first goal that does not succeed (exit 1), cancels a running goal on a timeout, Ctrl+C, SIGTERM or SIGHUP (#293). |
+| `bench/test_goals_node.py` | Its tests against a fake `arm_controller` in another process: ROS 2 sourced, no arm. Same command. |
 
 ## What a cycle stamp is, and what it is not
 
