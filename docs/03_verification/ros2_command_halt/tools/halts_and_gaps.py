@@ -63,6 +63,8 @@ REASONS = {
     0: 'NONE', 1: 'STOP_SERVICE', 2: 'HEARTBEAT_LOST', 3: 'DRIVER_FAULT',
     4: 'FAULT_DATA_LOST', 5: 'DEACTIVATED', 6: 'RESUME_FAILED',
 }
+# Halts a person asks for, not the command: not counted as a trial's halt.
+ASKED = {'STOP_SERVICE', 'DEACTIVATED'}
 
 
 def read_trials(lines):
@@ -193,13 +195,17 @@ def report(rows, baseline):
             f'{row["exit_code"]:>7} {row["mode"]:<10} {ms(row["dyn_ms"]):>8} '
             f'{ms(row["hb_ms"]):>8}  {",".join(row["halts"]) or "-"}')
     counted = [row for row in rows if row['counts']]
-    # STOP_SERVICE and DEACTIVATED come from a person, not from the command.
-    halted = [row for row in counted if set(row['halts']) - {'STOP_SERVICE', 'DEACTIVATED'}]
+    halted = [row for row in counted if set(row['halts']) - ASKED]
     lines.append('')
     lines.append(f'trials counted: {len(counted)} of {len(rows)}, with a halt: {len(halted)}')
     for row in halted:
         lines.append(f'  halt: {row["machine"]} trial {row["trial"]} {row["command"]}: '
                      f'{",".join(row["halts"])}')
+    # Left out of the count and of the halts outside the trials.
+    for row in rows:
+        if not row['counts'] and set(row['halts']) - ASKED:
+            lines.append(f'  halt in a trial not counted: {row["machine"]} trial {row["trial"]} '
+                         f'{row["command"]}: {",".join(row["halts"])}')
     lines.append(f'largest gap in those trials: {DYNAMIC} '
                  f'{ms(largest(row["dyn_ms"] for row in counted))} ms, '
                  f'{HEARTBEAT} {ms(largest(row["hb_ms"] for row in counted))} ms')

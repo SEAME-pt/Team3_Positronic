@@ -20,18 +20,12 @@
 
 # AI-generated (Claude, Anthropic).
 # Prompt:
-#   #259: does a ros2 command started next to an active supervisor still halt the arm on
-#   CycloneDDS? Write the smallest tooling for the arm session: a runner that runs
-#   `ros2 topic echo /joint_states --once`, `ros2 lifecycle get /safety_supervisor` and
-#   `ros2 node list` five times each on one machine, with a pause and a timestamp per trial,
-#   and an analysis that reads the bag of record_session.py and prints the halts and the
-#   largest /dynamic_joint_states gap of each trial. Unit tests without ROS or the arm: the
-#   normal case, the failure paths and the edges, no timing-dependent asserts.
-#   After review: --no-daemon on each command, the session recorder as a fourth command, only
-#   on CycloneDDS, and only trials that exited 0 inside the bag count.
-# Follow-up prompt (simplify):
-#   Remove tests of the standard library and duplicates, inline helpers used once, shorten
-#   docstrings that repeat the README.
+#   #259: unit tests for run_commands.py, without ROS or the arm, with a fake runner: every
+#   command five times in rounds, the times and exit code of one run, a failed command keeps
+#   its code, a command past the timeout says timeout, main waits for Enter and writes a
+#   header and a row per trial, refuses any RMW but CycloneDDS, and runs nothing when Enter
+#   is interrupted. No timing-dependent asserts, no tests of the standard library.
+
 """Tests for run_commands.py, no ROS needed (python3 -m pytest on this folder)."""
 
 import csv

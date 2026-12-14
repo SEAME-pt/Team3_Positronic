@@ -20,18 +20,15 @@
 
 # AI-generated (Claude, Anthropic).
 # Prompt:
-#   #259: does a ros2 command started next to an active supervisor still halt the arm on
-#   CycloneDDS? Write the smallest tooling for the arm session: a runner that runs
-#   `ros2 topic echo /joint_states --once`, `ros2 lifecycle get /safety_supervisor` and
-#   `ros2 node list` five times each on one machine, with a pause and a timestamp per trial,
-#   and an analysis that reads the bag of record_session.py and prints the halts and the
-#   largest /dynamic_joint_states gap of each trial. Unit tests without ROS or the arm: the
-#   normal case, the failure paths and the edges, no timing-dependent asserts.
-#   After review: --no-daemon on each command, the session recorder as a fourth command, only
-#   on CycloneDDS, and only trials that exited 0 inside the bag count.
-# Follow-up prompt (simplify):
-#   Remove tests of the standard library and duplicates, inline helpers used once, shorten
-#   docstrings that repeat the README.
+#   #259: unit tests for halts_and_gaps.py, without ROS or the arm, on made-up trials and bag
+#   messages. The CSV is read and checked (missing column, bad times); each trial gets the
+#   halts and the largest /dynamic_joint_states and /mission/heartbeat gaps in its window,
+#   with the edges exactly at and just past the window and the end of the bag; only trials
+#   that start while MONITORING and exit 0 count; the baseline leaves out the open gap at the
+#   end and the time not MONITORING; the report and main's failure paths (no arguments, a
+#   missing CSV, CSV files without trials); a halt in a trial that does not count is named
+#   in the totals. No timing-dependent asserts, no tests of the standard library.
+
 """Tests for halts_and_gaps.py on bags written by hand, no ROS needed."""
 
 import io
@@ -244,6 +241,17 @@ def test_a_halt_a_person_asked_for_stays_in_its_row_but_is_not_counted():
     lines = hg.report(rows, baseline)
     assert rows[0]['halts'] == ['DEACTIVATED']
     assert 'trials counted: 1 of 1, with a halt: 0' in lines
+
+
+def test_a_halt_in_a_trial_not_counted_is_named_in_the_totals():
+    # Trial 2's only halt is one a person asked for: not named, as in a counted trial.
+    statuses = MONITORING_AT_0 + [(61 * S, hg.MODE_HALTING, 4), (62 * S, hg.MODE_MONITORING, 0),
+                                  (71 * S, hg.MODE_HALTING, 1)]
+    trials = [trial(1, 60, 62, code='1'), trial(2, 70, 72, code='1')]
+    lines = hg.report(*hg.analyse(trials, bag(every(0, 120, 33), statuses)))
+    assert 'trials counted: 0 of 2, with a halt: 0' in lines
+    assert [line for line in lines if 'not counted' in line] == [
+        '  halt in a trial not counted: nano trial 1 ros2 node list: FAULT_DATA_LOST']
 
 
 def test_report_without_any_gap_prints_dashes():
