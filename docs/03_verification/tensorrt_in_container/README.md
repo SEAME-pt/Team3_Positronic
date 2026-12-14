@@ -49,24 +49,33 @@ from the Jetson. Three more things are needed, measured on 5 Dec with `trtexec` 
 
 `docker/jetson/seccomp.json` is Docker's default profile for 24.0.7
 (`https://raw.githubusercontent.com/moby/moby/v24.0.7/profiles/seccomp/default.json`, sha256
-`5e7994296d55cc3623fa4bd8e5682c36220c94e69b70ff2e923d3948d3a9995e`), with one rule changed:
+`5e7994296d55cc3623fa4bd8e5682c36220c94e69b70ff2e923d3948d3a9995e`), with its `clone3` rule kept
+only from kernel 5.3 and an allow after it:
 
 ```diff
 --- moby v24.0.7 profiles/seccomp/default.json
 +++ docker/jetson/seccomp.json
-@@ -672,13 +672,8 @@
- 			"names": [
- 				"clone3"
+@@ -674,11 +674,22 @@
  			],
--			"action": "SCMP_ACT_ERRNO",
--			"errnoRet": 38,
--			"excludes": {
--				"caps": [
--					"CAP_SYS_ADMIN"
--				]
+ 			"action": "SCMP_ACT_ERRNO",
+ 			"errnoRet": 38,
++			"includes": {
++				"minKernel": "5.3"
++			},
+ 			"excludes": {
+ 				"caps": [
+ 					"CAP_SYS_ADMIN"
+ 				]
 -			}
++			},
++			"comment": "Docker's default rule, kept from kernel 5.3, ..."
++		},
++		{
++			"names": [
++				"clone3"
++			],
 +			"action": "SCMP_ACT_ALLOW",
-+			"comment": "The only change from the default (#270): ..."
++			"comment": "The change from the default (#270), for kernels before 5.3, ..."
  		},
  		{
  			"names": [
@@ -82,17 +91,28 @@ diff -u /tmp/default.json docker/jetson/seccomp.json
 
 On 5 Dec the syscalls that `SYS_ADMIN` unlocks were allowed one at a time on top of the default:
 only `clone3` made `trtexec` pass (`bpf`, `clone`, `fanotify_init` and `fsconfig` alone did not).
-That profile added a second `clone3` rule after Docker's. The repo changes Docker's rule instead: on
-a laptop (Docker 29.10.1) the added rule did not win, `clone3` still returned `ENOSYS`, while the
-changed rule lets it through. One rule per syscall leaves nothing to the order.
 
-Why the change works on the Jetson is not known. Its kernel 4.9 has no `clone3`: a direct `clone3`
-call returns `ENOSYS` on the host, and in the container with no filter, with this profile and with
-Docker's default (14 Dec). So the rule cannot change what `clone3` itself returns. Yet with the same
-engine and image, `trt_check` fails with error 46 under Docker's built-in default and under the
-unchanged `default.json` file above, and passes under this profile and with `seccomp=unconfined` (14
-Dec). On a kernel 5.3 or newer, which has `clone3`, the change would also skip the namespace check
-Docker puts on it.
+Why, measured on the Jetson on 14 Dec, same image, one change at a time. Its kernel 4.9 has no
+`clone3`. Under `runc`, Docker's rule answers `ENOSYS`, as written. Under `--runtime nvidia`
+(nvidia-container-runtime 3.1.0) the same rule answers `EPERM`, the profile's default error:
+probably that runtime rewrites the container's spec without the `errnoRet` field (not checked).
+glibc 2.39 falls back to `clone` only on `ENOSYS`, so on `EPERM` no thread starts, and CUDA starts
+threads when it initialises:
+
+| Runtime | Profile | `clone3` (`syscall(435, NULL, 0)`) | One Python thread | `trt_check` |
+|---|---|---|---|---|
+| `runc` | Docker's default | `ENOSYS` | starts | not run: no GPU without the nvidia runtime |
+| `nvidia` | Docker's default | `EPERM` | `can't start new thread` | error 46 |
+| `nvidia` | this profile | `ENOSYS` | starts | class 5, score 0.873 |
+
+On 4.9 this profile leaves `clone3` to the kernel, which answers `ENOSYS`, and glibc falls back to
+`clone`, which Docker's rules still check. From kernel 5.3, where `clone3` exists, the first rule
+is Docker's own, so the profile is Docker's default there. On a laptop (kernel 7.0, Docker
+29.10.2, `runc`, 14 Dec) `clone3` answers `ENOSYS` with this profile as with Docker's default, and
+`EINVAL` (let through) with `--cap-add SYS_ADMIN`, as in the default. The first rule for a syscall
+wins: the same rule placed after the allow gave `EINVAL`. On a kernel 5.3 or newer with a runtime
+that drops `errnoRet`, the first rule would answer `EPERM` and the container would fail at its
+first thread, not lose the check without a sign.
 
 ## Model
 

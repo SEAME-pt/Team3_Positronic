@@ -672,8 +672,24 @@
 			"names": [
 				"clone3"
 			],
+			"action": "SCMP_ACT_ERRNO",
+			"errnoRet": 38,
+			"includes": {
+				"minKernel": "5.3"
+			},
+			"excludes": {
+				"caps": [
+					"CAP_SYS_ADMIN"
+				]
+			},
+			"comment": "Docker's default rule, kept from kernel 5.3, where clone3 exists: glibc then falls back to clone, which Docker checks. It must come before the rule below, the first rule for a syscall wins (#270)."
+		},
+		{
+			"names": [
+				"clone3"
+			],
 			"action": "SCMP_ACT_ALLOW",
-			"comment": "The only change from the default (#270): without it CUDA does not start in a container on the Jetson. Its kernel 4.9 has no clone3, so allowing it costs nothing there. On a kernel 5.3 or newer it would skip the namespace check Docker puts on clone."
+			"comment": "The change from the default (#270), for kernels before 5.3 such as the Jetson's 4.9, which have no clone3: the kernel itself answers ENOSYS. Docker's rule would answer EPERM there under nvidia-container-runtime 3.1.0, glibc does not fall back to clone on EPERM, and no thread starts (CUDA error 46)."
 		},
 		{
 			"names": [
