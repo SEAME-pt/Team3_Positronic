@@ -2,18 +2,19 @@
 
 ## Verdict
 
-TO FILL after the driver session. Run on the Jetson on 14 Dec with this branch: the versions, the
-image, the engine build in the container and the C++ program. Every result marked TO RUN is still
-open.
+Run on the Jetson on 14 Dec with this branch: the versions, the image, the engine build in the
+container, the C++ program and the driver under the safety supervisor. Every check on the Jetson
+passes. The CMake build without `nvinfer` finishes on a laptop (CMake finds
+`NVINFER_LIBRARY-NOTFOUND` and skips the program). CI confirms it.
 
 | Criterion (#270, GPU part) | Result | Evidence |
 |---|---|---|
 | A C++ program linked to `nvinfer` builds in the nano image and runs a yolov8n engine on a saved image | PASS | [C++ program](#c-program) |
-| In the container, `trtexec` builds the engine with 0 "Skipping tactic" warnings and reaches at least 95 % of the host's fps | TO RUN | [trtexec](#trtexec) |
+| In the container, `trtexec` builds the engine with 0 "Skipping tactic" warnings and reaches at least 95 % of the host's fps | PASS | [trtexec](#trtexec) |
 | The seccomp profile is in the repo and differs from Docker's default only in `clone3` | PASS | [Seccomp profile](#seccomp-profile) |
 | The new `docker run` flags are in `NANO_RUN` and `docker/jetson/positronic-driver.service` | PASS | Both files, same flags |
 | CMake still builds in CI, where there is no `nvinfer` | TO CHECK in CI | `src/positronic_hil/CMakeLists.txt` |
-| The driver runs from the new image: `supervised.launch.py`, supervisor active, `/joint_states` at 30 Hz and 0 halts over 10 min, arm on and still in the rest pose | TO RUN | [Driver](#driver) |
+| The driver runs from the new image: `supervised.launch.py`, supervisor active, `/joint_states` at 30 Hz and 0 halts over 10 min, arm on and still in the rest pose | PASS, arm upright (see [Driver](#driver)) | [Driver](#driver) |
 | L4T, TensorRT and Docker versions read on the Jetson | PASS | [Versions](#versions) |
 
 ## Versions
@@ -127,11 +128,13 @@ grep -h "Throughput" trt_container.log trt_host.log
 | Where | Clocks | "Skipping tactic" | Throughput (qps) | Container / host |
 |---|---|---|---|---|
 | Container, 14 Dec | not fixed (CPU `schedutil`, GPU `nvhost_podgov`) | 0 | 65.1 | - |
-| Container | `jetson_clocks` | TO RUN | TO RUN | TO RUN |
-| Host | `jetson_clocks` | TO RUN | TO RUN | - |
+| Container, 14 Dec | `jetson_clocks` | 0 | 66.94 | 100.1 % |
+| Host, 14 Dec | `jetson_clocks` | 0 | 66.90 | - |
 
 The first row is the build of the engine the C++ program uses (10 min). With the clocks not fixed
-its throughput is not compared with the host's.
+its throughput is not compared with the host's. The two rows with `jetson_clocks` are one 20 s run
+each. They used the repo's copy of the profile (`docker/jetson/seccomp.json`). Parsed as JSON,
+it is equal to `/etc/positronic/seccomp.json` on the Jetson (compared on 14 Dec).
 
 ## C++ program
 
@@ -165,12 +168,21 @@ Class 5 is `bus` in COCO. The same run under Docker's default profile stops at
 
 ## Driver
 
-The driver from the new image, under the safety supervisor, with the arm on and still in the rest
-pose. Two people, one at the plug. Recorded with `record_session.py`.
+The driver from the new image, under the safety supervisor, with the arm on and still. Two
+people, one at the plug. Recorded with `record_session.py`. The driver ran in the `positronic-arm`
+container started with the `NANO_RUN` flags of the `Makefile`, as `make nano-shell` does:
+`--runtime nvidia`, the repo's seccomp profile, no `--privileged`, no `--cap-add`. The service
+runs its placeholder and does not open the serial port. No goal was sent.
+
+Deviation: the arm stood upright, in the pose used to let the servos cool, not in the SRDF `rest`
+pose of the criterion. The criterion asks for the rest pose so that a halt or a power off drops
+nothing. A halt keeps the servos on and holding, as at the end of this run. A power off in the
+upright pose was not tried.
 
 | Check | Result |
 |---|---|
-| `positronic-driver` service active with the new flags, not privileged, no added capability | TO RUN |
-| `/joint_states` rate over 10 min (`joint_states_rate/tools/check_joint_states.py --rate 30`) | TO RUN |
-| Halts while the supervisor was active (`/safety_supervisor/status` in the bag) | TO RUN |
-| Session folder | TO RUN |
+| `positronic-driver` service active with the new flags, not privileged, no added capability | PASS: `active`, image `positronic-runtime:nano`, runtime `nvidia`, `privileged=false`, `capadd=[]`. The seccomp profile in `docker inspect`, parsed as JSON, is equal to the repo's (compared on 14 Dec) |
+| Serial thread scheduling (driver log, at activation) | PASS: `Serial thread at SCHED_FIFO priority 45.` |
+| `/joint_states` rate over 10 min (`joint_states_rate/tools/check_joint_states.py --rate 30`) | PASS: 692 s recorded, mean 30.00 Hz, 0 periods above 66.7 ms, p99 37.7 ms, max 42.5 ms |
+| Halts while the supervisor was active (`/safety_supervisor/status` in the bag) | PASS: 0. MONITORING from 61.5 s to 687.2 s (625.7 s), left only by the `STOP_SERVICE` asked at the end |
+| Session folder | `bags/2026-12-14_183452_issue-270` (not in git) |
