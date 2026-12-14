@@ -25,7 +25,7 @@ The ground for the project: what the physical unit is and what the software stac
 | | |
 | :--- | :--- |
 | **Robot** | myCobot 280 for Jetson Nano — 6 DOF, ~250 g payload, 280 mm reach, ±0.5 mm repeatability |
-| **Base computer** | NVIDIA Jetson Nano 4 GB (L4T R32.6.1 / JetPack 4.6.1, Ubuntu 20.04.6, kernel 4.9.253-tegra, CUDA 10.2, Python 3.8.10) — `/dev/ttyTHS1` @ 1,000,000 baud |
+| **Base computer** | NVIDIA Jetson Nano 4 GB (L4T R32.6.1 / JetPack 4.6, Ubuntu 20.04.6, kernel 4.9.253-tegra, CUDA 10.2, Python 3.8.10) — `/dev/ttyTHS1` @ 1,000,000 baud |
 | **Wrist computer** | M5Stack Atom ESP32 (`atomMain`), firmware `get_system_version = 73` (pymycobot 4.0.4b5, class `MyCobot280`) |
 | **Gripper** | Adaptive, 20–45 mm opening, ~150 g gripping force |
 | **Camera** | `/dev/video0`, MJPG preferred |
