@@ -301,9 +301,10 @@ warning, rather than publish a wrong `camera_info`.
 ## Recording a session
 
 Every arm session is recorded with the same script, so each PR has its evidence and module 2
-has data (#128). Start it in its own terminal, before or after the launch but before the
-supervisor is activated: a ros2 process starting next to an active supervisor can halt the arm
-by itself:
+has data (#128). Start it in its own terminal, before the supervisor is activated, so that the
+bag has the activation. On CycloneDDS, ros2 commands started next to an active supervisor
+halted the still arm 0 times in 39 starts on the Jetson and a laptop, the recorder included, see
+[ros2_command_halt](../../docs/03_verification/ros2_command_halt/README.md) (#259):
 
 ```bash
 ros2 run positronic_bringup record_session.py --issue 134 --who rui \

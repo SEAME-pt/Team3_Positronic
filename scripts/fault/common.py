@@ -29,8 +29,9 @@
 What the fault scripts of #52 share: the move, the instant of the fault, how the arm stopped.
 
 Every script is one node that starts before the move and stays alive until the end: the fault
-is injected from inside it, because a ros2 process starting next to the supervisor can halt the
-arm by itself. Start the script first, then activate the supervisor: the script waits for it.
+is injected from inside it, because a ros2 process starting next to the supervisor could halt
+the arm by itself on Fast DDS (on CycloneDDS it did not in 39 starts, #259). Start the script
+first, then activate the supervisor: the script waits for it.
 
 Times are arrival times on the machine the script runs on, so they include the network when
 the script runs on the laptop. Run the scripts from /ws, in a terminal (the move waits for
