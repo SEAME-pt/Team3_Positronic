@@ -41,7 +41,9 @@ topics:
     rate_hz: 50
     meaning: >-
       distance the belt surface travelled along x since the node was activated (m), and its
-      speed (m/s), stamped with the microcontroller's time of the encoder count
+      speed (m/s), stamped with the time of the encoder count on the Jetson's ROS clock
+      (belt_node maps the microcontroller's clock onto it; the microcontroller's clock never
+      leaves belt_node)
 
   - name: /belt/object_seen
     type: positronic_interfaces/msg/ConveyorEvent
@@ -49,7 +51,9 @@ topics:
     subscribers: [mission_node]
     qos: {reliability: reliable, durability: volatile, history: keep_last, depth: 10}
     rate: on_event
-    meaning: an object crossed the IR sensor's line, with the belt position and the stamp
+    meaning: >-
+      an object crossed the IR sensor's line, with the belt position and the stamp, on the
+      Jetson's ROS clock like /belt/position
 
   - name: /safety_supervisor/status
     type: positronic_interfaces/msg/SafetyStatus
@@ -65,7 +69,9 @@ topics:
     subscribers: [belt_node]
     qos: {reliability: best_effort, durability: volatile, history: keep_last, depth: 1}
     rate_hz: 50
-    meaning: the belt stops when it does not arrive (silent while the supervisor is STOPPED)
+    meaning: >-
+      the belt stops when it does not arrive (silent while the supervisor is STOPPED); a
+      heartbeat counts only while /safety_supervisor is the topic's only publisher (ADR 0009)
 
 services:
   - name: /belt/start
@@ -133,7 +139,9 @@ failures:
     trigger: belt_node leaves the active state (deactivate, cleanup, shutdown)
     detected_by: belt_node
     belt: stops before the transition ends
-    state: STOPPED
+    state: >-
+      STOPPED. The microcontroller then sees no frame and its watchdog puts it in FAULT;
+      activate clears that FAULT (the serial protocol's clear-fault flag)
     restart: activate, then /belt/start
 
   - id: e_stop

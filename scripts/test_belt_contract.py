@@ -46,8 +46,14 @@ def test_contract_loads():
 
 def test_contract_has_the_m3_sections():
     contract = load()
-    for key in ('version', 'units', 'frames', 'topics', 'services', 'failures'):
+    for key in ('version', 'units', 'frames', 'nodes', 'topics', 'services', 'timeouts_s',
+                'failures'):
         assert key in contract, key
+
+
+def test_timeouts_are_positive_seconds():
+    for name, value in load()['timeouts_s'].items():
+        assert isinstance(value, (int, float)) and 0 < value <= 1.0, name
 
 
 def test_version_is_semver():

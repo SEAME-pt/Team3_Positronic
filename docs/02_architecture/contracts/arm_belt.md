@@ -44,11 +44,15 @@ crosses Wi-Fi (ADR 0006). It talks to the microcontroller over USB serial.
   in m/s. Latched, like the supervisor's status, so a node that starts later knows the state at
   once.
 - `/belt/position`: how far the belt surface has moved along x since the node was activated (m),
-  and its speed (m/s). The stamp is the time of the encoder count, from the microcontroller's
-  clock, so the arm knows where an object is at a given time. Best effort: only the newest
-  position matters.
+  and its speed (m/s). The stamp is the time of the encoder count on the Jetson's ROS clock:
+  belt_node maps the microcontroller's clock onto it, and the microcontroller's clock never
+  leaves belt_node. So the arm knows where an object is at a given time. Best effort: only the
+  newest position matters.
 - `/belt/object_seen`: an object crossed the IR sensor's line, with the belt position and the
-  stamp at that moment. Reliable: a lost event is a lost object.
+  stamp at that moment, on the same clock. Reliable: a lost event is a lost object.
+- `/safety_supervisor/heartbeat`: a heartbeat counts only while `/safety_supervisor` is the
+  topic's only publisher (ADR 0009, as in the arm driver since #258). A bag played back or a
+  second supervisor does not keep the belt running.
 - The three `Conveyor*` messages are created in item 43.
 
 ## Services
@@ -77,12 +81,12 @@ the node to be deactivated and activated again, so a person looks first.
 | Failure | Who sees it | Belt | State |
 |---|---|---|---|
 | Supervisor leaves MONITORING | belt_node | stops | STOPPED |
-| No supervisor heartbeat for 0.5 s | belt_node | stops | STOPPED |
+| No supervisor heartbeat for 0.5 s (a heartbeat counts only while `/safety_supervisor` is the only publisher) | belt_node | stops | STOPPED |
 | No valid frame from the Jetson for 0.5 s (USB unplugged, node killed) | microcontroller | stops by itself | FAULT |
 | No valid frame from the microcontroller for 0.5 s | belt_node | stops | FAULT |
 | Frame with a wrong checksum or length | both ends | no change: the frame is dropped and is not a valid frame | unchanged |
 | Running and the encoder count unchanged for 0.5 s | microcontroller | stops | FAULT |
-| belt_node deactivated, cleaned up or shut down | belt_node | stops before the transition ends | STOPPED |
+| belt_node deactivated, cleaned up or shut down | belt_node | stops before the transition ends | STOPPED (the microcontroller's watchdog then puts it in FAULT; activating clears it) |
 | E-stop button pressed | hardware: cuts the motor's power | stops | FAULT |
 
 ## Version
