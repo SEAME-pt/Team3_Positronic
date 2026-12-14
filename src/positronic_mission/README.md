@@ -3,7 +3,9 @@
 - Enter the docker container `docker exec -it <container_name> bash`
 - `make build` and `source install/setup.bash`
 - Source every terminal
-- Set `export ROS_DOMAIN_ID=<number>` in every terminal, so teammates' nodes don't interfere.
+- Set `export ROS_DOMAIN_ID=<number>` in every terminal, never 17 (the default of `make shell` and
+  the real arm's domain): on 17 a goal for Gazebo also reaches the arm. Gazebo refuses to start
+  on 17.
 - If RViz fails to open (it crashes with exit code -6), fix the display:
 ```
 - Host machine:
