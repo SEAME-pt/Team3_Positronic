@@ -6,6 +6,9 @@ name: Claude review
 #
 # What it cannot do, by construction (not by asking it nicely):
 #   - run commands, edit files or use the web: it only has Read, Glob and Grep;
+#   - read outside the workspace: blockReadsOutsideWorkingDirectories in the review step, so a
+#     PR's text can't get it to read the environment, where the OAuth token and the job's
+#     token are (#292);
 #   - read CI: the token has no "actions" permission (CI already reports itself);
 #   - push: the token has read on contents;
 #   - approve or request changes: Claude has no tool that talks to GitHub. The step that posts
@@ -43,15 +46,17 @@ jobs:
         github.event.comment.author_association)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # GH_TOKEN only in the steps that run gh. The action itself puts the job's token (GH_TOKEN,
+    # GITHUB_TOKEN) in the review CLI's environment: blockReadsOutsideWorkingDirectories is what
+    # keeps Claude from reading it.
     env:
       PR_NUMBER: ${{ github.event.issue.number }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       # issue_comment runs on the default branch (dev). That is on purpose: CLAUDE.md and any
       # Claude settings come from reviewed code, never from the PR being reviewed.
       # persist-credentials off: by default checkout writes the job's token into .git/config.
       # Nothing here needs it there: the repo is public, so the fetch of the PR head works
-      # without it, and gh reads GH_TOKEN from the env.
+      # without it, and gh reads GH_TOKEN from the step's env.
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -82,6 +87,7 @@ jobs:
       - name: Get the PR
         env:
           COMMENT: ${{ github.event.comment.body }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p .review
           printf '%s\n' "$COMMENT" > .review/request.md
@@ -99,6 +105,10 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
+          # Read, Glob and Grep refuse paths outside the working directory. Without it, a bare
+          # tool name in --allowedTools approves any path. The pinned action runs CLI 2.1.322.
+          settings: |
+            {"permissions": {"blockReadsOutsideWorkingDirectories": true}}
           prompt: |
             Do a first-pass review of pull request #${{ github.event.issue.number }} in
             ${{ github.repository }}. Two people from the team review it after you.
@@ -124,8 +134,7 @@ jobs:
               of what the PR does (the author knows).
             - No findings is a valid review. Don't invent findings to fill it.
             - Never write "@" followed by a name: it would notify people.
-          # Read, Glob and Grep only. Everything else is denied, and .git is off limits too
-          # (it holds the job's token in its config).
+          # Read, Glob and Grep only. Everything else is denied, and .git is off limits too.
           claude_args: |
             --model ${{ steps.model.outputs.model }}
             --effort medium
@@ -188,6 +197,7 @@ jobs:
         env:
           REVIEW: ${{ steps.claude.outputs.structured_output }}
           FOOTER: ${{ steps.cost.outputs.footer }}
+          GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           jq -r --arg footer "$FOOTER" --arg run "$RUN_URL" '
@@ -216,6 +226,7 @@ jobs:
       - name: Say it failed
         if: ${{ failure() || (!cancelled() && steps.claude.outputs.structured_output == '') }}
         env:
+          GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh pr comment "$PR_NUMBER" \
