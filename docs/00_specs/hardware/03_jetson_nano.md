@@ -42,7 +42,7 @@ The parameter table calls the SoC a *Broadcom BCM2711*; the board reports Tegra 
 | Kernel / architecture | Linux 4.9.253-tegra, aarch64 |
 | JetPack | L4T R32.6.1 (JetPack 4.6) |
 | CUDA | 10.2 |
-| TensorRT | **TO READ** on the Jetson (#270): `dpkg -l libnvinfer8`. The trtexec runs of 5 Dec printed `TensorRT v8001` (8.0.1) |
+| TensorRT | 8.0.1-1+cuda10.2 (`dpkg -l libnvinfer8`, read 14 Dec, #270) |
 | Power mode | MAXN (mode 0) |
 | GPU clock | 76.8 – 921.6 MHz |
 | Idle temperature | CPU 27 °C, GPU 25.5 °C, PMIC 50 °C, AO 33.5 °C (measured) |
