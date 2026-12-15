@@ -80,9 +80,9 @@ arm_controller:
       joint5_to_joint4:
         trajectory: 0.122
         goal: 0.070
-      # Joint 5 peaked 4.97 deg at 15 deg/s, a 45 deg tilt from down. 7 deg, not the rule's 6: in
-      # its heavier moves, the gripper turned sideways, it went past 7 deg at 15 deg/s and past 6
-      # at 10 (#261).
+      # Joint 5 peaked 4.97 deg at 15 deg/s, a 45 deg tilt from down. 7 deg, not the rule's 6:
+      # with the gripper turned sideways it peaked 6.26 at 10 deg/s, a move that passes with 7 and
+      # aborts with 6 (#261).
       joint6_to_joint5:
         trajectory: 0.122
         goal: 0.070

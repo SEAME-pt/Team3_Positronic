@@ -24,8 +24,8 @@ Acceleration stays 2.0 rad/s², scaling 1.0, goal tolerance 4° (0.070). Pilz PT
 The tolerances follow the rule of #232: worst peak plus 1°, at least 5°, at most 7°, so they stay
 1° under the driver's 8° check. J1 needs 5.4°, J2 5.7°, J3 and J6 the 5° minimum; the four take 6°,
 a decision of the team, so they have one value. J4 keeps the 7° of #232. J5 gets 7°, not the rule's
-6°: in its heavier moves, with the gripper turned sideways, J5 went past 7° at 15°/s and past 6° at
-10°/s.
+6°: with the gripper turned sideways, W0 peaked 6.26° at 10°/s, a move that passes with 7° and
+aborts with 6°.
 
 ## Where the values hold
 
