@@ -18,9 +18,10 @@ case of `goals.yaml` (P, D, B, F) through the mission node, and single-joint Pil
 - `max_velocity` per joint: J1 and J6 0.436 rad/s (25°/s), J2 and J3 0.349 (20°/s), J4 and J5
   0.26 (15°/s).
 - Trajectory tolerance per joint, by the rule of #232 (worst peak + 1°, at least 5°, at most 7°, 1°
-  under the driver's 8° check): J1 and J2 6°, J3 and J6 5°, J4 7°, J5 7°. J4 keeps the 7° of #232:
-  its hardest move ran only twice at 15°/s, both warm. J5 gets 7°, not the rule's 6°: in its
-  heavier moves, with the gripper turned sideways, it went past 7° at 15°/s and past 6° at 10°/s.
+  under the driver's 8° check): J1, J2, J3 and J6 6°, J4 7°, J5 7°. J3 and J6 need the 5° minimum
+  and take 6°, so the four have one value. J4 keeps the 7° of #232: its hardest move ran only twice
+  at 15°/s, both warm. J5 gets 7°, not the rule's 6°: in its heavier moves, with the gripper turned
+  sideways, it went past 7° at 15°/s and past 6° at 10°/s.
 - The same tolerances in `ros2_controllers.yaml` (Gazebo), whose position gain goes from 0.1 to
   0.2 so its lag is close to the arm's.
 

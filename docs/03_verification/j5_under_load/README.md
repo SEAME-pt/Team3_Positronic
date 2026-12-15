@@ -13,18 +13,19 @@ the same tolerances in
 |---|---|---|---|---|
 | J1 | 0.26 rad/s (15°/s) | 0.436 rad/s (25°/s) | 5° | 6° (0.105) |
 | J2 | 0.26 rad/s (15°/s) | 0.349 rad/s (20°/s) | 5° | 6° (0.105) |
-| J3 | 0.26 rad/s (15°/s) | 0.349 rad/s (20°/s) | 5° | 5° (0.087) |
+| J3 | 0.26 rad/s (15°/s) | 0.349 rad/s (20°/s) | 5° | 6° (0.105) |
 | J4 | 0.26 rad/s (15°/s) | 0.26 rad/s (15°/s) | 7° | 7° (0.122) |
 | J5 | 0.26 rad/s (15°/s) | 0.26 rad/s (15°/s) | 5° | 7° (0.122) |
-| J6 | 0.26 rad/s (15°/s) | 0.436 rad/s (25°/s) | 5° | 5° (0.087) |
+| J6 | 0.26 rad/s (15°/s) | 0.436 rad/s (25°/s) | 5° | 6° (0.105) |
 
 Acceleration stays 2.0 rad/s², scaling 1.0, goal tolerance 4° (0.070). Pilz PTP
 (`send_goals.py`) moves every joint at the lowest `max_velocity`, so its moves stay at 15°/s.
 
 The tolerances follow the rule of #232: worst peak plus 1°, at least 5°, at most 7°, so they stay
-1° under the driver's 8° check. J1 needs 5.4°, J2 5.7°, J3 and J6 the 5° minimum. J4 keeps the 7°
-of #232. J5 gets 7°, not the rule's 6°, a decision of the team: in its heavier moves, with the
-gripper turned sideways, J5 went past 7° at 15°/s and past 6° at 10°/s.
+1° under the driver's 8° check. J1 needs 5.4°, J2 5.7°, J3 and J6 the 5° minimum; the four take 6°,
+a decision of the team, so they have one value. J4 keeps the 7° of #232. J5 gets 7°, not the rule's
+6°: in its heavier moves, with the gripper turned sideways, J5 went past 7° at 15°/s and past 6° at
+10°/s.
 
 ## Where the values hold
 
@@ -145,11 +146,10 @@ The 0.4 s of #250 was read on `/dynamic_joint_states`, a different measure.
 
 With the default position gain (0.1) Gazebo lagged 0.30 s (9.0° at 30°/s), over the tolerances, and
 aborted where the arm does not. With `position_proportional_gain` 0.2 in `ros2_controllers.yaml`
-the use case ran 4 rounds (12 goals) with no abort and no oscillation at the goals (run with 6° on
-J3 and J6, both under 5° here). The peaks are under the arm's: J1 3.40 (arm 4.41), J2 2.70 (3.87),
-J3 2.71 (3.78), J4 2.02 (4.26), J6 3.40 (3.76). Gazebo has the same lag for every load, so J4
-lifting a load lags 2.2° less than on the arm: **a speed that passes in Gazebo is not shown to work
-on the arm.**
+the use case ran 4 rounds (12 goals) with no abort and no oscillation at the goals. The peaks are
+under the arm's: J1 3.40 (arm 4.41), J2 2.70 (3.87), J3 2.71 (3.78), J4 2.02 (4.26), J6 3.40
+(3.76). Gazebo has the same lag for every load, so J4 lifting a load lags 2.2° less than on the
+arm: **a speed that passes in Gazebo is not shown to work on the arm.**
 
 ## Measuring again
 

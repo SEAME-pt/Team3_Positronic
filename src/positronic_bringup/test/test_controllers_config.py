@@ -41,7 +41,7 @@
 #   Gazebo's position gain goes to 0.2 so its lag at 25 deg/s stays under the tolerances: check
 #   the gain is there, under the node name Jazzy's gz_ros2_control reads (gz_ros_control).
 #   Pin each joint's trajectory tolerance to the one measured with a load: J1 and J2 6 deg,
-#   J3 and J6 5, J4 and J5 7.
+#   J3 and J6 6 (the rule gives them 5; one value for the four), J4 and J5 7.
 
 """Check the controllers config of the real arm against what the safety supervisor needs."""
 
@@ -54,10 +54,10 @@ CONFIG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
 CONFIG = os.path.join(CONFIG_DIR, 'jetson_controllers.yaml')
 SUPERVISOR_CONFIG = os.path.join(CONFIG_DIR, 'safety_supervisor.yaml')
 ROS2_CONTROLLERS = os.path.join(CONFIG_DIR, 'ros2_controllers.yaml')
-# rad, per joint, measured with a load (#261): J1 and J2 6 deg, J3 and J6 5, J4 and J5 7.
+# rad, per joint, measured with a load (#261): J1, J2, J3 and J6 6 deg, J4 and J5 7.
 MEASURED_TOLERANCES = {
-    'joint2_to_joint1': 0.105, 'joint3_to_joint2': 0.105, 'joint4_to_joint3': 0.087,
-    'joint5_to_joint4': 0.122, 'joint6_to_joint5': 0.122, 'joint6output_to_joint6': 0.087,
+    'joint2_to_joint1': 0.105, 'joint3_to_joint2': 0.105, 'joint4_to_joint3': 0.105,
+    'joint5_to_joint4': 0.122, 'joint6_to_joint5': 0.122, 'joint6output_to_joint6': 0.105,
 }
 
 

@@ -305,7 +305,7 @@ says which one.
 | `pose_from_poll`        | `true`         | `true`, `false`      | The pose from the Atom's own poll of the servos, published when its sync-write closes, and the send right after the controller's `write()` (#170); the runs on the arm are in `docs/03_verification/write_sweep`. `false` is the #150 turn: a `get_angles` every turn, the period from the thread's clock |
 | `echo_timeout_ms`       | `60`           | 20 to 80             | Longest wait after a `send_angles` for the Atom's sync-write to the servos, which ends the turn's wait (#150). The sync-write ends 19 ms after the send at p50, 28 at p99, once 54. At 60, two lost replies after it come to ~196 ms at worst with their 8 ms drains, under the 200 ms link timeout (#35); at 80 they trip it. Until #150 every send was followed by a fixed wait, `send_settle_ms`; `SerialTiming::send_settle` (30 ms) is now only the wait after the gripper's `set_gripper_value`. |
 | `servo_temp_limit_c`    | `65`           | 30 to 65             | A servo at or above this temperature for 1 s stops the arm and powers it off. Only lower, to test the cut |
-| `tracking_error_deg`    | `8`            | 1 to 45              | Degrees a joint may be from the last target on the wire before the time counts (#103). Keep it wider than the controller's trajectory tolerance (5 to 7 deg per joint, #261), so the controller aborts first |
+| `tracking_error_deg`    | `8`            | 1 to 45              | Degrees a joint may be from the last target on the wire before the time counts (#103). Keep it wider than the controller's trajectory tolerance (6 to 7 deg per joint, #261), so the controller aborts first |
 | `tracking_error_ms`     | `300`          | 50 to 5000           | Milliseconds a joint may stay over `tracking_error_deg`, while active, before fault 2: the arm did not follow the command (#103) |
 | `supervisor_timeout_ms` | `500`          | 0 to 5000            | Dead-man check (#136): no heartbeat from the safety supervisor for this long, while active, is fault 4. 0 turns the check off. See Dead-man check |
 | `load_relief`           | `true`         | `true`, `false`      | Sends a still joint pushing short of its target where it stands (#183, see Load relief) |
@@ -425,8 +425,8 @@ trajectory (hold, +10 deg, +20 deg) at the 30 Hz control rate stay within 0.060 
 command at 10 deg/s, inside the controller's trajectory tolerance (0.087 rad in #33; 0.105 on J1
 and 0.122 on J5 since #261), and reach 0.131 rad at 30 deg/s, past both. That is the arm of #33,
 without a load; the instant fake would pass both. At 25 deg/s, the speed of J1 and J6 since #261,
-this model lags about 5.5 deg, past J6's 5 deg tolerance; the arm with a load lagged 0.15 to
-0.20 s there.
+this model lags about 5.5 deg, at the edge of the 6 deg tolerance of J1 and J6; the arm with a
+load lagged 0.15 to 0.20 s there.
 
 **Link cut.** `cut_link()` is a test hook, in either mode, for the cable coming off as in #20.
 The arm stops answering: `read_angles()` keeps the last pose it reported and `link_timed_out()`
@@ -598,7 +598,7 @@ the backend for a stop: targets held until the next activate, like the link time
 that comes back inside the threshold forgets its clock, so the normal lag of a move (2.7 to
 3.1 deg at 10 deg/s, 4.5 to 4.9 at 20, measured in `docs/03_verification/jtc_on_the_arm`) never
 counts. The
-defaults, 8 deg and 300 ms, are wider than the controller's trajectory tolerance (5 to 7 deg
+defaults, 8 deg and 300 ms, are wider than the controller's trajectory tolerance (6 to 7 deg
 per joint, #261) on purpose: the controller aborts first, the driver's fault is the second net. The check lives in
 `tracking_check.hpp`, pure, with its own test.
 

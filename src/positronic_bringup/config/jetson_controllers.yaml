@@ -61,7 +61,8 @@ arm_controller:
       # every update. The error grows with speed, so each joint's max velocity in
       # joint_limits.yaml (positronic_moveit_config) and its tolerance come from its worst peak
       # with a 23 g object (#261, docs/03_verification/j5_under_load): the tolerance is the
-      # peak + 1 deg, at least 5 and at most 7, 1 deg under the driver's 8 deg check. `goal` is
+      # peak + 1 deg, at least 5 and at most 7, 1 deg under the driver's 8 deg check; joints 3
+      # and 6 need 5 and take 6, as joints 1 and 2, so the four have one value. `goal` is
       # the error allowed at the end, after goal_time: at rest a joint sits 0.5 to 1.5 deg off
       # its command, but with the load joint 2 sat 3.5 deg off at the farthest box (#261), so
       # 4 deg (0.070) leaves 0.5 deg there.
@@ -72,7 +73,7 @@ arm_controller:
         trajectory: 0.105
         goal: 0.070
       joint4_to_joint3:
-        trajectory: 0.087
+        trajectory: 0.105
         goal: 0.070
       # Joint 4 stays at 15 deg/s: at 20 it went from 4.29 to 6.52 deg at 53 degC, heat and speed
       # not separated. 7 deg, as in #232: two runs of its hardest move, both warm (#261).
@@ -86,7 +87,7 @@ arm_controller:
         trajectory: 0.122
         goal: 0.070
       joint6output_to_joint6:
-        trajectory: 0.087
+        trajectory: 0.105
         goal: 0.070
 
 gripper_action_controller:

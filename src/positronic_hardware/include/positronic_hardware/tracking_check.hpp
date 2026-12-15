@@ -33,7 +33,7 @@ namespace positronic_hardware
 {
 
 /// Defaults of the unfollowed-command fault (#103): a joint this far from its target for this
-/// long. 8 deg is wider than the controller's trajectory tolerance (5 to 7 deg per joint) and
+/// long. 8 deg is wider than the controller's trajectory tolerance (6 to 7 deg per joint) and
 /// than the lag seen on the arm (4.9 deg at 20 deg/s, 6.5 on joint 4 with a load at 20 deg/s,
 /// #261), so a healthy move never trips it and the JTC aborts first.
 inline constexpr double TRACKING_ERROR_DEG{8.0};

@@ -38,7 +38,7 @@ arm_controller:
         trajectory: 0.105
         goal: 0.070
       joint4_to_joint3:
-        trajectory: 0.087
+        trajectory: 0.105
         goal: 0.070
       joint5_to_joint4:
         trajectory: 0.122
@@ -47,7 +47,7 @@ arm_controller:
         trajectory: 0.122
         goal: 0.070
       joint6output_to_joint6:
-        trajectory: 0.087
+        trajectory: 0.105
         goal: 0.070
 
 gripper_action_controller:

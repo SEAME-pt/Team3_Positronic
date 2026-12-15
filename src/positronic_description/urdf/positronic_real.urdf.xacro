@@ -46,7 +46,7 @@
   <xacro:arg name="servo_temp_limit_c" default=""/>
   <!-- A joint further than tracking_error_deg from its target for longer than tracking_error_ms
        is a fault (#103): the arm did not follow the command. Wider than the controller's
-       trajectory tolerance (5 to 7 deg per joint, #261) on purpose, so the controller aborts
+       trajectory tolerance (6 to 7 deg per joint, #261) on purpose, so the controller aborts
        first. -->
   <xacro:arg name="tracking_error_deg" default=""/>
   <xacro:arg name="tracking_error_ms" default=""/>
