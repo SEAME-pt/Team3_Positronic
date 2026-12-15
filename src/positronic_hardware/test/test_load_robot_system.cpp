@@ -162,6 +162,10 @@
 //   active arm with fault 4; two nodes named safety_supervisor halt it too; another node alone
 //   (the supervisor not running) cannot activate the arm; once the other node leaves, the
 //   supervisor's heartbeats count again and the arm activates.
+// Follow-up prompt (#291):
+//   Test the blind temperature guard on the pseudo-terminal: ACTIVE with no temperature reply
+//   for stale_timeout (10 s, not a parameter), read() returns ERROR and a stop (0x29) is on the
+//   wire; INACTIVE past the same time, read() stays OK and no stop is sent.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -247,6 +251,9 @@ constexpr double LINK_TIMEOUT_FAULT{1.0};
 constexpr double OVERHEAT_FAULT{3.0};
 constexpr double TRACKING_ERROR_FAULT{2.0};
 constexpr double SUPERVISOR_LOST_FAULT{4.0};
+/// TemperatureGuard::stale_timeout (serial_arm.hpp), fixed. Copied: serial_arm.hpp needs
+/// positronic_protocol, which this test does not link.
+constexpr std::chrono::milliseconds STALE_TIMEOUT{10000};
 
 /// Where the supervisor publishes its heartbeat and the driver listens (#136), written out for
 /// the same reason.
@@ -1657,6 +1664,57 @@ TEST_F(LoadRobotSystem, ActivateRefusesAnArmThatDoesNotReportItsTemperature)
   arm->set_answer_temperatures(false);
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+// #291: ACTIVE and blind (no temperature reply for stale_timeout): read() returns ERROR and the
+// arm gets a stop.
+TEST_F(LoadRobotSystem, StaleTemperaturesWhileActiveHaltTheArmAndReturnError)
+{
+  ASSERT_TRUE(load_on_pseudo_terminal());
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
+  ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
+  const std::size_t stops_before{arm->received_requests(0x29)};
+  const auto blind_from{std::chrono::steady_clock::now()};
+  arm->set_answer_temperatures(false);
+
+  // The last reply came at most one request period (1 s) before this, so the guard trips 9 to
+  // 10 s from now. Waiting up to 15 s leaves 5 s for a slow runner; at least 8 s shows that it
+  // was this timer and not an early fault.
+  EXPECT_EQ(
+    read_until_halted(STALE_TIMEOUT + std::chrono::seconds{5}),
+    hardware_interface::return_type::ERROR);
+  EXPECT_GE(std::chrono::steady_clock::now() - blind_from, std::chrono::seconds{8});
+  EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  // request_halt(), in the guard and again in on_error: the serial thread sends the stop at its
+  // next turn. 500 ms covers that turn and an unanswered temperature request (under 100 ms).
+  std::this_thread::sleep_for(std::chrono::milliseconds{500});
+  EXPECT_GT(arm->received_requests(0x29), stops_before);
+
+  resource_manager_.reset();
+  arm.reset();
+  ::close(controller_);
+}
+
+// #291: INACTIVE, nothing moves, and the first read() after an activate trips the guard: blind
+// past stale_timeout is no error here.
+TEST_F(LoadRobotSystem, StaleTemperaturesWhileInactiveAreNoError)
+{
+  ASSERT_TRUE(load_on_pseudo_terminal());
+  auto arm{std::make_unique<ReplyingArm>(controller_)};
+  arm->set_answer_temperatures(false);
+  ASSERT_EQ(configure(), hardware_interface::return_type::OK);
+
+  // The guard counts from the configure, before this: 1 s past stale_timeout it is blind.
+  EXPECT_EQ(
+    read_until_halted(STALE_TIMEOUT + std::chrono::seconds{1}),
+    hardware_interface::return_type::OK);
+  EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  EXPECT_EQ(arm->received_requests(0x29), 0U);
 
   resource_manager_.reset();
   arm.reset();
