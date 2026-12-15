@@ -19,7 +19,7 @@
 ## Facts
 
 - **Arm:** myCobot 280 Jetson Nano (6 DOF). Reach 280 mm, payload ~250 g, repeatability ±0.5 mm, weight 1030 g.
-- **Base computer:** NVIDIA Jetson Nano 4 GB (L4T R32.6.1 / JetPack 4.6.1, Ubuntu 20.04.6, kernel 4.9.253-tegra, CUDA 10.2, Python 3.8.10). Serial to arm: `/dev/ttyTHS1` @ 1,000,000 baud; user `er` in `dialout`.
+- **Base computer:** NVIDIA Jetson Nano 4 GB (L4T R32.6.1 / JetPack 4.6, Ubuntu 20.04.6, kernel 4.9.253-tegra, CUDA 10.2, Python 3.8.10). Serial to arm: `/dev/ttyTHS1` @ 1,000,000 baud; user `er` in `dialout`.
 - **Wrist computer:** M5Stack Atom ESP32 (`atomMain`), firmware reports `get_system_version = 73` (pymycobot 4.0.4b5, class `MyCobot280`).
 - **Gripper:** Adaptive, 20–45 mm opening, ~150 g gripping force.
 - **Camera:** `/dev/video0`, MJPG (preferred for higher framerate). Hand-eye calibration required for vision tasks.
@@ -66,7 +66,7 @@
 | Power | DC 8–12 V (port rated 8.4–14 V), supplied 5 A adapter |
 | Jetson power rails (measured) | 5008 / 5000 / 5000 mV on the three INA3221 inputs (≈5.0 V) |
 | Operating temperature | −5 °C to +45 °C |
-| Base computer | NVIDIA Jetson Nano 4 GB (L4T R32.6.1 / JetPack 4.6.1, Ubuntu 20.04.6, kernel 4.9.253-tegra, CUDA 10.2, Python 3.8.10) |
+| Base computer | NVIDIA Jetson Nano 4 GB (L4T R32.6.1 / JetPack 4.6, Ubuntu 20.04.6, kernel 4.9.253-tegra, CUDA 10.2, Python 3.8.10) |
 | Wrist computer | M5Stack Atom (ESP32, `atomMain`) |
 | Gripper | Adaptive, 20–45 mm, 110 g (150 g gripping force) |
 | Camera | myCobot camera v2.0, about 60° field of view, `/dev/video0`, MJPG preferred |

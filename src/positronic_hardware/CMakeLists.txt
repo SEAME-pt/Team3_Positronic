@@ -81,7 +81,8 @@ if(BUILD_TESTING)
   # It does not link the plugin: pluginlib must find it, so registration is tested too.
   # Isolated: it starts rclcpp, so it gets a ROS_DOMAIN_ID of its own when tests run in
   # parallel (make test unsets ROS_DOMAIN_ID for that, #144).
-  ament_add_ros_isolated_gtest(test_load_robot_system test/test_load_robot_system.cpp)
+  # Two tests wait for the fixed 10 s temperature stale_timeout (#291): over the 60 s default.
+  ament_add_ros_isolated_gtest(test_load_robot_system test/test_load_robot_system.cpp TIMEOUT 120)
   # Only the headers (FakeArm::START_POSE), not the plugin library itself.
   target_include_directories(test_load_robot_system PRIVATE include)
   target_link_libraries(test_load_robot_system

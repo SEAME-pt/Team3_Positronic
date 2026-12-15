@@ -65,13 +65,16 @@ RUN pip3 install --no-cache-dir pymycobot
 
 # The wrist camera on the Jetson (camera.launch.py): OpenCV reads the USB camera (V4L2, MJPG)
 # and turns the frames; image_transport_plugins lets a laptop subscribe to the compressed image
-# over Wi-Fi (RViz, rqt), and lets `image_transport republish` run anywhere.
-# OpenCV from pip, headless: Ubuntu's python3-opencv drags GUI and VTK libraries the Jetson's
-# disk can't spare. --no-deps and the apt numpy: pip must not install a second numpy over the
-# one the ROS packages use. 4.10.0.84 accepts numpy >= 1.26 (Ubuntu 24.04 ships 1.26.4).
+# over Wi-Fi (RViz, rqt), and lets `image_transport republish` run anywhere. vision_msgs carries
+# the detections of the detector node that runs next to the camera.
+# OpenCV from pip, headless, 4.10 (Ubuntu's 4.6 has no cv2.aruco.CharucoDetector): it comes
+# first on the path, before Ubuntu's python3-opencv (4.6), which cv_bridge brings in with
+# image_transport_plugins. --no-deps and the apt numpy: pip must not install a second numpy over
+# the one the ROS packages use. 4.10.0.84 accepts numpy >= 1.26 (Ubuntu 24.04 ships 1.26.4).
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-numpy \
       ros-${ROS_DISTRO}-image-transport-plugins \
+      ros-${ROS_DISTRO}-vision-msgs \
     && rm -rf /var/lib/apt/lists/* \
     && pip3 install --no-cache-dir --no-deps opencv-python-headless==4.10.0.84
 
@@ -89,6 +92,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 FROM core AS runtime
 
 ARG ROS_DISTRO
+
+# The GPU (#270): the nvidia runtime mounts libnvidia-ptxjitcompiler.so.440.18 but not its .so.1
+# link, without which TensorRT skips the fused kernels, and mounts CUDA and the driver where the
+# loader does not look. Without the runtime (CI) both do nothing.
+# Why: docs/03_verification/tensorrt_in_container.
+RUN ln -s /usr/lib/aarch64-linux-gnu/tegra/libnvidia-ptxjitcompiler.so.440.18 \
+      /usr/local/lib/libnvidia-ptxjitcompiler.so.1
+ENV LD_LIBRARY_PATH=/usr/local/lib:/usr/local/cuda-10.2/lib64:/usr/lib/aarch64-linux-gnu/tegra
+
 ARG USERNAME=dev
 ARG USER_UID=1000
 ARG USER_GID=1000
@@ -166,10 +178,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-${ROS_DISTRO}-rqt-common-plugins \
     && rm -rf /var/lib/apt/lists/*
 
-# Camera calibration with a checkerboard (camera_calibration, a GUI), on laptops. It needs
-# Ubuntu's python3-opencv with its GUI: the headless pip OpenCV of core comes first on the path
-# and has no windows, so it goes. wrist_camera.py then uses Ubuntu's OpenCV here.
+# Camera calibration with a checkerboard (camera_calibration, a GUI), on laptops. It needs an
+# OpenCV with windows: the headless pip OpenCV of core has none, so it is swapped for the pip
+# OpenCV with its GUI, same version and same --no-deps. Ubuntu's python3-opencv (4.6, in core
+# through cv_bridge) stays behind it on the path: it has no CharucoDetector.
 RUN pip3 uninstall -y opencv-python-headless \
+    && pip3 install --no-cache-dir --no-deps opencv-python==4.10.0.84 \
     && apt-get update && apt-get install -y --no-install-recommends \
       ros-${ROS_DISTRO}-camera-calibration \
     && rm -rf /var/lib/apt/lists/*

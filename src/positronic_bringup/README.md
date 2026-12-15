@@ -33,7 +33,10 @@ Files:
 
 ## Arm in Gazebo
 
-In the dev container (`make build`, then `make shell`):
+In the dev container (`make build`, then `make ROS_DOMAIN_ID=18 shell`, or
+`export ROS_DOMAIN_ID=18` in the shell, the editor's terminal too), never on 17: 17 is the real
+arm's domain, and Gazebo has the arm's controller manager, `/arm_controller/follow_joint_trajectory`
+and `/joint_states`, so a goal for the simulation would also reach the arm. The launch refuses 17.
 
 ```bash
 source install/setup.bash

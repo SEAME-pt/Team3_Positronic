@@ -82,6 +82,11 @@
 //   with the expected name halt it too; another node alone cannot activate the supervisor; once
 //   the other node leaves, the heartbeats count again and the supervisor resumes; a
 //   heartbeat_node that is not a full name fails the configure.
+// Follow-up prompt (#291):
+//   Test that an activity with a command controller active refuses the activate, with a log
+//   that says to run the halt again, and sends nothing, with the hardware INACTIVE (a halt cut
+//   short) and ACTIVE (a supervisor restarted after its predecessor died), where ~/stop then
+//   allows the resume; and that a cleanup during a halt is refused until the halt has ended.
 
 #include <gtest/gtest.h>
 
@@ -551,6 +556,9 @@ protected:
   /// Only on_activate's refusal says "during the last halt"; the STOPPED line says "during
   /// the halt".
   static constexpr const char * REFUSED_FOR_RESTART = "The serial link died during the last halt";
+  /// on_activate's refusal while a command controller is active (#291).
+  static constexpr const char * REFUSED_FOR_COMMAND_ACTIVE =
+    "A command controller is still active: a resume would let it write its old target";
   /// Only on_activity's line, when it first sees the dead-link state.
   static constexpr const char * ACTIVITY_SAYS_RESTART = "restart the driver before you activate";
 
@@ -818,6 +826,29 @@ TEST_F(SafetySupervisorTest, ActivityOfAnotherHardwareComponentIsIgnored)
   EXPECT_FALSE(logged(ACTIVITY_SAYS_RESTART));
 }
 
+// #291: a command controller ACTIVE with the hardware component INACTIVE (switched on by hand,
+// or left so by a halt cut short): a resume would let it write its old target.
+TEST_F(SafetySupervisorTest, CommandControllerActiveWithTheHardwareInactiveRefusesToResume)
+{
+  watch_log();
+  fake_->publish_activity(State::PRIMARY_STATE_INACTIVE, {"arm_controller"});
+  ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
+  spin_for(milliseconds{500});  // long enough for the latched activity, services and heartbeat
+
+  // Refused for the controller, not for a heartbeat or a service not found yet.
+  EXPECT_FALSE(try_activate());
+  EXPECT_TRUE(spin_until([this]() {
+      return logged(REFUSED_FOR_COMMAND_ACTIVE);
+  }));
+  EXPECT_TRUE(fake_->calls.empty());
+
+  // The controller deactivated by hand: the next activate resumes.
+  fake_->publish_activity(State::PRIMARY_STATE_INACTIVE, {"joint_state_broadcaster"});
+  EXPECT_TRUE(spin_until([this]() {
+      return try_activate();
+  }));
+}
+
 TEST_F(SafetySupervisorTest, DeadLinkHaltIsKeptAcrossCleanupAndConfigure)
 {
   ASSERT_NO_FATAL_FAILURE(start_monitoring());
@@ -952,6 +983,65 @@ TEST_F(SafetySupervisorTest, DeactivatingTheSupervisorHalts)
 
   EXPECT_EQ(fake_->calls, HALT);
   EXPECT_TRUE(fake_->statuses.back().hardware_stopped);
+}
+
+// #291: the supervisor was killed while monitoring. The driver's dead-man stopped the arm, but
+// the hardware component is still ACTIVE and the trajectory controller holds its trajectory: a
+// resume would let it go on. ~/stop cancels the goal and switches the controllers off first.
+TEST_F(SafetySupervisorTest, RestartAfterADeadSupervisorRefusesToResume)
+{
+  watch_log();
+  fake_->send_goal();
+  ASSERT_TRUE(spin_until([this]() {
+      return fake_->goal_running();
+  }));
+  fake_->publish_activity(
+    State::PRIMARY_STATE_ACTIVE, {"joint_state_broadcaster", "arm_controller"});
+  ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
+  spin_for(milliseconds{500});  // long enough for the latched activity, services and heartbeat
+
+  EXPECT_FALSE(try_activate());
+  EXPECT_TRUE(spin_until([this]() {
+      return logged(REFUSED_FOR_COMMAND_ACTIVE);
+  }));
+  EXPECT_TRUE(fake_->calls.empty());
+
+  // The halt again, with what the controller manager publishes after its first and last steps.
+  fake_->call_stop();
+  ASSERT_TRUE(spin_until([this]() {
+      return !fake_->calls.empty();
+  }));
+  fake_->publish_activity(
+    State::PRIMARY_STATE_INACTIVE, {"joint_state_broadcaster", "arm_controller"});
+  ASSERT_TRUE(spin_until([this]() {
+      return stopped_because(SafetyStatus::REASON_STOP_SERVICE);
+  }));
+  EXPECT_EQ(fake_->calls, HALT_WITH_A_GOAL);
+  fake_->publish_activity(State::PRIMARY_STATE_INACTIVE, {"joint_state_broadcaster"});
+  EXPECT_TRUE(spin_until([this]() {
+      return try_activate();
+  }));
+}
+
+// #291: a stop script runs deactivate, then cleanup at once. The cleanup must not drop the
+// halt's requests not sent yet: the goal would stay in the controller, never cancelled.
+TEST_F(SafetySupervisorTest, CleanupIsRefusedWhileAHaltRuns)
+{
+  ASSERT_NO_FATAL_FAILURE(start_monitoring());
+  fake_->send_goal();
+  ASSERT_TRUE(spin_until([this]() {
+      return fake_->goal_running();
+  }));
+
+  EXPECT_EQ(supervisor_->deactivate().id(), State::PRIMARY_STATE_INACTIVE);
+  EXPECT_EQ(supervisor_->cleanup().id(), State::PRIMARY_STATE_INACTIVE);
+
+  // The halt runs to its end, and then the cleanup is allowed.
+  ASSERT_TRUE(spin_until([this]() {
+      return stopped_because(SafetyStatus::REASON_DEACTIVATED);
+  }));
+  EXPECT_EQ(fake_->calls, HALT_WITH_A_GOAL);
+  EXPECT_EQ(supervisor_->cleanup().id(), State::PRIMARY_STATE_UNCONFIGURED);
 }
 
 // AI-generated (Claude, Anthropic).
