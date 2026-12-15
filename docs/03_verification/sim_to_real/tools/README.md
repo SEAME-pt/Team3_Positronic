@@ -15,7 +15,7 @@ Two kinds of run:
 | `trajectory.yaml` | The one trajectory both worlds run: home, 5 points, back home, 20 s. Radians. |
 | `run_trajectory.py` | Checks the file (URDF names, 10 deg inside the limits, peak speed at most 15 deg/s), moves to home, sends the trajectory as one goal, prints the result. Ctrl-C cancels the goal. `--check-only` sends nothing. `--first-move` sends only the 5 deg test move from the current pose. |
 | `goals.yaml` | The three #53 goals (also 3 of #44's 20): a pose of `tcp` in `g_base` and the `ik_joints` they are sent as. Radians and metres. |
-| `record_run.sh` | One run, one folder: `record_run.sh <sim\|real> <n>` waits for data, records `/joint_states` and `/arm_controller/controller_state` while `run_trajectory.py` runs, writes `run_info.txt`. With `--goal NAME` the sender is `send_goals.py --goal NAME` and the folder is `runs/<NAME>_<world>_<n>`. A failed run is renamed `_FAILED`. |
+| `record_run.sh` | One run, one folder: `record_run.sh <sim\|real> <n>` waits for data, records `/joint_states` and `/arm_controller/controller_state` while `run_trajectory.py` runs, writes `run_info.txt`. With `--goal NAME` the sender is `send_goals.py --goal NAME`, with `--platform gazebo` for sim and `--platform arm` for real (#261), and the folder is `runs/<NAME>_<world>_<n>`. A failed run is renamed `_FAILED`. |
 | `compare_runs.py` | Lines up two or more runs, prints per joint max, mean, signed mean, RMS and final gap in degrees, and each run's tracking error. `--plot` writes a PNG. Warns when the runs used different trajectories, goals or `goals.yaml` files. |
 | `report_figures.py` | The #53 report's figures from the goal runs in `runs/`: overview heatmap of the real - sim gap, the gap next to both noise floors, tracking error against speed with the fitted lag, and a histogram of real - sim. Without real runs it writes only the Gazebo parts. |
 | `test_run_trajectory.py`, `test_compare_runs.py`, `test_report_figures.py` | Unit tests, no ROS 2 needed: `python3 -m pytest docs/03_verification/sim_to_real/tools` |
@@ -106,7 +106,7 @@ bags.
 
 Same domains, same safety protocol and same comparison as above; what changes is the sender.
 `record_run.sh --goal NAME` first runs `send_goals.py --plan-only` (plans and checks every goal,
-moves nothing), then records while `send_goals.py --goal NAME` moves: current pose → home,
+moves nothing), then records while `send_goals.py --goal NAME --platform gazebo|arm` moves: current pose → home,
 home → the goal, a 2 s hold, the goal → home. Each plan is checked before it runs (10 deg inside
 the limits, at most 15 deg/s) and runs at scaling 1.0, the team's speed (#247). `move_group` and
 `planning_scene.py` must be running on the same domain; without the #42 scene objects the goal

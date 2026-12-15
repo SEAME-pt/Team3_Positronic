@@ -23,6 +23,15 @@
 #   Then (PR review): after Ctrl-C, say "canceled" only when move_group accepted the cancel
 #   and the result is CANCELED; a refused cancel or no result points to the e-stop. A Ctrl-C
 #   outside a move (or a second one) no longer claims that nothing is running.
+# Follow-up prompt (#261):
+#   Let a goal have an optional `start` (6 joints in rad, checked like ik_joints), for moves
+#   that start from a loaded pose: the run goes current -> start, start -> goal, goal -> start,
+#   each planned from where the arm is, because with a load it settles past the 0.04 rad start
+#   tolerance; --plan-only plans from exactly the start and the travel report counts from it.
+#   Add --platform arm|gazebo, required to move: on the arm, read the servo temperatures on
+#   /diagnostics first and send nothing if one is at 55 degC or more, or if any arm servo has
+#   none. Refuse --platform gazebo on domain 17, the arm's. After a run from a start, say the
+#   arm holds that loaded pose.
 """
 Run the sim-to-real goals of #53 through MoveIt with Pilz PTP.
 
@@ -32,7 +41,9 @@ joints are written into goals.yaml, so the IK's choice of elbow can never change
 
   send_goals.py --goals goals.yaml --solve-ik          # print ik_joints for every goal
   send_goals.py --goals goals.yaml --plan-only         # plan, check, print digests; no motion
-  send_goals.py --goals goals.yaml --goal G1           # MOVES THE ARM: home, G1, home
+  send_goals.py --goals goals.yaml --goal G1 --platform arm   # MOVES THE ARM: home, G1, home
+
+A goal with a `start` runs from that pose instead of home (#261).
 
 Exit code 0 when everything asked for succeeded, 1 when it failed, 2 for bad input.
 """
@@ -48,6 +59,7 @@ import xml.etree.ElementTree as ElementTree
 from action_msgs.msg import GoalStatus
 from action_msgs.srv import CancelGoal
 from ament_index_python.packages import get_package_share_directory
+from diagnostic_msgs.msg import DiagnosticArray
 from moveit_msgs.action import ExecuteTrajectory
 from moveit_msgs.msg import (Constraints, JointConstraint, MoveItErrorCodes,
                              PlanningSceneComponents)
@@ -67,6 +79,7 @@ PLAN_SERVICE = '/plan_kinematic_path'
 IK_SERVICE = '/compute_ik'
 SCENE_SERVICE = '/get_planning_scene'
 EXECUTE_ACTION = '/execute_trajectory'
+DIAGNOSTICS_TOPIC = '/diagnostics'
 
 FRAME = go_to_point.FRAME
 TIP_LINK = go_to_point.TIP_LINK
@@ -76,8 +89,9 @@ HOME = (0.0,) * len(ARM_JOINTS)
 
 PIPELINE = 'pilz_industrial_motion_planner'
 PLANNER = 'PTP'
-# The team's speed, the 1.0 defaults of joint_limits.yaml (#247): peak 0.26 rad/s, just under the
-# 15 deg/s (0.2618 rad/s) check. Set explicitly so a changed default cannot change the route.
+# Scaling 1.0 (#247): Pilz moves every joint at the lowest max_velocity of joint_limits.yaml,
+# 0.26 rad/s, just under the 15 deg/s (0.2618 rad/s) check. Set explicitly so a changed default
+# cannot change the route.
 VELOCITY_SCALING = 1.0
 ACCELERATION_SCALING = 1.0
 PLANNING_TIME_S = 5.0
@@ -99,7 +113,16 @@ CANCEL_TIMEOUT_S = 5.0
 SPIN_STEP_S = 0.1  # spin in short steps: Ctrl-C is raised in Python only when the wait returns
 NS_PER_S = 1_000_000_000
 
+# The driver's status on /diagnostics (thermal_park.py and run_goals.py read the same keys).
+HARDWARE_ID = 'positronic_arm'
+TEMPERATURE_KEY_PREFIX = 'temperature_c/'
+# thermal_park.py parks the arm at 63 degC, the driver cuts the torque at 65: a run starts only
+# under run_goals.py's limit, so the park never moves the arm during a measured move.
+MAX_TEMP_C = 55
+READ_TEMPS_S = 5.0  # the driver publishes its status about once a second
+
 EXIT_OK, EXIT_FAILED, EXIT_BAD_INPUT = 0, 1, 2
+ARM_DOMAIN_ID = 17  # the real arm's ROS domain: --platform gazebo is refused there
 
 
 # --- Pure functions: no ROS graph, tested with pytest ----------------------------------------
@@ -123,7 +146,8 @@ def load_goals(text):
     Parse goals.yaml into {name: goal}, in file order.
 
     A goal is {'position': [x, y, z] m, 'orientation': [x, y, z, w], 'seed': 6 rad,
-    'ik_joints': 6 rad or None}. The seed defaults to home. Anything else raises ValueError.
+    'ik_joints': 6 rad or None, 'start': 6 rad or None}. The seed defaults to home; no start
+    means the goal runs from home. Anything else raises ValueError.
     """
     data = yaml.safe_load(text)
     if not isinstance(data, dict):
@@ -145,12 +169,14 @@ def load_goals(text):
         if abs(norm - 1.0) > QUATERNION_TOLERANCE:
             raise ValueError(f'{name} orientation: |q| is {norm:.4f}, not 1')
         ik_joints = entry.get('ik_joints')
+        start = entry.get('start')
         goals[str(name)] = {
             'position': _numbers(entry.get('position'), 3, f'{name} position'),
             'orientation': orientation,
             'seed': _numbers(entry.get('seed', list(HOME)), count, f'{name} seed'),
             'ik_joints': (None if ik_joints is None
                           else _numbers(ik_joints, count, f'{name} ik_joints')),
+            'start': None if start is None else _numbers(start, count, f'{name} start'),
         }
     return goals
 
@@ -284,9 +310,16 @@ def joints_from_state(joint_state):
     return [joint_state.position[names.index(name)] for name in ARM_JOINTS]
 
 
+def origin(goal):
+    """Return where the goal's moves start and end: its start, or home."""
+    return HOME if goal['start'] is None else goal['start']
+
+
 def travel_report(goals):
     """
-    Return (lines, warnings) on how far each joint travels from home to each goal's ik_joints.
+    Return (lines, warnings) on how far each joint travels to each goal's ik_joints.
+
+    The travel is from the goal's start, or from home when it has none.
 
     A warning for every travel above TRAVEL_WARNING, and one if J5 never moves J5_MIN_TRAVEL:
     the report compares every joint, so each one has to move in at least one goal.
@@ -299,12 +332,14 @@ def travel_report(goals):
         if joints is None:
             warnings.append(f'{name}: no ik_joints yet')
             continue
-        lines.append(f'{name}: ' + ', '.join(f'{math.degrees(v):7.1f}' for v in joints)
-                     + ' deg from home')
-        for joint, value in zip(ARM_JOINTS, joints):
+        travel = [value - first for value, first in zip(joints, origin(goal))]
+        where = 'home' if goal['start'] is None else 'start'
+        lines.append(f'{name}: ' + ', '.join(f'{math.degrees(v):7.1f}' for v in travel)
+                     + f' deg from {where}')
+        for joint, value in zip(ARM_JOINTS, travel):
             if abs(value) > TRAVEL_WARNING:
                 warnings.append(f'{name} {joint}: travels {math.degrees(abs(value)):.0f} deg')
-        j5_moves = j5_moves or abs(joints[j5]) >= J5_MIN_TRAVEL
+        j5_moves = j5_moves or abs(travel[j5]) >= J5_MIN_TRAVEL
     if not j5_moves:
         warnings.append(f'J5 moves less than {math.degrees(J5_MIN_TRAVEL):.0f} deg in every '
                         'goal: the report has no J5 data')
@@ -331,6 +366,35 @@ def describe_plan(trajectory):
 def missing_scene_objects(required, present):
     """Return the required object ids that the planning scene does not have, sorted."""
     return sorted(set(required) - set(present))
+
+
+def temperatures_from(message):
+    """Return {joint: degC} from the driver's status in a DiagnosticArray, or None if absent."""
+    for status in message.status:
+        if status.hardware_id != HARDWARE_ID:
+            continue
+        out = {}
+        for value in status.values:
+            if value.key.startswith(TEMPERATURE_KEY_PREFIX):
+                try:
+                    out[value.key[len(TEMPERATURE_KEY_PREFIX):]] = int(value.value)
+                except ValueError:
+                    continue
+        return out
+    return None
+
+
+def heat_problem(temperatures, max_temp=MAX_TEMP_C):
+    """Return why the arm must not move now, or None when every arm servo is under `max_temp`."""
+    if not temperatures:
+        return f'no servo temperatures on {DIAGNOSTICS_TOPIC}'
+    missing = [joint for joint in ARM_JOINTS if joint not in temperatures]
+    if missing:
+        return f'no temperature for {", ".join(missing)} on {DIAGNOSTICS_TOPIC}'
+    joint = max(temperatures, key=temperatures.get)
+    if temperatures[joint] >= max_temp:
+        return f'{joint} at {temperatures[joint]} degC (limit {max_temp})'
+    return None
 
 
 # --- ROS part ----------------------------------------------------------------------------------
@@ -457,6 +521,23 @@ class MoveGroupClient(Node):
                     'canceled: check the arm is still')
         return 'Ctrl-C: the move was canceled'
 
+    def temperatures(self):
+        """Return {joint: degC} from /diagnostics, or None if none came in READ_TEMPS_S."""
+        seen = {}
+
+        def on_diagnostics(message):
+            temperatures = temperatures_from(message)
+            if temperatures:
+                seen['temperatures'] = temperatures
+
+        subscription = self.create_subscription(DiagnosticArray, DIAGNOSTICS_TOPIC,
+                                                on_diagnostics, 10)
+        deadline = time.monotonic() + READ_TEMPS_S
+        while 'temperatures' not in seen and time.monotonic() < deadline:
+            self._executor.spin_once(timeout_sec=SPIN_STEP_S)
+        self.destroy_subscription(subscription)
+        return seen.get('temperatures')
+
     def plan_and_run(self, label, goal_joints, start=None):
         """Plan, check, print and run one move."""
         trajectory = self.plan(goal_joints, start)
@@ -472,7 +553,7 @@ def default_urdf():
 
 
 def check_goals(goals, limits, bounds):
-    """Return problems with the goals before anything is sent: work box and ik_joints."""
+    """Return problems with the goals before anything is sent: work box, ik_joints, start."""
     problems = []
     for name, goal in goals.items():
         reason = go_to_point.check_point(tuple(goal['position']), bounds)
@@ -481,6 +562,8 @@ def check_goals(goals, limits, bounds):
         problems += check_joints(goal['seed'], limits, f'{name} seed', margin=0.0)
         if goal['ik_joints'] is not None:
             problems += check_joints(goal['ik_joints'], limits, f'{name} ik_joints')
+        if goal['start'] is not None:
+            problems += check_joints(goal['start'], limits, f'{name} start')
     return problems
 
 
@@ -506,17 +589,19 @@ def run_solve_ik(node, goals):
 
 
 def run_plan_only(node, goals):
-    """Plan home -> goal -> home for every goal and print the digests; True if all planned."""
+    """Plan home (or start) -> goal and back for every goal, print the digests; True if all."""
     ok = True
     for name, goal in goals.items():
+        first = origin(goal)
+        where = 'home' if goal['start'] is None else 'start'
         try:
-            there = node.plan(goal['ik_joints'], start=HOME)
-            back = node.plan(HOME, start=goal['ik_joints'])
+            there = node.plan(goal['ik_joints'], start=first)
+            back = node.plan(first, start=goal['ik_joints'])
         except Failed as exc:
             print(f'{name}: {exc}')
             ok = False
             continue
-        for label, trajectory in (('home -> goal', there), ('goal -> home', back)):
+        for label, trajectory in ((f'{where} -> goal', there), (f'goal -> {where}', back)):
             joint_trajectory = trajectory.joint_trajectory
             print(f'{name} {label}: {describe_plan(joint_trajectory)}, '
                   f'digest {plan_digest(joint_trajectory)}')
@@ -524,7 +609,24 @@ def run_plan_only(node, goals):
 
 
 def run_goal(node, name, goal):
-    """MOVE THE ARM: to home, home -> goal from exactly home, hold, goal -> home."""
+    """
+    MOVE THE ARM: to home, home -> goal from exactly home, hold, goal -> home.
+
+    A goal with a start: to the start, hold, start -> goal, hold, goal -> start, each planned
+    from where the arm is. With a load the arm settles up to 4.5 deg off a target (J5, #261),
+    past move_group's allowed_start_tolerance of 0.04 rad, so a plan from exactly the start
+    would be refused. The targets are the same fixed joints; the digests of --plan-only are
+    for the plans from exactly the start.
+    """
+    if goal['start'] is not None:
+        node.plan_and_run('current -> start', goal['start'])
+        time.sleep(HOLD_S)
+        node.plan_and_run(f'start -> {name}', goal['ik_joints'])
+        time.sleep(HOLD_S)
+        node.plan_and_run(f'{name} -> start', goal['start'])
+        print(f'The arm holds the start of {name}, under load: send it to rest or release it '
+              'before it heats.', flush=True)
+        return
     node.plan_and_run('current -> home', HOME)
     node.plan_and_run(f'home -> {name}', goal['ik_joints'], start=HOME)
     time.sleep(HOLD_S)
@@ -536,6 +638,8 @@ def parse_args(argv):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--goals', required=True, help='the goals.yaml file')
     parser.add_argument('--goal', help='run only this goal (required to move the arm)')
+    parser.add_argument('--platform', choices=('arm', 'gazebo'),
+                        help='required to move: on the arm the servo temperatures are checked')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--solve-ik', action='store_true',
                       help='print ik_joints for goals.yaml; no motion')
@@ -557,6 +661,9 @@ def prepare(args):
         goals = {args.goal: goals[args.goal]}
     elif not (args.solve_ik or args.plan_only):
         raise ValueError('give --goal NAME to move the arm: one goal per recorded run')
+    if not (args.solve_ik or args.plan_only) and args.platform is None:
+        raise ValueError('give --platform arm or gazebo to move: on the arm the servo '
+                         'temperatures are checked first')
     problems = check_goals(goals, limits, bounds)
     if problems:
         raise ValueError('\n  '.join(['the goals were refused, nothing sent:'] + problems))
@@ -581,6 +688,10 @@ def main(argv=None):
     rclpy.init(args=argv, signal_handler_options=SignalHandlerOptions.NO)
     node = MoveGroupClient(limits)
     try:
+        if args.platform == 'gazebo' and node.context.get_domain_id() == ARM_DOMAIN_ID:
+            print(f'Refused, nothing sent: --platform gazebo on domain {ARM_DOMAIN_ID}, the real '
+                  "arm's: the goal would reach the arm without the temperature check.")
+            return EXIT_BAD_INPUT
         if args.solve_ik:
             return EXIT_OK if run_solve_ik(node, goals) else EXIT_FAILED
         if args.plan_only:
@@ -592,6 +703,14 @@ def main(argv=None):
             print(f'move_group has no {", ".join(missing)} (#42): is planning_scene.py '
                   'running? Nothing was sent.')
             return EXIT_FAILED
+        if args.platform == 'arm':
+            temperatures = node.temperatures()
+            problem = heat_problem(temperatures)
+            if problem:
+                print(f'Refused, nothing sent: {problem}. Let the arm cool first.')
+                return EXIT_FAILED
+            print('Servo temperatures: ' + ', '.join(
+                f'{joint} {value}' for joint, value in sorted(temperatures.items())) + ' degC')
         print(f'Moving the arm through {args.goal} with Pilz {PLANNER}. Ctrl-C cancels.',
               flush=True)
         run_goal(node, args.goal, goals[args.goal])
