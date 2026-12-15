@@ -144,6 +144,13 @@ failures:
       activate clears that FAULT (the serial protocol's clear-fault flag)
     restart: activate, then /belt/start
 
+  - id: microcontroller_rebooted
+    trigger: the microcontroller starts again (power applied, a power flicker, its reset button)
+    detected_by: microcontroller (it starts in FAULT POWER_ON)
+    belt: stays stopped, even while belt_node keeps asking it to run
+    state: FAULT
+    restart: belt_node deactivated and activated again, after a person checks the belt
+
   - id: e_stop
     trigger: the e-stop button is pressed
     detected_by: hardware (it cuts the motor's power)

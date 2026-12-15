@@ -87,6 +87,7 @@ the node to be deactivated and activated again, so a person looks first.
 | Frame with a wrong checksum or length | both ends | no change: the frame is dropped and is not a valid frame | unchanged |
 | Running and the encoder count unchanged for 0.5 s | microcontroller | stops | FAULT |
 | belt_node deactivated, cleaned up or shut down | belt_node | stops before the transition ends | STOPPED (the microcontroller's watchdog then puts it in FAULT; activating clears it) |
+| Microcontroller rebooted (power flicker, its reset button) | microcontroller: starts in FAULT | stays stopped, even while belt_node asks it to run | FAULT |
 | E-stop button pressed | hardware: cuts the motor's power | stops | FAULT |
 
 ## Version
