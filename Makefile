@@ -148,8 +148,11 @@ RMW_IMPLEMENTATION ?= rmw_cyclonedds_cpp
 export RMW_IMPLEMENTATION
 
 # --ulimit rtprio=99 as in docker/jetson/positronic-driver.service (#186): change both together.
+# The GPU (#270), same flags as the service, why: docs/03_verification/tensorrt_in_container.
 NANO_RUN = docker run --rm --network host --ipc host -e ROS_DOMAIN_ID=$(ROS_DOMAIN_ID) --ulimit rtprio=99 \
   -e RMW_IMPLEMENTATION=$(RMW_IMPLEMENTATION) -e CYCLONEDDS_URI=file:///ws/docker/cyclonedds.xml \
+  --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all \
+  --security-opt seccomp=\$$HOME/$(NANO_DIR)/docker/jetson/seccomp.json \
   -v \$$HOME/$(NANO_DIR):/ws
 
 .PHONY: nano-image nano-sync nano-build nano-shell nano-camera nano-service nano-packages
@@ -185,11 +188,13 @@ nano-camera: nano-sync ## Sync, then shell on the Jetson with the wrist camera o
 
 NANO_SERVICE := positronic-driver
 
-# The service has no copy of the repo, so the CycloneDDS file goes to /etc/positronic/ with it.
+# The service has no copy of the repo, so the CycloneDDS file and the seccomp profile go to
+# /etc/positronic/ with it.
 nano-service: ## Install or update the boot service on the Jetson (asks for the Jetson sudo password)
-	scp docker/jetson/$(NANO_SERVICE).service docker/cyclonedds.xml $(NANO):/tmp/
+	scp docker/jetson/$(NANO_SERVICE).service docker/cyclonedds.xml docker/jetson/seccomp.json $(NANO):/tmp/
 	ssh -t $(NANO) 'sudo install -m 644 /tmp/$(NANO_SERVICE).service /etc/systemd/system/ \
 	  && sudo install -D -m 644 /tmp/cyclonedds.xml /etc/positronic/cyclonedds.xml \
+	  && sudo install -D -m 644 /tmp/seccomp.json /etc/positronic/seccomp.json \
 	  && sudo systemctl daemon-reload \
 	  && sudo systemctl enable $(NANO_SERVICE) \
 	  && sudo systemctl restart $(NANO_SERVICE) \
