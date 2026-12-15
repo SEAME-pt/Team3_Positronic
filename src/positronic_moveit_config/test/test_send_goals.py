@@ -406,11 +406,7 @@ def test_heat_problem_at_the_limit_and_just_under(script):
     assert f'{ARM[4]} at 55 degC' in script.heat_problem({**COOL, ARM[4]: 55})
     assert 'no servo temperatures' in script.heat_problem(None)
     assert 'no servo temperatures' in script.heat_problem({})
-
-
-def test_heat_problem_refuses_a_servo_without_a_temperature(script):
-    five = {joint: 40 for joint in ARM[:5]}
-    assert f'no temperature for {ARM[5]}' in script.heat_problem(five)
+    assert f'no temperature for {ARM[5]}' in script.heat_problem({j: 40 for j in ARM[:5]})
 
 
 # --- a goal with a start ------------------------------------------------------------------------
@@ -731,8 +727,7 @@ def test_a_failed_run_from_a_start_still_warns(script, move_group, start_goals_f
 
 
 def test_plan_only_plans_from_exactly_the_start(script, move_group, start_goals_file, capsys):
-    argv = ['send_goals.py', '--goals', start_goals_file, '--plan-only']
-    assert script.main(argv) == 0
+    assert script.main(['send_goals.py', '--goals', start_goals_file, '--plan-only']) == 0
     goal = script.load_goals(START_GOALS_TEXT)['T45']['ik_joints']
     assert starts(move_group) == [pytest.approx(START), pytest.approx(goal)]
     assert move_group.executions == []
@@ -748,17 +743,10 @@ def test_on_the_arm_a_run_starts_under_the_limit(script, move_group, goals_file,
 
 
 @pytest.mark.parametrize('move_group', [{'temperatures': {**COOL, ARM[4]: 55}}], indirect=True)
-def test_on_the_arm_a_servo_at_the_limit_sends_nothing(script, move_group, goals_file, capsys):
+@pytest.mark.parametrize('run', [RUN_G1_ARM, RUN_G1])  # on the arm, and in Gazebo
+def test_a_servo_at_the_limit_sends_nothing(script, move_group, goals_file, run, capsys):
     script.READ_TEMPS_S = READ_TEMPS_S
-    assert script.main(['send_goals.py', '--goals', goals_file] + RUN_G1_ARM) == 1
-    assert move_group.plans == [] and move_group.executions == []
-    assert f'Refused, nothing sent: {ARM[4]} at 55 degC' in capsys.readouterr().out
-
-
-@pytest.mark.parametrize('move_group', [{'temperatures': {**COOL, ARM[4]: 55}}], indirect=True)
-def test_gazebo_with_a_hot_arm_reading_sends_nothing(script, move_group, goals_file, capsys):
-    script.READ_TEMPS_S = READ_TEMPS_S
-    assert script.main(['send_goals.py', '--goals', goals_file] + RUN_G1) == 1
+    assert script.main(['send_goals.py', '--goals', goals_file] + run) == 1
     assert move_group.plans == [] and move_group.executions == []
     assert f'Refused, nothing sent: {ARM[4]} at 55 degC' in capsys.readouterr().out
 

@@ -55,9 +55,7 @@ def status(mode, stamp):
 
 def sample(t, ref5=0.0, fb5=0.0, vel5=0.0):
     """Return a sample where only J5 is off 0."""
-    ref = [0.0] * N
-    fb = [0.0] * N
-    vel = [0.0] * N
+    ref, fb, vel = [0.0] * N, [0.0] * N, [0.0] * N
     ref[J5], fb[J5], vel[J5] = ref5, fb5, vel5
     return (t, ref, fb, vel)
 
@@ -76,20 +74,17 @@ def ramp(t0, steps, lag5=0.05):
 
 # lag()
 
-def test_lag_positive_when_behind_in_both_directions():
-    assert lb.lag(1.0, 0.9, 0.5) == pytest.approx(0.1)
-    assert lb.lag(-1.0, -0.9, -0.5) == pytest.approx(0.1)
-
-
-def test_lag_negative_when_ahead():
-    assert lb.lag(1.0, 1.1, 0.5) == pytest.approx(-0.1)
-
-
-def test_lag_none_at_rest_velocity():
-    assert lb.lag(1.0, 0.5, 0.0) is None
-    assert lb.lag(1.0, 0.5, -7e-16) is None  # the controller at rest, #232 bags
-    assert lb.lag(1.0, 0.5, lb.VEL_EPS * 0.999) is None
-    assert lb.lag(1.0, 0.5, lb.VEL_EPS) == pytest.approx(0.5)
+@pytest.mark.parametrize('ref, fb, vel, expected', [
+    (1.0, 0.9, 0.5, 0.1),  # behind
+    (-1.0, -0.9, -0.5, 0.1),  # behind, the other way
+    (1.0, 1.1, 0.5, -0.1),  # ahead
+    (1.0, 0.5, 0.0, None),
+    (1.0, 0.5, -7e-16, None),  # the controller at rest, #232 bags
+    (1.0, 0.5, lb.VEL_EPS * 0.999, None),
+    (1.0, 0.5, lb.VEL_EPS, 0.5),
+])
+def test_lag(ref, fb, vel, expected):
+    assert lb.lag(ref, fb, vel) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf, None])
@@ -152,9 +147,7 @@ def test_collect_puts_the_joints_in_order():
     values = [float(k) for k in range(N)]
     msg = state(values, values, values, names)
     samples, _, _ = lb.collect([(lb.STATE_TOPIC, msg, 1.0)])
-    assert samples[0][1] == list(reversed(values))
-    assert samples[0][2] == list(reversed(values))
-    assert samples[0][3] == list(reversed(values))
+    assert samples[0][1:] == (list(reversed(values)),) * 3
 
 
 def test_collect_skips_a_state_without_every_joint():
@@ -213,12 +206,10 @@ def test_a_jump_of_the_reference_at_rest_is_not_a_move():
 
 def test_peak_lag_of_the_moving_joint_only():
     samples = ramp(0.0, 10, lag5=0.05)
-    first, last = lb.moves(samples)[0]
-    per_joint = lb.peaks(samples, first, last)
-    assert per_joint[J5][0] == pytest.approx(0.05)
-    assert per_joint[J5][1] == pytest.approx(0.05)
-    assert per_joint[J4][0] is None  # never moves: no lag
-    assert per_joint[J4][1] == 0.0
+    samples[0][2][:] = [0.1] * N  # 0.1 rad off before the move: not its error
+    per_joint = lb.peaks(samples, *lb.moves(samples)[0])
+    assert per_joint[J5] == (pytest.approx(0.05), pytest.approx(0.05))
+    assert per_joint[J4] == (None, 0.0)  # never moves: no lag
 
 
 def test_peak_error_of_a_joint_ahead():
@@ -226,21 +217,10 @@ def test_peak_error_of_a_joint_ahead():
     assert lb.peaks(samples, 0, 11)[J5] == (pytest.approx(-0.1), pytest.approx(0.1))
 
 
-def test_peak_leaves_out_the_offset_at_rest():
-    samples = ramp(0.0, 10, lag5=0.05)
-    t, ref, fb, vel = samples[0]
-    samples[0] = (t, ref, [0.1] * N, vel)  # 0.1 rad off before the move: not its error
-    assert lb.peaks(samples, 0, 11)[J4] == (None, 0.0)
-
-
 def test_peak_skips_nan_feedback():
     samples = ramp(0.0, 10, lag5=0.05)
-    t, ref, fb, vel = samples[5]
-    fb = list(fb)
-    fb[J5] = math.nan
-    samples[5] = (t, ref, fb, vel)
-    per_joint = lb.peaks(samples, 0, 10)
-    assert per_joint[J5][0] == pytest.approx(0.05)
+    samples[5][2][J5] = math.nan
+    assert lb.peaks(samples, 0, 10)[J5][0] == pytest.approx(0.05)
 
 
 def test_peak_none_when_every_sample_is_nan():
@@ -253,9 +233,6 @@ def test_mark_exactly_at_the_tolerance_and_just_past_it():
     assert lb.degrees_or_dash(tolerance, tolerance, tolerance) == f'{math.degrees(0.087):.2f}'
     assert lb.degrees_or_dash(tolerance, tolerance + 1e-6, tolerance).endswith('*')
     assert lb.degrees_or_dash(None, None, tolerance) == '-'
-
-
-def test_mark_uses_the_error_not_the_lag():
     # a joint ahead of its trajectory aborts too: the controller checks |error|
     assert lb.degrees_or_dash(-0.1, 0.1, 0.087).endswith('*')
 
@@ -265,38 +242,22 @@ def test_mark_uses_the_error_not_the_lag():
 MOVED = [(0.0, 0), (1.5, lb.STATE_MOVING)]
 
 
-def test_aborted_when_the_mission_goes_to_error_during_the_move():
-    assert lb.aborted(MOVED + [(1.8, lb.STATE_ERROR)], 1.0, 2.0, 9.0) == 'yes'
-
-
-def test_aborted_by_the_goal_tolerance_after_goal_time():
+@pytest.mark.parametrize('beats, next_start, expected', [
+    (MOVED + [(1.8, lb.STATE_ERROR)], 9.0, 'yes'),  # ERROR during the move
     # goal_time 1.0 s after the end, then MoveIt and the mission: still this move
-    assert lb.aborted(MOVED + [(3.5, lb.STATE_ERROR)], 1.0, 2.0, 9.0) == 'yes'
-
-
-def test_error_exactly_when_the_next_move_starts_is_not_this_move():
-    beats = MOVED + [(9.0, lb.STATE_ERROR)]
-    assert lb.aborted(beats, 1.0, 2.0, 9.0) == 'no'
-    assert lb.aborted(beats, 1.0, 2.0, 9.0 + 1e-6) == 'yes'
-
-
-def test_not_aborted_when_the_mission_moved_and_went_back_to_idle():
-    assert lb.aborted(MOVED + [(2.5, 0)], 1.0, 2.0, math.inf) == 'no'
-
-
-def test_aborted_says_stop_after_a_halt():
+    (MOVED + [(3.5, lb.STATE_ERROR)], 9.0, 'yes'),
+    (MOVED + [(9.0, lb.STATE_ERROR)], 9.0, 'no'),  # exactly when the next move starts
+    (MOVED + [(9.0, lb.STATE_ERROR)], 9.0 + 1e-6, 'yes'),
+    (MOVED + [(2.5, 0)], math.inf, 'no'),  # moved and went back to IDLE
     # a halt cancels the trajectory: the mission goes to STOPPED, not ERROR
-    assert lb.aborted(MOVED + [(1.8, lb.STATE_STOPPED)], 1.0, 2.0, 9.0) == 'stop'
-
-
-def test_aborted_unknown_without_heartbeat_or_already_in_error():
-    assert lb.aborted([], 1.0, 2.0, 9.0) == '?'
-    assert lb.aborted([(0.5, lb.STATE_ERROR), (1.5, lb.STATE_ERROR)], 1.0, 2.0, 9.0) == '?'
-
-
-def test_aborted_unknown_for_a_move_the_mission_did_not_send():
+    (MOVED + [(1.8, lb.STATE_STOPPED)], 9.0, 'stop'),
+    ([], 9.0, '?'),  # no heartbeat
+    ([(0.5, lb.STATE_ERROR), (1.5, lb.STATE_ERROR)], 9.0, '?'),  # in ERROR already
     # the mission IDLE all along: the move came from RViz or another client
-    assert lb.aborted([(0.0, 0), (1.5, 0), (2.5, 0)], 1.0, 2.0, 9.0) == '?'
+    ([(0.0, 0), (1.5, 0), (2.5, 0)], 9.0, '?'),
+])
+def test_aborted(beats, next_start, expected):
+    assert lb.aborted(beats, 1.0, 2.0, next_start) == expected
 
 
 # start_delay() and first_after()
@@ -313,15 +274,12 @@ def delayed_start(still_samples, threshold_rad):
 
 def test_start_delay_to_the_first_joint_that_moves():
     samples = delayed_start(4, math.radians(lb.MOVED_DEG) * 2)
-    delay, joint = lb.start_delay(samples, 0, len(samples) - 1)
-    assert delay == pytest.approx(0.4)
-    assert joint == J5
+    assert lb.start_delay(samples, 0, len(samples) - 1) == (pytest.approx(0.4), J5)
 
 
 def test_start_delay_names_the_joint_that_moved_most():
     samples = delayed_start(4, math.radians(lb.MOVED_DEG) * 3)
-    t, ref, fb, vel = samples[5]
-    samples[5] = (t, ref, [math.radians(lb.MOVED_DEG) * 1.5] * J5 + fb[J5:], vel)
+    samples[5][2][:J5] = [math.radians(lb.MOVED_DEG) * 1.5] * J5
     assert lb.start_delay(samples, 0, len(samples) - 1)[1] == J5
 
 
@@ -334,10 +292,7 @@ def test_feedback_exactly_at_the_threshold_has_not_moved():
 
 def test_start_delay_skips_a_nan_origin():
     samples = delayed_start(2, 0.1)
-    t, ref, fb, vel = samples[0]
-    fb = list(fb)
-    fb[J5] = math.nan
-    samples[0] = (t, ref, fb, vel)
+    samples[0][2][J5] = math.nan
     assert lb.start_delay(samples, 0, len(samples) - 1) is None
 
 

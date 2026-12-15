@@ -203,9 +203,8 @@ def start_delay(samples, first, last):
 def first_after(activations, spans, samples):
     """Return [(activation, move number)] for the first move that starts after each activate."""
     out = []
-    for n, act in enumerate(activations):
-        following = activations[n + 1] if n + 1 < len(activations) else math.inf
-        for m, (first, last) in enumerate(spans):
+    for act, following in zip(activations, activations[1:] + [math.inf]):
+        for m, (first, _) in enumerate(spans):
             if act <= samples[first + 1][0] < following:
                 out.append((act, m))
                 break
@@ -297,12 +296,10 @@ def main(argv=None):
     for path in args:
         print(path)
         try:
-            lines = report(*read_bag(path), tolerances)
+            print('\n'.join(report(*read_bag(path), tolerances)))
         except ValueError as exc:
             print(f'error: {exc}', file=sys.stderr)
             failed = True
-            continue
-        print('\n'.join(lines))
     return 1 if failed else 0
 
 
