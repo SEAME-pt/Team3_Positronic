@@ -1,0 +1,159 @@
+# The arm-belt contract. arm_belt.md explains each entry; this file is what the tests read
+# (scripts/test_belt_contract.py loads it; a later issue checks the belt node against it).
+# Units: metres, seconds, m/s (REP 103). Change the version on every change (rules in the page).
+
+contract: arm_belt
+version: 0.1.0
+status: draft  # draft until the approvals of #290, then agreed
+
+units:
+  length: m
+  time: s
+  speed: m/s
+
+frames:
+  - name: belt
+    parent: g_base
+    origin: the IR sensor's line, on the belt surface, in the middle of the belt's width
+    axes: x along the travel, z up, y to the left of the travel (right-handed)
+    pose_from: the cell geometry file of #288, as a static transform
+
+nodes:
+  - name: belt_node
+    kind: lifecycle
+    runs_on: jetson
+    why: next to the safety supervisor, so the stop never crosses Wi-Fi (ADR 0006)
+
+topics:
+  - name: /belt/status
+    type: positronic_interfaces/msg/ConveyorStatus
+    publisher: belt_node
+    subscribers: [mission_node]
+    qos: {reliability: reliable, durability: transient_local, history: keep_last, depth: 1}
+    rate: on_change
+    meaning: state (STOPPED, RUNNING, FAULT), the reason of the last stop, the speed in m/s
+
+  - name: /belt/position
+    type: positronic_interfaces/msg/ConveyorPosition
+    publisher: belt_node
+    subscribers: [mission_node]
+    qos: {reliability: best_effort, durability: volatile, history: keep_last, depth: 1}
+    rate_hz: 50
+    meaning: >-
+      distance the belt surface travelled along x since the node was activated (m), and its
+      speed (m/s), stamped with the time of the encoder count on the Jetson's ROS clock
+      (belt_node maps the microcontroller's clock onto it; the microcontroller's clock never
+      leaves belt_node)
+
+  - name: /belt/object_seen
+    type: positronic_interfaces/msg/ConveyorEvent
+    publisher: belt_node
+    subscribers: [mission_node]
+    qos: {reliability: reliable, durability: volatile, history: keep_last, depth: 10}
+    rate: on_event
+    meaning: >-
+      an object crossed the IR sensor's line, with the belt position and the stamp, on the
+      Jetson's ROS clock like /belt/position
+
+  - name: /safety_supervisor/status
+    type: positronic_interfaces/msg/SafetyStatus
+    publisher: safety_supervisor
+    subscribers: [belt_node]
+    qos: {reliability: reliable, durability: transient_local, history: keep_last, depth: 1}
+    rate: on_change
+    meaning: the belt may run only in MODE_MONITORING
+
+  - name: /safety_supervisor/heartbeat
+    type: positronic_interfaces/msg/Heartbeat
+    publisher: safety_supervisor
+    subscribers: [belt_node]
+    qos: {reliability: best_effort, durability: volatile, history: keep_last, depth: 1}
+    rate_hz: 50
+    meaning: >-
+      the belt stops when it does not arrive (silent while the supervisor is STOPPED); a
+      heartbeat counts only while /safety_supervisor is the topic's only publisher (ADR 0009)
+
+services:
+  - name: /belt/start
+    type: std_srvs/srv/Trigger
+    server: belt_node
+    clients: [mission_node, a person]
+    meaning: refused unless belt_node is active and the supervisor is in MODE_MONITORING
+
+  - name: /belt/stop
+    type: std_srvs/srv/Trigger
+    server: belt_node
+    clients: [mission_node, a person]
+    meaning: always accepted, also in FAULT
+
+timeouts_s:
+  supervisor_heartbeat: 0.5  # the same as the arm driver's (architecture.md section 5)
+  serial_watchdog: 0.5       # microcontroller side: no valid frame from the Jetson (#290)
+  serial_link: 0.5           # Jetson side: no valid frame from the microcontroller
+  encoder_stall: 0.5         # running, and the encoder count does not change
+
+failures:
+  - id: supervisor_not_monitoring
+    trigger: /safety_supervisor/status leaves MODE_MONITORING
+    detected_by: belt_node
+    belt: stops
+    state: STOPPED
+    restart: /belt/start, after the supervisor is back in MODE_MONITORING
+
+  - id: supervisor_heartbeat_lost
+    trigger: no /safety_supervisor/heartbeat for supervisor_heartbeat
+    detected_by: belt_node
+    belt: stops
+    state: STOPPED
+    restart: /belt/start, after the heartbeat is back
+
+  - id: link_lost_at_microcontroller
+    trigger: no valid frame from the Jetson for serial_watchdog (USB unplugged, node killed)
+    detected_by: microcontroller
+    belt: stops, by itself, without the Jetson
+    state: FAULT
+    restart: belt_node deactivated and activated again
+
+  - id: link_lost_at_jetson
+    trigger: no valid frame from the microcontroller for serial_link
+    detected_by: belt_node
+    belt: stops (the microcontroller's watchdog stops it if the stop frame is not received)
+    state: FAULT
+    restart: belt_node deactivated and activated again
+
+  - id: bad_frame
+    trigger: a frame with a wrong checksum or length
+    detected_by: belt_node and microcontroller
+    belt: no change; the frame is dropped and does not count as a valid frame
+    state: unchanged
+    restart: not needed
+
+  - id: encoder_stalled
+    trigger: RUNNING and the encoder count unchanged for encoder_stall
+    detected_by: microcontroller
+    belt: stops
+    state: FAULT
+    restart: belt_node deactivated and activated again, after a person checks the belt
+
+  - id: node_deactivated
+    trigger: belt_node leaves the active state (deactivate, cleanup, shutdown)
+    detected_by: belt_node
+    belt: stops before the transition ends
+    state: >-
+      STOPPED. The microcontroller then sees no frame and its watchdog puts it in FAULT;
+      activate clears that FAULT (the serial protocol's clear-fault flag)
+    restart: activate, then /belt/start
+
+  - id: microcontroller_rebooted
+    trigger: the microcontroller starts again (power applied, a power flicker, its reset button)
+    detected_by: microcontroller (it starts in FAULT POWER_ON)
+    belt: stays stopped, even while belt_node keeps asking it to run
+    state: FAULT
+    restart: belt_node deactivated and activated again, after a person checks the belt
+
+  - id: e_stop
+    trigger: the e-stop button is pressed
+    detected_by: hardware (it cuts the motor's power)
+    belt: stops
+    state: FAULT (link_lost_at_jetson, when the microcontroller is cut too)
+    restart: button released, then belt_node deactivated and activated again
