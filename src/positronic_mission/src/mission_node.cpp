@@ -58,6 +58,11 @@ void positronic_mission::MissionNode::handle_reset(
     response->message = "Refused: Arm is not activated";
     return;
   }
+  if (executing_) {
+    response->accepted = false;
+    response->message = "Refused: the last goal has not ended yet. Try again";
+    return;
+  }
   State expected = State::STOPPED;
   if (state_.compare_exchange_strong(expected, State::IDLE)) {
     response->accepted = true;
@@ -343,9 +348,12 @@ void positronic_mission::MissionNode::handle_accepted(
   if (exec_thread_.joinable()) {
     exec_thread_.join();
   }
+  // Set after the join, so an old thread can never clear it while this goal runs (#291)
+  executing_ = true;
   // Needs to execute it in a thread to not block the node
   auto exec_function = [this, goal_handle]() {
       execute(goal_handle);
+      executing_ = false;
     };
   exec_thread_ = std::thread(exec_function);
 }
