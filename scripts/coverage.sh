@@ -67,11 +67,13 @@ colcon test --build-base "${BUILD}" --install-base "${INSTALL}" \
 # colcon starts pytest itself, so the coverage options reach it through PYTEST_ADDOPTS.
 # --cov-append: each test adds to one data file. One at a time: pytest-cov merges into that
 # file at the end of each run, which is not safe from two processes at once.
+# An ament_python package gets them through --pytest-args (colcon sets its PYTEST_ADDOPTS), and
+# its tests import its copy in install_cov/, so that is measured too, then counted as src/ (#303).
 echo "== Python tests with coverage"
-COVERAGE_FILE="$(pwd)/${BUILD}/.coverage" \
-PYTEST_ADDOPTS="--cov --cov-config=$(pwd)/.coveragerc --cov-append --cov-report=" \
+COV=(--cov-config="$(pwd)/.coveragerc" --cov-append --cov-report=)
+COVERAGE_FILE="$(pwd)/${BUILD}/.coverage" PYTEST_ADDOPTS="--cov ${COV[*]}" \
   colcon test --build-base "${BUILD}" --install-base "${INSTALL}" --executor sequential \
-  --ctest-args -L pytest
+  --ctest-args -L pytest --pytest-args --cov="${SRC}" --cov="$(pwd)/${INSTALL}" "${COV[@]}"
 colcon test-result --test-result-base "${BUILD}" || echo "WARNING: some tests failed" >&2
 
 echo "== C++"
@@ -84,6 +86,10 @@ lcov --summary "${OUT}/cpp.info"
 echo "== Python"
 python3 -m coverage lcov --rcfile=.coveragerc --data-file="${BUILD}/.coverage" \
   -o "${OUT}/py.info"
+for pkg in $(colcon list --base-paths src | awk '$3 == "(ros.ament_python)" { print $1 }'); do
+  sed -i -E "s#^SF:${INSTALL}/${pkg}/lib/python[^/]*/site-packages/#SF:src/${pkg}/#" "${OUT}/py.info"
+done
+"${LCOV[@]}" --ignore-errors unused --remove "${OUT}/py.info" "${INSTALL}/*" -o "${OUT}/py.info"
 
 echo "== Total"
 "${LCOV[@]}" -a "${OUT}/cpp.info" -a "${OUT}/py.info" -o "${OUT}/total.info"

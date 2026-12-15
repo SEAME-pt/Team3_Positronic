@@ -28,6 +28,7 @@
 #   and a reported one not repeated; long messages cut at the limit and not below it; the
 #   verdict when all pass, when a test fails and when only colcon test failed; colour only on a
 #   terminal, NO_COLOR and FORCE_COLOR; main() exits 0, 1 and 2 and writes $GITHUB_STEP_SUMMARY.
+#   Then (#303): an ament_python package's build/<pkg>/pytest.xml is read too.
 
 """Unit tests for the make test summary of issue #145 (no ROS 2 needed)."""
 
@@ -263,6 +264,15 @@ def test_read_build_skips_packages_without_results(tmp_path):
     assert [r.name for r in found] == ['positronic_bringup', 'positronic_hardware']
     assert [f.suite for f in found[0].failures] == ['flake8', 'test_crash']
     assert ts.read_build(str(tmp_path / 'missing')) == []
+
+
+def test_read_build_reads_an_ament_python_pytest_xml(tmp_path, monkeypatch):
+    monkeypatch.delenv('GITHUB_STEP_SUMMARY', raising=False)
+    (tmp_path / 'pkg').mkdir()
+    (tmp_path / 'pkg' / 'pytest.xml').write_text(PYTEST)
+    found = ts.read_build(str(tmp_path))
+    assert [(r.name, r.passed, r.skipped, r.failed) for r in found] == [('pkg', 1, 1, 1)]
+    assert ts.main(['--build', str(tmp_path)]) == 1
 
 
 def test_main_exit_codes_and_step_summary(tmp_path, monkeypatch, capsys):
