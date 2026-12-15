@@ -69,6 +69,7 @@ colcon test --build-base "${BUILD}" --install-base "${INSTALL}" \
 # file at the end of each run, which is not safe from two processes at once.
 # An ament_python package gets them through --pytest-args (colcon sets its PYTEST_ADDOPTS), and
 # its tests import its copy in install_cov/, so that is measured too, then counted as src/ (#303).
+# Never list pytest-cov as its test dependency: colcon then adds its own --cov and COVERAGE_FILE.
 echo "== Python tests with coverage"
 COV=(--cov-config="$(pwd)/.coveragerc" --cov-append --cov-report=)
 COVERAGE_FILE="$(pwd)/${BUILD}/.coverage" PYTEST_ADDOPTS="--cov ${COV[*]}" \
