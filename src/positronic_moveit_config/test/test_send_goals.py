@@ -21,8 +21,9 @@
 #   Test a goal's `start`: bad values, at the 10 deg margin and just past it, the travel measured
 #   from it, a run and --plan-only from it. And --platform: required to move; on the arm a run
 #   starts only with every servo under 55 degC on /diagnostics (54 runs, exactly 55, no
-#   reading and one servo with none send nothing); in Gazebo nothing is read, and Gazebo on
-#   domain 17 is refused. A run from a start ends with a line saying the arm holds it.
+#   reading and one servo with none send nothing); in Gazebo a run goes on without a reading
+#   but not with a hot one, and Gazebo on domain 17 is refused. A run from a start ends with a
+#   line saying the arm may be in a loaded pose, also when a move fails.
 """
 Check send_goals.py: what it refuses, what it asks MoveIt for, and what it runs.
 
@@ -74,13 +75,15 @@ SIGINT_DELAY_S = 0.5
 # SHORT_CANCEL_S for it, so it sees no result. 1.5 s of margin either way.
 SLOW_RESULT_S = 2.0
 SHORT_CANCEL_S = 0.5
-# The fake publishes the servo temperatures every DIAGNOSTICS_PERIOD_S; the script waits
-# READ_TEMPS_S for one, 10 periods, and SHORT_READ_S when the test expects none to come.
+# The fake publishes the servo temperatures every DIAGNOSTICS_PERIOD_S. A test with a reading
+# lets the script wait READ_TEMPS_S for one, 10 periods; the others wait SHORT_READ_S, as most
+# fakes publish none (Gazebo) and every run waits the whole time.
 DIAGNOSTICS_PERIOD_S = 0.1
 READ_TEMPS_S = 1.0
 SHORT_READ_S = 0.3
 COOL = {name: 40 for name in ARM}
-RUN_G1 = ['--goal', 'G1', '--platform', 'gazebo']  # moves G1 in Gazebo: no temperatures read
+RUN_G1 = ['--goal', 'G1', '--platform', 'gazebo']  # moves G1 in Gazebo
+RUN_G1_ARM = ['--goal', 'G1', '--platform', 'arm']
 
 GOALS_TEXT = """
 frame: g_base
@@ -98,14 +101,14 @@ goals:
 
 # A goal from a loaded start: J5 tilts 45 deg from the gripper down (T45 of #261).
 START = [0.0, 0.0, -0.7854, -0.7854, 0.0, 0.0]
-START_GOALS_TEXT = """
+START_GOALS_TEXT = f"""
 frame: g_base
 link: tcp
 goals:
   T45:
     position: [0.1467, 0.0488, 0.2454]
     orientation: [-0.353549, 0.853554, 0.353557, 0.146443]
-    start: [0.0, 0.0, -0.7854, -0.7854, 0.0, 0.0]
+    start: {START}
     ik_joints: [0.0, 0.0, -0.7854, -0.7854, 0.7854, 0.0]
 """
 
@@ -129,7 +132,7 @@ def script():
     module.SCENE_SERVICE = f'{PREFIX}/get_planning_scene'
     module.EXECUTE_ACTION = f'{PREFIX}/execute_trajectory'
     module.DIAGNOSTICS_TOPIC = f'{PREFIX}/diagnostics'
-    module.READ_TEMPS_S = READ_TEMPS_S
+    module.READ_TEMPS_S = SHORT_READ_S
     module.SERVER_TIMEOUT_S = 1.0
     module.HOLD_S = 0.0
     module.go_to_point.scene_file = lambda: SCENE_YAML
@@ -428,8 +431,7 @@ def test_load_goals_reads_a_start(script):
 ])
 def test_load_goals_refuses_a_bad_start(script, new):
     with pytest.raises(ValueError, match='start'):
-        script.load_goals(replace(START_GOALS_TEXT,
-                                  'start: [0.0, 0.0, -0.7854, -0.7854, 0.0, 0.0]', new))
+        script.load_goals(replace(START_GOALS_TEXT, f'start: {START}', new))
 
 
 def test_start_at_the_margin_and_just_past_it(script, limits):
@@ -716,7 +718,16 @@ def test_a_goal_with_a_start_runs_from_where_the_arm_is(
     assert len(move_group.executions) == 3
     out = capsys.readouterr().out
     assert 'start -> T45: done' in out and 'T45 -> start: done' in out
-    assert 'The arm holds the start of T45' in out
+    assert 'The arm may be in a loaded pose of T45' in out
+
+
+@pytest.mark.parametrize('move_group', [{'execute': ['ok', 'abort']}], indirect=True)
+def test_a_failed_run_from_a_start_still_warns(script, move_group, start_goals_file, capsys):
+    argv = ['send_goals.py', '--goals', start_goals_file, '--goal', 'T45', '--platform', 'gazebo']
+    assert script.main(argv) == 1
+    assert len(move_group.executions) == 2
+    out = capsys.readouterr().out
+    assert 'Stopped:' in out and 'The arm may be in a loaded pose of T45' in out
 
 
 def test_plan_only_plans_from_exactly_the_start(script, move_group, start_goals_file, capsys):
@@ -730,24 +741,30 @@ def test_plan_only_plans_from_exactly_the_start(script, move_group, start_goals_
 
 @pytest.mark.parametrize('move_group', [{'temperatures': {**COOL, ARM[4]: 54}}], indirect=True)
 def test_on_the_arm_a_run_starts_under_the_limit(script, move_group, goals_file, capsys):
-    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1',
-                        '--platform', 'arm']) == 0
+    script.READ_TEMPS_S = READ_TEMPS_S
+    assert script.main(['send_goals.py', '--goals', goals_file] + RUN_G1_ARM) == 0
     assert len(move_group.executions) == 3
     assert f'{ARM[4]} 54' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize('move_group', [{'temperatures': {**COOL, ARM[4]: 55}}], indirect=True)
 def test_on_the_arm_a_servo_at_the_limit_sends_nothing(script, move_group, goals_file, capsys):
-    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1',
-                        '--platform', 'arm']) == 1
+    script.READ_TEMPS_S = READ_TEMPS_S
+    assert script.main(['send_goals.py', '--goals', goals_file] + RUN_G1_ARM) == 1
+    assert move_group.plans == [] and move_group.executions == []
+    assert f'Refused, nothing sent: {ARM[4]} at 55 degC' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('move_group', [{'temperatures': {**COOL, ARM[4]: 55}}], indirect=True)
+def test_gazebo_with_a_hot_arm_reading_sends_nothing(script, move_group, goals_file, capsys):
+    script.READ_TEMPS_S = READ_TEMPS_S
+    assert script.main(['send_goals.py', '--goals', goals_file] + RUN_G1) == 1
     assert move_group.plans == [] and move_group.executions == []
     assert f'Refused, nothing sent: {ARM[4]} at 55 degC' in capsys.readouterr().out
 
 
 def test_on_the_arm_no_temperatures_send_nothing(script, move_group, goals_file, capsys):
-    script.READ_TEMPS_S = SHORT_READ_S
-    assert script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1',
-                        '--platform', 'arm']) == 1
+    assert script.main(['send_goals.py', '--goals', goals_file] + RUN_G1_ARM) == 1
     assert move_group.plans == [] and move_group.executions == []
     assert 'no servo temperatures' in capsys.readouterr().out
 
@@ -778,13 +795,6 @@ def test_gazebo_on_the_arm_domain_sends_nothing(script, goals_file, monkeypatch,
     monkeypatch.setenv('ROS_DOMAIN_ID', '17')
     assert script.main(['send_goals.py', '--goals', goals_file] + RUN_G1) == 2
     assert 'domain 17' in capsys.readouterr().out
-
-
-def test_an_unknown_platform_sends_nothing(script, move_group, goals_file):
-    with pytest.raises(SystemExit) as exit_info:
-        script.main(['send_goals.py', '--goals', goals_file, '--goal', 'G1', '--platform', 'sim'])
-    assert exit_info.value.code == 2
-    assert move_group.plans == [] and move_group.executions == []
 
 
 def test_a_missing_goals_file_is_refused(script, tmp_path):

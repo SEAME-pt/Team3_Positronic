@@ -35,7 +35,7 @@ import lag_from_bag as lb
 import pytest
 
 N = len(lb.ARM_JOINTS)
-J4, J5, J6 = 3, 4, 5
+J4, J5 = 3, 4
 
 
 def state(ref, fb, vel, names=lb.ARM_JOINTS):
@@ -53,24 +53,24 @@ def status(mode, stamp):
                                                             nanosec=round((stamp - sec) * 1e9)))
 
 
-def sample(t, ref5=0.0, fb5=0.0, vel5=0.0, others=0.0):
-    """Return a sample where only J5 differs from `others`."""
-    ref = [others] * N
-    fb = [others] * N
+def sample(t, ref5=0.0, fb5=0.0, vel5=0.0):
+    """Return a sample where only J5 is off 0."""
+    ref = [0.0] * N
+    fb = [0.0] * N
     vel = [0.0] * N
     ref[J5], fb[J5], vel[J5] = ref5, fb5, vel5
     return (t, ref, fb, vel)
 
 
-def ramp(t0, steps, dt=0.1, speed=0.2, lag5=0.05):
-    """Return samples of J5 moving at `speed` rad/s from t0, lag5 rad behind, then still."""
+def ramp(t0, steps, lag5=0.05):
+    """Return J5 moving at 0.2 rad/s from t0, a sample every 0.1 s, lag5 rad behind, then still."""
     out = [sample(t0)]
     for k in range(1, steps + 1):
-        ref = speed * dt * k
-        out.append(sample(t0 + dt * k, ref, ref - lag5, speed))
+        ref = 0.02 * k
+        out.append(sample(t0 + 0.1 * k, ref, ref - lag5, 0.2))
     end = out[-1][1][J5]
     for k in range(1, 15):
-        out.append(sample(t0 + dt * (steps + k), end, end, 0.0))
+        out.append(sample(t0 + 0.1 * (steps + k), end, end, 0.0))
     return out
 
 
@@ -192,6 +192,10 @@ def test_one_move_ends_at_the_first_sample_at_rest():
     assert lb.moves(ramp(0.0, 10)) == [(0, 11)]
 
 
+def test_a_bag_that_ends_during_a_move_ends_the_move_at_its_last_sample():
+    assert lb.moves(ramp(0.0, 10)[:6]) == [(0, 5)]
+
+
 def test_one_sample_at_rest_splits_two_moves():
     # run_goals.py sends the goal right after the start pose (#254: G05 -> S, then S -> G09)
     first = ramp(0.0, 5)[:7]
@@ -261,8 +265,8 @@ def test_mark_uses_the_error_not_the_lag():
 MOVED = [(0.0, 0), (1.5, lb.STATE_MOVING)]
 
 
-def test_aborted_when_the_mission_goes_to_error():
-    assert lb.aborted(MOVED + [(2.1, lb.STATE_ERROR)], 1.0, 2.0, 9.0) == 'yes'
+def test_aborted_when_the_mission_goes_to_error_during_the_move():
+    assert lb.aborted(MOVED + [(1.8, lb.STATE_ERROR)], 1.0, 2.0, 9.0) == 'yes'
 
 
 def test_aborted_by_the_goal_tolerance_after_goal_time():
@@ -297,13 +301,13 @@ def test_aborted_unknown_for_a_move_the_mission_did_not_send():
 
 # start_delay() and first_after()
 
-def delayed_start(still_samples, threshold_rad, dt=0.1):
+def delayed_start(still_samples, threshold_rad):
     """J5's reference starts at t 1.0, its feedback stays for `still_samples`, then jumps."""
     samples = [sample(0.9)]
     for k in range(1, 12):
         ref = 0.02 * k
         fb = 0.0 if k <= still_samples else threshold_rad
-        samples.append(sample(0.9 + dt * k, ref, fb, 0.2))
+        samples.append(sample(0.9 + 0.1 * k, ref, fb, 0.2))
     return samples
 
 

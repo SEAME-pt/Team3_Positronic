@@ -128,11 +128,10 @@ def collect(records):
             idx = [names.index(n) for n in ARM_JOINTS]
             ref = [msg.reference.positions[i] for i in idx]
             fb = [msg.feedback.positions[i] for i in idx]
-            vel = list(msg.reference.velocities)
+            vel = msg.reference.velocities
             if len(vel) != len(names):
                 raise ValueError(f'{STATE_TOPIC}: a reference without velocities')
-            vel = [vel[i] for i in idx]
-            samples.append((t, ref, fb, vel))
+            samples.append((t, ref, fb, [vel[i] for i in idx]))
     return samples, heartbeats, sorted(activations)
 
 

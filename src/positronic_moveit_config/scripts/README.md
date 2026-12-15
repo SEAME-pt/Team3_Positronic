@@ -20,7 +20,7 @@ Three helpers: one teaches MoveIt the workcell that the robot is bolted into, th
 | :--- | :--- | :--- |
 | `go_to_point.py` | Terminal jog tool for the mission node (#207) | Goes to a jog zero, then asks for x y z in centimetres from it, refuses a point not strictly inside the work box, and sends each one to `/mission/go_to_pose` with one fixed orientation, by a straight line (mode 1) or free planning (mode 0). Prints each result code. Ctrl-C during a move cancels it; on quit the arm goes to all joints at 0. See [go_to_point.py](#go_to_pointpy) below. |
 | `planning_scene.py` | `planning_scene_loader` node, run once per launch | Reads `config/planning_scene.yaml` and sends the bench, four walls and roof to `/apply_planning_scene` as a diff. It retries until the service is available, accepts `scene_file`, `remove` and `timeout_sec` parameters, and exits after reporting success or failure. With `remove:=true` it deletes the same objects. |
-| `send_goals.py` | Sim-to-real goal sender with Pilz PTP (#53) | Reads `goals.yaml` (pose goals of `tcp` in `g_base`). `--solve-ik` prints the IK joints of every goal; `--plan-only` plans home → goal → home, checks each plan and prints a digest, without moving; `--goal NAME --platform arm|gazebo` **moves the arm**: home, the goal from exactly home, back home, each plan checked (10° inside the limits, ≤ 15°/s) before it runs; on the arm only with every servo under 55 °C. A goal with a `start` runs from that pose instead of home (#261). Talks to `move_group` directly and is not a lifecycle node: it is a test tool like #37's `run_trajectory.py`. |
+| `send_goals.py` | Sim-to-real goal sender with Pilz PTP (#53) | Reads `goals.yaml` (pose goals of `tcp` in `g_base`). `--solve-ik` prints the IK joints of every goal; `--plan-only` plans home → goal → home, checks each plan and prints a digest, without moving; `--goal NAME --platform arm\|gazebo` **moves the arm**: home, the goal from exactly home, back home, each plan checked (10° inside the limits, ≤ 15°/s) before it runs; only with every servo under 55 °C. A goal with a `start` runs from that pose instead of home (#261). Talks to `move_group` directly and is not a lifecycle node: it is a test tool like #37's `run_trajectory.py`. |
 
 The launch file starts it automatically with `planning_scene:=true`. The same YAML drives the collision checks in the guard, so a goal refused in RViz is also refused on hardware.
 
@@ -67,7 +67,9 @@ x y z cm from zero [free planning] (q quits): q          # to all joints at 0, t
 
 ## send_goals.py
 
-> **Safety: `--goal` moves the arm**, three times per run: to home, to the goal and back to home.
+> **Safety: `--goal` moves the arm**, three times per run: to home (or the goal's `start`), to
+> the goal and back. A goal with a `start` ends there, holding the load: send the arm to rest
+> before it heats.
 > On the real arm, follow the safety protocol of
 > [`jtc_on_the_arm`](../../../docs/03_verification/jtc_on_the_arm/README.md) first: two people,
 > one with a hand on the power plug for the whole session, bench clear, and the 5 deg test move
@@ -80,9 +82,11 @@ x y z cm from zero [free planning] (q quits): q          # to all joints at 0, t
 > acceleration scaling 1.0, the team's speed of #247 (`joint_limits.yaml`, peak 0.26 rad/s =
 > 14.9°/s). Ctrl-C during a move cancels it; Ctrl-C between moves sends nothing more.
 >
-> `--platform arm` reads the servo temperatures on `/diagnostics` first and sends nothing if one
-> is at 55 °C or more, or if none comes in 5 s: the thermal park moves the arm at 63 °C, and a
-> measured move must not run into it. Let the arm cool at the rest pose and run again.
+> Before moving, it reads the servo temperatures on `/diagnostics` for up to 5 s and sends
+> nothing if one is at 55 °C or more: the thermal park moves the arm at 63 °C, and a measured
+> move must not run into it. With `--platform arm` it also sends nothing when no reading comes
+> or an arm servo has none. `--platform gazebo` is refused on domain 17, the arm's (exit code
+> 2). Let the arm cool and run again.
 
 Runs the sim-to-real goals of #53 through MoveIt with the Pilz PTP planner. The same start and
 goal always give the same plan, so every run, in Gazebo or on the arm, gets the same commanded
@@ -110,10 +114,10 @@ ros2 run positronic_moveit_config send_goals.py --goals $GOALS --goal G1 --platf
 
 A goal can have a `start` (six joints in rad, checked 10° inside the limits like `ik_joints`).
 Its run is current pose → start, a 2 s hold, start → goal, a 2 s hold, goal → start, each move
-planned from where the arm is: with a load the arm settles up to 4.5° off a target (#261), past
-`move_group`'s 0.04 rad start tolerance. `--plan-only` plans from exactly the start, and the
-travel report counts from it. The J4 and J5 moves of #261 use it
-([`joint_goals.yaml`](../../../docs/03_verification/j5_under_load/joint_goals.yaml)).
+planned from where the arm is: with a load a joint settles past `move_group`'s 0.04 rad (2.3°)
+start tolerance, up to 2.7° on J4 (`jetson_controllers.yaml`). `--plan-only` plans from exactly
+the start, and the travel report counts from it. The run ends with a line saying the arm may
+be in a loaded pose, also after a failure or Ctrl-C.
 
 Exit code 0 when everything succeeded, 1 when something failed, 2 for bad input.
 

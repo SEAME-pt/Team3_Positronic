@@ -106,11 +106,13 @@ bags.
 
 Same domains, same safety protocol and same comparison as above; what changes is the sender.
 `record_run.sh --goal NAME` first runs `send_goals.py --plan-only` (plans and checks every goal,
-moves nothing), then records while `send_goals.py --goal NAME --platform gazebo|arm` moves: current pose → home,
-home → the goal, a 2 s hold, the goal → home. Each plan is checked before it runs (10 deg inside
-the limits, at most 15 deg/s) and runs at scaling 1.0, the team's speed (#247). `move_group` and
-`planning_scene.py` must be running on the same domain; without the #42 scene objects the goal
-is refused.
+moves nothing), then records while `send_goals.py --goal NAME --platform gazebo|arm` moves:
+current pose → home, home → the goal, a 2 s hold, the goal → home. Each plan is checked before
+it runs (10 deg inside the limits, at most 15 deg/s) and runs at scaling 1.0, the team's speed
+(#247). `move_group` and `planning_scene.py` must be running on the same domain; without the #42
+scene objects the goal is refused. The servo temperatures are read only once the recording runs:
+with a servo at 55 °C or more nothing moves, and the run is left as an empty `_FAILED` folder.
+Let the arm cool and use the next run number (#261).
 
 **Gazebo**, two shells with `ROS_DOMAIN_ID=18 make shell` and `source install/setup.bash`:
 

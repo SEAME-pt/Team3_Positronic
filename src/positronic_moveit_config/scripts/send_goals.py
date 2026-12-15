@@ -28,10 +28,10 @@
 #   that start from a loaded pose: the run goes current -> start, start -> goal, goal -> start,
 #   each planned from where the arm is, because with a load it settles past the 0.04 rad start
 #   tolerance; --plan-only plans from exactly the start and the travel report counts from it.
-#   Add --platform arm|gazebo, required to move: on the arm, read the servo temperatures on
-#   /diagnostics first and send nothing if one is at 55 degC or more, or if any arm servo has
-#   none. Refuse --platform gazebo on domain 17, the arm's. After a run from a start, say the
-#   arm holds that loaded pose.
+#   Add --platform arm|gazebo, required to move. Read the servo temperatures on /diagnostics
+#   first and send nothing if one is at 55 degC or more; on the arm, also if any arm servo has
+#   none. Refuse --platform gazebo on domain 17, the arm's. When a run from a start ends, well
+#   or not, say the arm may be in a loaded pose.
 """
 Run the sim-to-real goals of #53 through MoveIt with Pilz PTP.
 
@@ -89,9 +89,8 @@ HOME = (0.0,) * len(ARM_JOINTS)
 
 PIPELINE = 'pilz_industrial_motion_planner'
 PLANNER = 'PTP'
-# Scaling 1.0 (#247): Pilz moves every joint at the lowest max_velocity of joint_limits.yaml,
-# 0.26 rad/s, just under the 15 deg/s (0.2618 rad/s) check. Set explicitly so a changed default
-# cannot change the route.
+# The team's speed, the 1.0 defaults of joint_limits.yaml (#247): peak 0.26 rad/s, just under the
+# 15 deg/s (0.2618 rad/s) check. Set explicitly so a changed default cannot change the route.
 VELOCITY_SCALING = 1.0
 ACCELERATION_SCALING = 1.0
 PLANNING_TIME_S = 5.0
@@ -100,7 +99,7 @@ LIMIT_MARGIN = math.radians(10.0)  # every point at least 10 deg inside the URDF
 ARM_MAX_SPEED = math.radians(15.0)  # 0.262 rad/s: the most the real arm follows (#33)
 END_TOLERANCE = 1e-3  # rad, how far a plan's last point may be from the target
 JOINT_TOLERANCE = 1e-4  # rad, the goal constraint given to the planner
-TRAVEL_WARNING = math.radians(120.0)  # a longer move takes over 40 s at 0.078 rad/s
+TRAVEL_WARNING = math.radians(120.0)  # a longer move takes over 8 s at 0.26 rad/s
 J5_MIN_TRAVEL = math.radians(15.0)  # J5 must move this much in one goal, or it has no data
 QUATERNION_TOLERANCE = 1e-3  # |q| may differ from 1 by this much
 DIGEST_DECIMALS = 6  # plans are compared rounded to the micro-radian / microsecond
@@ -117,7 +116,7 @@ NS_PER_S = 1_000_000_000
 HARDWARE_ID = 'positronic_arm'
 TEMPERATURE_KEY_PREFIX = 'temperature_c/'
 # thermal_park.py parks the arm at 63 degC, the driver cuts the torque at 65: a run starts only
-# under run_goals.py's limit, so the park never moves the arm during a measured move.
+# under run_goals.py's default limit, so the park never moves the arm during a measured move.
 MAX_TEMP_C = 55
 READ_TEMPS_S = 5.0  # the driver publishes its status about once a second
 
@@ -311,8 +310,8 @@ def joints_from_state(joint_state):
 
 
 def origin(goal):
-    """Return where the goal's moves start and end: its start, or home."""
-    return HOME if goal['start'] is None else goal['start']
+    """Return (joints, name) of where the goal's moves start and end: its start, or home."""
+    return (HOME, 'home') if goal['start'] is None else (goal['start'], 'start')
 
 
 def travel_report(goals):
@@ -332,8 +331,8 @@ def travel_report(goals):
         if joints is None:
             warnings.append(f'{name}: no ik_joints yet')
             continue
-        travel = [value - first for value, first in zip(joints, origin(goal))]
-        where = 'home' if goal['start'] is None else 'start'
+        first, where = origin(goal)
+        travel = [value - start for value, start in zip(joints, first)]
         lines.append(f'{name}: ' + ', '.join(f'{math.degrees(v):7.1f}' for v in travel)
                      + f' deg from {where}')
         for joint, value in zip(ARM_JOINTS, travel):
@@ -384,16 +383,16 @@ def temperatures_from(message):
     return None
 
 
-def heat_problem(temperatures, max_temp=MAX_TEMP_C):
-    """Return why the arm must not move now, or None when every arm servo is under `max_temp`."""
+def heat_problem(temperatures):
+    """Return why the arm must not move now, or None when every arm servo is under MAX_TEMP_C."""
     if not temperatures:
         return f'no servo temperatures on {DIAGNOSTICS_TOPIC}'
     missing = [joint for joint in ARM_JOINTS if joint not in temperatures]
     if missing:
         return f'no temperature for {", ".join(missing)} on {DIAGNOSTICS_TOPIC}'
     joint = max(temperatures, key=temperatures.get)
-    if temperatures[joint] >= max_temp:
-        return f'{joint} at {temperatures[joint]} degC (limit {max_temp})'
+    if temperatures[joint] >= MAX_TEMP_C:
+        return f'{joint} at {temperatures[joint]} degC (limit {MAX_TEMP_C})'
     return None
 
 
@@ -592,8 +591,7 @@ def run_plan_only(node, goals):
     """Plan home (or start) -> goal and back for every goal, print the digests; True if all."""
     ok = True
     for name, goal in goals.items():
-        first = origin(goal)
-        where = 'home' if goal['start'] is None else 'start'
+        first, where = origin(goal)
         try:
             there = node.plan(goal['ik_joints'], start=first)
             back = node.plan(first, start=goal['ik_joints'])
@@ -613,19 +611,22 @@ def run_goal(node, name, goal):
     MOVE THE ARM: to home, home -> goal from exactly home, hold, goal -> home.
 
     A goal with a start: to the start, hold, start -> goal, hold, goal -> start, each planned
-    from where the arm is. With a load the arm settles up to 4.5 deg off a target (J5, #261),
-    past move_group's allowed_start_tolerance of 0.04 rad, so a plan from exactly the start
-    would be refused. The targets are the same fixed joints; the digests of --plan-only are
-    for the plans from exactly the start.
+    from where the arm is. With a load a joint settles past move_group's allowed_start_tolerance
+    of 0.04 rad (2.3 deg; up to 2.7 deg on J4, jetson_controllers.yaml), so a plan from exactly
+    the start would be refused. The targets are the same fixed joints; the digests of
+    --plan-only are for the plans from exactly the start.
     """
     if goal['start'] is not None:
-        node.plan_and_run('current -> start', goal['start'])
-        time.sleep(HOLD_S)
-        node.plan_and_run(f'start -> {name}', goal['ik_joints'])
-        time.sleep(HOLD_S)
-        node.plan_and_run(f'{name} -> start', goal['start'])
-        print(f'The arm holds the start of {name}, under load: send it to rest or release it '
-              'before it heats.', flush=True)
+        try:
+            node.plan_and_run('current -> start', goal['start'])
+            time.sleep(HOLD_S)
+            node.plan_and_run(f'start -> {name}', goal['ik_joints'])
+            time.sleep(HOLD_S)
+            node.plan_and_run(f'{name} -> start', goal['start'])
+        finally:
+            # Also after a failure or a Ctrl-C: the arm may stop in the loaded pose.
+            print(f'The arm may be in a loaded pose of {name}: send it to rest before it heats.',
+                  flush=True)
         return
     node.plan_and_run('current -> home', HOME)
     node.plan_and_run(f'home -> {name}', goal['ik_joints'], start=HOME)
@@ -690,7 +691,7 @@ def main(argv=None):
     try:
         if args.platform == 'gazebo' and node.context.get_domain_id() == ARM_DOMAIN_ID:
             print(f'Refused, nothing sent: --platform gazebo on domain {ARM_DOMAIN_ID}, the real '
-                  "arm's: the goal would reach the arm without the temperature check.")
+                  "arm's: use --platform arm there.")
             return EXIT_BAD_INPUT
         if args.solve_ik:
             return EXIT_OK if run_solve_ik(node, goals) else EXIT_FAILED
@@ -703,8 +704,10 @@ def main(argv=None):
             print(f'move_group has no {", ".join(missing)} (#42): is planning_scene.py '
                   'running? Nothing was sent.')
             return EXIT_FAILED
-        if args.platform == 'arm':
-            temperatures = node.temperatures()
+        # Read in Gazebo too: the arm also runs on other domains than 17, so a run given
+        # --platform gazebo by mistake is still refused when the arm's servos are hot.
+        temperatures = node.temperatures()
+        if args.platform == 'arm' or temperatures is not None:
             problem = heat_problem(temperatures)
             if problem:
                 print(f'Refused, nothing sent: {problem}. Let the arm cool first.')
