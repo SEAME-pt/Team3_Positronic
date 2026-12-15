@@ -162,14 +162,15 @@ It is the reference for the arm: on the arm each joint keeps a rest error after 
 
 | | Position | Orientation |
 |---|---|---|
-| Error reported | **External: ruler or caliper**, in `g_base` | FK of the measured joints |
-| Shown next to it | FK of the measured joints | |
+| The result | FK of the measured joints | FK of the measured joints |
+| Shown next to it | External: ruler, in `g_base` (preliminary, see "How to use these numbers") | |
 
 The FK is the same as in Gazebo (`/compute_fk` of `/joint_states` averaged over 1 s, 3 s after
-OK). It sees only the joint error: where each servo stopped against where MoveIt sent it. The
+OK). It sees only the joint error: where each servo stopped against where MoveIt sent it. An
 external measurement also sees what the model gets wrong: link lengths, the factory joint zeros
-(#201), the `tcp` offset, which is still an estimate from the mesh (#200). The two position
-columns side by side show how much of the error is which.
+(#201), the `tcp` offset, which is still an estimate from the mesh (#200). With an external
+measurement precise enough, the two position columns side by side would show how much of the
+error is which; the improvised one of #250 cannot (see "How to use these numbers").
 
 **Orientation from the FK, not measured.** With a ruler or a caliper the orientation cannot be
 read to better than a few degrees, more than the 0.5 to 2.7° rest error per joint it should
