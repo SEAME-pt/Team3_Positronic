@@ -92,6 +92,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 FROM core AS runtime
 
 ARG ROS_DISTRO
+
+# The GPU (#270): the nvidia runtime mounts libnvidia-ptxjitcompiler.so.440.18 but not its .so.1
+# link, without which TensorRT skips the fused kernels, and mounts CUDA and the driver where the
+# loader does not look. Without the runtime (CI) both do nothing.
+# Why: docs/03_verification/tensorrt_in_container.
+RUN ln -s /usr/lib/aarch64-linux-gnu/tegra/libnvidia-ptxjitcompiler.so.440.18 \
+      /usr/local/lib/libnvidia-ptxjitcompiler.so.1
+ENV LD_LIBRARY_PATH=/usr/local/lib:/usr/local/cuda-10.2/lib64:/usr/lib/aarch64-linux-gnu/tegra
+
 ARG USERNAME=dev
 ARG USER_UID=1000
 ARG USER_GID=1000
