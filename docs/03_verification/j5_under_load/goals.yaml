@@ -1,0 +1,45 @@
+# The use case cycle of #261: tcp over the pick zone (P), down to grasp height (D), over a box
+# (B) and over a farther box (F), gripper down at all four. Same format as
+# pose_error/goals.yaml, run with pose_error/tools/run_goals.py through the mission node (OMPL,
+# as in production):
+#   python3 run_goals.py --goals ../../j5_under_load/goals.yaml --platform arm --no-measure ...
+# The runner sends the start pose before every goal: one round is P -> D, P -> B, P -> F, four
+# rounds in one run. The ids only have to differ. The speeds of joints 1, 2, 3 and 6 in
+# joint_limits.yaml come from this run (README of this folder).
+#
+# Run on the arm on 15 Dec with a 23 g load, but the repo has no position for the pick zone or
+# for the boxes yet: the cell geometry file is #288 and the boxes in the planning scene are
+# item 27 (S6). Change these positions when #288 gives them, and run them again with the load.
+# - P is G20 of pose_error/goals.yaml (#53 front_mid): gripper down in front of the base, 0.10 m
+#   over g_base.
+# - D is P lowered to z 0.05, a grasp height until #288: J2, J3 and J4 move, J4 against gravity.
+# - B is P turned 90 deg about the z axis of g_base, to the left (+y): J1 and J6 turn about
+#   90 deg.
+# - F is B 0.06 m farther from the base (0.26 m): the farthest box measured. OMPL reaches it
+#   with J2 at about -42 deg or -89 deg, depending on the branch it finds.
+# P, D and B are the tcp at their IK joints rounded to whole degrees, so they differ from
+# 0.20 / 0.05 / 0.20 m by under 2 mm. P is 0.12 m from the inner face of `wall_front`
+# (x 0.32), B from `wall_left` (y 0.32), F 0.06 m.
+frame_id: g_base
+link: tcp
+
+orientations:
+  # tcp z (the approach) along g_base -z: pointing down at the bench. 180 deg about x.
+  down: [1.0, 0.0, 0.0, 0.0]
+
+# Over the pick zone.
+start: {id: P, position: [0.1999, 0.0016, 0.1004], orientation: down}
+
+goals:
+  - {id: D1, position: [0.1994, 0.0014, 0.0506], orientation: down}
+  - {id: B1, position: [-0.0013, 0.2004, 0.1002], orientation: down}
+  - {id: F1, position: [0.0, 0.26, 0.10], orientation: down}
+  - {id: D2, position: [0.1994, 0.0014, 0.0506], orientation: down}
+  - {id: B2, position: [-0.0013, 0.2004, 0.1002], orientation: down}
+  - {id: F2, position: [0.0, 0.26, 0.10], orientation: down}
+  - {id: D3, position: [0.1994, 0.0014, 0.0506], orientation: down}
+  - {id: B3, position: [-0.0013, 0.2004, 0.1002], orientation: down}
+  - {id: F3, position: [0.0, 0.26, 0.10], orientation: down}
+  - {id: D4, position: [0.1994, 0.0014, 0.0506], orientation: down}
+  - {id: B4, position: [-0.0013, 0.2004, 0.1002], orientation: down}
+  - {id: F4, position: [0.0, 0.26, 0.10], orientation: down}

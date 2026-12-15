@@ -383,7 +383,8 @@ A node above the hardware layer cannot tell Gazebo from the arm. What is shared 
   and the supervisor, which `gazebo.launch.py` does not start.
 - **Measured gap:** the same three MoveIt routes on the arm stay within 3.9 deg of Gazebo on every
   joint, RMS at most 3.1 deg, and most of the gap is Gazebo's 0.30 s lag (#53,
-  `docs/03_verification/sim_to_real/README.md`).
+  `docs/03_verification/sim_to_real/README.md`). Since #261 Gazebo's position gain is 0.2, not
+  0.1: joint 1 lags 0.14 s, the arm's 0.18 s (`ros2_controllers.yaml`).
 
 ### Rule 3: every node that can move the arm
 

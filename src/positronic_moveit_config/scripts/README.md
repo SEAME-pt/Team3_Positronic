@@ -77,10 +77,11 @@ x y z cm from zero [free planning] (q quits): q          # to all joints at 0, t
 > `--plan-only` never move the arm.
 >
 > Every plan is checked before it runs: every point at least 10° inside the URDF limits, no joint
-> faster than 15°/s (the most the real arm follows, #33), no NaN or infinite value, and the plan
-> ends on the goal. A refused plan sends nothing. The speed is set by the script: velocity and
-> acceleration scaling 1.0, the team's speed of #247 (`joint_limits.yaml`, peak 0.26 rad/s =
-> 14.9°/s). Ctrl-C during a move cancels it; Ctrl-C between moves sends nothing more.
+> faster than 15°/s, no NaN or infinite value, and the plan ends on the goal. A refused plan
+> sends nothing. The speed is set by the script: velocity and acceleration scaling 1.0. Pilz PTP
+> moves every joint at the lowest `max_velocity` of `joint_limits.yaml`: 0.26 rad/s = 14.9°/s,
+> joints 4 and 5 since #261. Ctrl-C during a move cancels it; Ctrl-C between moves sends nothing
+> more.
 >
 > Before moving, it reads the servo temperatures on `/diagnostics` for up to 5 s and sends
 > nothing if one is at 55 °C or more: the thermal park moves the arm at 63 °C, and a measured
@@ -115,9 +116,10 @@ ros2 run positronic_moveit_config send_goals.py --goals $GOALS --goal G1 --platf
 A goal can have a `start` (six joints in rad, checked 10° inside the limits like `ik_joints`).
 Its run is current pose → start, a 2 s hold, start → goal, a 2 s hold, goal → start, each move
 planned from where the arm is: with a load a joint settles past `move_group`'s 0.04 rad (2.3°)
-start tolerance, up to 2.7° on J4 (`jetson_controllers.yaml`). `--plan-only` plans from exactly
-the start, and the travel report counts from it. The run ends with a line saying the arm may
-be in a loaded pose, also after a failure or Ctrl-C.
+start tolerance, up to 3.5° on J2 (`docs/03_verification/j5_under_load`). `--plan-only` plans
+from exactly the start, and the travel report counts from it. The run ends with a line saying the
+arm may be in a loaded pose, also after a failure or Ctrl-C. The Pilz moves of #261 use it
+([`joint_goals.yaml`](../../../docs/03_verification/j5_under_load/joint_goals.yaml)).
 
 Exit code 0 when everything succeeded, 1 when something failed, 2 for bad input.
 

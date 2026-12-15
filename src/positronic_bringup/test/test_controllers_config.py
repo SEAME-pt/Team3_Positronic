@@ -37,6 +37,11 @@
 # Follow-up prompt (#232):
 #   Joint 4's trajectory tolerance goes to 7 deg. Check that every trajectory tolerance stays
 #   at or under 7 deg, 1 deg under the driver's 8 deg tracking check, so the JTC aborts first.
+# Follow-up prompt (#261):
+#   Gazebo's position gain goes to 0.2 so its lag at 25 deg/s stays under the tolerances: check
+#   the gain is there, under the node name Jazzy's gz_ros2_control reads (gz_ros_control).
+#   Pin each joint's trajectory tolerance to the one measured with a load: J1 and J2 6 deg,
+#   J3 and J6 5, J4 and J5 7.
 
 """Check the controllers config of the real arm against what the safety supervisor needs."""
 
@@ -49,6 +54,11 @@ CONFIG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
 CONFIG = os.path.join(CONFIG_DIR, 'jetson_controllers.yaml')
 SUPERVISOR_CONFIG = os.path.join(CONFIG_DIR, 'safety_supervisor.yaml')
 ROS2_CONTROLLERS = os.path.join(CONFIG_DIR, 'ros2_controllers.yaml')
+# rad, per joint, measured with a load (#261): J1 and J2 6 deg, J3 and J6 5, J4 and J5 7.
+MEASURED_TOLERANCES = {
+    'joint2_to_joint1': 0.105, 'joint3_to_joint2': 0.105, 'joint4_to_joint3': 0.087,
+    'joint5_to_joint4': 0.122, 'joint6_to_joint5': 0.122, 'joint6output_to_joint6': 0.087,
+}
 
 
 def test_gazebo_jtc_has_the_jetson_tolerances_and_rate():
@@ -62,6 +72,13 @@ def test_gazebo_jtc_has_the_jetson_tolerances_and_rate():
             == jetson['controller_manager']['ros__parameters']['update_rate'])
 
 
+def test_gazebo_position_gain_is_set():
+    """Check Gazebo's position gain is 0.2, so its lag at 25 deg/s fits the tolerances (#261)."""
+    with open(ROS2_CONTROLLERS) as file:
+        gazebo = yaml.safe_load(file)
+    assert gazebo['gz_ros_control']['ros__parameters']['position_proportional_gain'] == 0.2
+
+
 def test_every_trajectory_tolerance_is_under_the_driver_check():
     """Check every joint's trajectory tolerance is at most 7 deg, under the driver's 8 (#232)."""
     constraints = load_config()['arm_controller']['ros__parameters']['constraints']
@@ -69,6 +86,13 @@ def test_every_trajectory_tolerance_is_under_the_driver_check():
     assert len(joints) == 6
     for joint in joints:
         assert 0.0 < constraints[joint]['trajectory'] <= math.radians(7.0), joint
+
+
+def test_trajectory_tolerances_are_the_measured_ones():
+    """Check each joint's trajectory tolerance is the one measured with a load (#261)."""
+    constraints = load_config()['arm_controller']['ros__parameters']['constraints']
+    for joint, tolerance in MEASURED_TOLERANCES.items():
+        assert constraints[joint]['trajectory'] == tolerance, joint
 
 
 def load_config():

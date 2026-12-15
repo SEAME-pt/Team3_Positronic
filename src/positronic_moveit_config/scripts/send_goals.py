@@ -96,7 +96,7 @@ ACCELERATION_SCALING = 1.0
 PLANNING_TIME_S = 5.0
 
 LIMIT_MARGIN = math.radians(10.0)  # every point at least 10 deg inside the URDF limits (#37)
-ARM_MAX_SPEED = math.radians(15.0)  # 0.262 rad/s: the most the real arm follows (#33)
+ARM_MAX_SPEED = math.radians(15.0)  # 0.262 rad/s: joints 4 and 5 with a load (#33, #261)
 END_TOLERANCE = 1e-3  # rad, how far a plan's last point may be from the target
 JOINT_TOLERANCE = 1e-4  # rad, the goal constraint given to the planner
 TRAVEL_WARNING = math.radians(120.0)  # a longer move takes over 8 s at 0.26 rad/s
@@ -612,8 +612,8 @@ def run_goal(node, name, goal):
 
     A goal with a start: to the start, hold, start -> goal, hold, goal -> start, each planned
     from where the arm is. With a load a joint settles past move_group's allowed_start_tolerance
-    of 0.04 rad (2.3 deg; up to 2.7 deg on J4, jetson_controllers.yaml), so a plan from exactly
-    the start would be refused. The targets are the same fixed joints; the digests of
+    of 0.04 rad (2.3 deg; up to 3.5 deg on J2, docs/03_verification/j5_under_load), so a plan from
+    exactly the start would be refused. The targets are the same fixed joints; the digests of
     --plan-only are for the plans from exactly the start.
     """
     if goal['start'] is not None:
