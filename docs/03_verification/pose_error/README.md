@@ -351,7 +351,9 @@ data/2026-12-10_arm.csv`:
   the goal by an external measurement.
 - **Do not use the ruler column, goal by goal or axis by axis, as evidence of a model error or
   to calibrate anything**: not the joint zeros (#245), not the `tcp` offset, not the frame.
-  Its differences to the FK are within what the method itself can produce.
+  Its differences to the FK reach at least 19 mm (G09: 20.8 against 2.0 mm), more than its
+  estimated ±5 to 10 mm: with this method they cannot be split between the model and the
+  measurement.
 - **The external measurement is to be redone with a better method** (a measured frame, a
   repeatability test, a pointer at `tcp`). Until then, this column stays preliminary.
 
