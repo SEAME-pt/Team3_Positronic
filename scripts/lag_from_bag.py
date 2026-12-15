@@ -19,6 +19,33 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 
+# AI-generated (Claude, Anthropic).
+# Prompt:
+#   #261: write scripts/lag_from_bag.py, a command-line tool (not a ROS node) that reads one or
+#   more rosbag2 bags recorded by record_session.py and prints how far each arm joint lagged its
+#   trajectory in every move. Read /arm_controller/controller_state (control_msgs
+#   JointTrajectoryControllerState), /mission/heartbeat and /safety_supervisor/status
+#   (positronic_interfaces) with rosbag2_py; refuse a bag without the controller state.
+#   - Lag = (reference - feedback) * sign(reference velocity), per joint in the order of
+#     ARM_JOINTS; positive means behind. No lag when |reference velocity| < 1e-6 rad/s (at rest
+#     the controller reports about 7e-16, not 0) or when a value is not finite.
+#   - A move is a stretch where any joint's reference velocity is 1e-6 rad/s or more; it ends at
+#     the first sample where none is, or at the end of the bag.
+#   - Per move and joint: the peak lag and the travel of the reference, in degrees, '-' for a
+#     joint that did not move, and * when |reference - feedback| went over (not equal to) the
+#     joint's trajectory tolerance in src/positronic_bringup/config/jetson_controllers.yaml.
+#   - Per move, aborted: 'yes' if the heartbeat goes to ERROR from the move's start until the
+#     next move starts (a goal tolerance abort comes goal_time after the end), 'stop' if it goes
+#     to STOPPED, 'no' if it was MOVING and did neither, '?' if it was never MOVING or was in
+#     ERROR already.
+#   - For the first move after each activate (status mode MONITORING, at its stamp): the time
+#     from the first change of the reference to the first sample where a joint's feedback is
+#     more than 0.3 deg from where it was, and the joint that moved most.
+#   Keep the parts that compute (lag, moves, peaks, aborted, start delay, the report lines) apart
+#   from the bag reading, so they can be unit-tested without ROS. Print an error to stderr and go
+#   on with the next bag; exit 1 if a bag failed, 2 without arguments; --help prints the module
+#   docstring.
+
 """
 Lag of each joint per move, and the start delay after an activate, from a session bag (#261).
 

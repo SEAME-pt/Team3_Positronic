@@ -7,7 +7,7 @@
 # rounds in one run. The ids only have to differ. The speeds of joints 1, 2, 3 and 6 in
 # joint_limits.yaml come from this run (README of this folder).
 #
-# Run on the arm on 15 Dec with a 23 g load, but the repo has no position for the pick zone or
+# Run on the arm with a 23 g load, but the repo has no position for the pick zone or
 # for the boxes yet: the cell geometry file is #288 and the boxes in the planning scene are
 # item 27 (S6). Change these positions when #288 gives them, and run them again with the load.
 # - P is G20 of pose_error/goals.yaml (#53 front_mid): gripper down in front of the base, 0.10 m

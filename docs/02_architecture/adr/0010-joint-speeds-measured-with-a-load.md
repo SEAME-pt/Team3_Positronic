@@ -9,7 +9,7 @@ consequence of [ADR 0008](0008-send-speed-default-30.md).
 object of 49.6 g, and the trajectory tolerances of #232: 5°, 7° on J4. The arm will carry an
 object, and #261 asked whether J5 (and the other joints) still track at 15°/s with one.
 
-Measured on the arm on 15 Dec 2026 with an object of 23 g fixed to the closed gripper: the use
+Measured on the arm with an object of 23 g fixed to the closed gripper: the use
 case of `goals.yaml` (P, D, B, F) through the mission node, and single-joint Pilz moves, at
 10 to 30°/s (data and tables in `docs/03_verification/j5_under_load`).
 

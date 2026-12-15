@@ -1,7 +1,7 @@
 # Speed per joint with a load (#261)
 
-How fast each arm joint can move with a load in the gripper, measured on the arm on 15 December
-2026. The values it gave are in
+How fast each arm joint can move with a load in the gripper, measured on the arm. The values it
+gave are in
 [`joint_limits.yaml`](../../../src/positronic_moveit_config/config/joint_limits.yaml) and
 [`jetson_controllers.yaml`](../../../src/positronic_bringup/config/jetson_controllers.yaml), and
 the same tolerances in
@@ -74,7 +74,7 @@ gripper turned sideways, J5 went past 7° at 15°/s and past 6° at 10°/s.
 - **Link:** an Ethernet cable from the laptop to the Jetson. Over Wi-Fi the first blocks halted
   3 times on a lost mission heartbeat (gaps of 360 to 412 ms); over the cable none.
 
-## Peaks with the load, 15 Dec
+## Peaks with the load
 
 Worst peak of the joint being measured, in degrees, with J4 or J5 degC at the first run.
 
@@ -139,7 +139,7 @@ to the first joint moving 0.3°, in the bags:
 | #250 | 0.17 to 0.27 s, and one goal where no joint moved |
 | #261 | 0.10 to 0.20 s |
 
-The 0.4 s of 10 December was read on `/dynamic_joint_states`, a different measure.
+The 0.4 s of #250 was read on `/dynamic_joint_states`, a different measure.
 
 ## Gazebo
 
