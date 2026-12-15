@@ -267,6 +267,14 @@ SafetySupervisor::CallbackReturn SafetySupervisor::on_activate(
       "Restart the driver, then activate again.");
     return CallbackReturn::FAILURE;
   }
+  if (command_left_active_) {
+    RCLCPP_ERROR(
+      get_logger(),
+      "A command controller is still active: a resume would let it write its old target. Run "
+      "the halt again (ros2 service call %s std_srvs/srv/Trigger), then activate.",
+      stop_service_->get_service_name());
+    return CallbackReturn::FAILURE;
+  }
   if (heartbeat_watchdog_.expired(Clock::now())) {
     RCLCPP_ERROR(
       get_logger(),
@@ -306,12 +314,12 @@ SafetySupervisor::CallbackReturn SafetySupervisor::on_deactivate(
 SafetySupervisor::CallbackReturn SafetySupervisor::on_cleanup(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  // Reached from INACTIVE only, where the arm is stopped or a halt is running. Dropping the
-  // clients drops the rest of a running halt: wait for STOPPED on ~/status before a cleanup.
+  // Reached from INACTIVE only: the arm is stopped, or a halt runs and is not dropped (#291).
   if (logic_.mode() != Mode::STOPPED) {
-    RCLCPP_WARN(
-      get_logger(), "Cleanup during %s: the requests not sent yet are dropped.",
+    RCLCPP_ERROR(
+      get_logger(), "Cleanup refused during %s: wait for STOPPED on ~/status.",
       to_string(logic_.mode()));
+    return CallbackReturn::FAILURE;
   }
   timer_.reset();
   senders_timer_.reset();
@@ -394,6 +402,11 @@ void SafetySupervisor::on_activity(const ControllerManagerActivity & message)
   const bool lost = state == LifecycleState::PRIMARY_STATE_UNCONFIGURED ||
     state == LifecycleState::PRIMARY_STATE_FINALIZED;
   const bool restarted = state == LifecycleState::PRIMARY_STATE_INACTIVE && !command_active;
+  // Read only while STOPPED, where any command controller ACTIVE is wrong (#291). With the
+  // hardware INACTIVE it is a halt cut short (CONTROLLERS_OFF failed, or Ctrl+C after step 1);
+  // with it ACTIVE, a supervisor restarted after its predecessor died while monitoring, and the
+  // trajectory controller may still hold a trajectory.
+  command_left_active_ = command_active;
 
   if (lost && command_active) {
     // Also seen by a supervisor started or configured after the halt that left it so.

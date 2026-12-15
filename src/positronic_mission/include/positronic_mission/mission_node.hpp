@@ -133,6 +133,9 @@ private:
   rclcpp::Service<StateTrigger>::SharedPtr emergency_stop_{nullptr};
 
   std::thread exec_thread_;
+  // True from the start of a goal's thread to its end, which may come after a stop: a reset
+  // before then would let the next goal clear the stop the old goal still needs (#291).
+  std::atomic<bool> executing_{false};
   rclcpp::TimerBase::SharedPtr timer_{nullptr};
   std::atomic<State> state_{State::INACTIVE};
 
