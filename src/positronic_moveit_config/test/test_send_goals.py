@@ -27,10 +27,9 @@
 #   Then: from the new rest pose (J3 at -147.04 deg, 2.96 deg from its limit) a plan whose J3
 #   moves away from the limit, or stays, is accepted; one whose J3 goes on towards -149 deg is
 #   refused; a plan whose first point is clear and a later one enters the margin is refused.
-#
-# Follow-up prompt (#261 review, round 2):
-#   Mirror it at the upper limit (2 deg under it: away accepted, 1 deg nearer refused); a point
-#   equal to its start inside the margin is accepted, 1e-6 nearer or past the limit refused.
+#   Then (review): mirror it at the upper limit (2 deg under it: away accepted, 1 deg nearer
+#   refused); a point equal to its start inside the margin is accepted, 1e-6 nearer or past the
+#   limit refused.
 """
 Check send_goals.py: what it refuses, what it asks MoveIt for, and what it runs.
 

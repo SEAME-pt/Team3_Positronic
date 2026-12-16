@@ -73,7 +73,7 @@
 #   _on_stopped; at once when no stop is made (_stop() returns False); and on a halt seen on
 #   the supervisor's status after the park, in case the stop's answer never comes.
 #
-# Follow-up prompt (#261, new rest pose):
+# Follow-up prompt (#261):
 #   The park moves all six joints to the new rest pose: park_targets() is REST_POSITIONS
 #   whatever the current pose, J1 and J6 included, and refuses a NaN or infinite position.
 #   REST_POSITIONS lie inside the joint limits of mycobot_280_jn_gripper_camera.urdf. The
@@ -83,13 +83,11 @@
 #   The stop comes only after the trajectory's end (_end_s) with every joint within the
 #   tolerance: the stand-in gets an _end_s, the arrival tests run at or past it, and a new test
 #   checks that the arm within the tolerance before the end gets no stop until the end.
-#
-# Follow-up prompt (#261 review, round 2):
-#   Past _end_s and before the deadline, an arm out of the tolerance gets no stop, then the
-#   normal stop once within it; a replaced park past _end_s is handled as before. A servo at 64
-#   never parks; LOWEST_JOINT_LIMIT_RAD_S is the lowest arm max_velocity of joint_limits.yaml.
-#   A new activate (a mode other than MONITORING, or none, then MONITORING) forgets a latched
-#   park, a repeated MONITORING does not.
+#   Then (review): past _end_s and before the deadline, an arm out of the tolerance gets no stop,
+#   then the normal stop once within it; a replaced park past _end_s is handled as before. A servo
+#   at 64 never parks; LOWEST_JOINT_LIMIT_RAD_S is the lowest arm max_velocity of
+#   joint_limits.yaml. A new activate (a mode other than MONITORING, or none, then MONITORING)
+#   forgets a latched park, a repeated MONITORING does not.
 
 import importlib.util
 import os

@@ -30,7 +30,7 @@
 #   the same temperature_reading over 2 s park nothing, and the next new hot reading, past
 #   hot_for_s, parks once.
 #
-# Follow-up prompt (#261, park at 65 degC):
+# Follow-up prompt (#261):
 #   The defaults are warn_c 65, rearm_below_c 60, the driver cut 70 and speed_rad_s 0.17:
 #   check them on a node built without parameters. The hot servo is at 65, the default warn_c;
 #   a warn_c of 70, at the default cut, is refused, 69 is taken. rearm_below_c may not be under
@@ -39,10 +39,9 @@
 #   The speed cap is the lowest per-joint limit, 0.26 rad/s, over 1.5 (a one-point trajectory
 #   peaks at 1.5 times the average): 0.174 is refused; the speed test's name says the lowest
 #   per-joint limit, not the controller's.
-#
-# Follow-up prompt (#261 review, round 2):
-#   speed_rad_s exactly at MAX_SPEED_RAD_S is taken, NaN and +-inf refused. A NaN, infinite or
-#   negative arrive_margin_s or arrived_tolerance_rad (0 too) is refused; the defaults are taken.
+#   Then (review): speed_rad_s exactly at MAX_SPEED_RAD_S is taken, NaN and +-inf refused. A NaN,
+#   infinite or negative arrive_margin_s or arrived_tolerance_rad (0 too) is refused; the defaults
+#   are taken.
 
 """
 Drive the real ThermalPark node's callbacks, without spinning it.
