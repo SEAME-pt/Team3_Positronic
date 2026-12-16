@@ -145,8 +145,10 @@ more. In Python it is `binascii.crc_hqx(data, 0xFFFF)`.
   it. At the start of a session the activate of `belt_node` clears it, with no extra step.
 - **The watchdog is always on**, also before the first frame.
 - **In FAULT the motor is off**, whatever `COMMAND` says.
-- **FAULT is left only by a valid `COMMAND` with the clear-fault bit.** `belt_node` sends it once
-  when it is activated (contract: a person checks, then deactivates and activates the node).
+- **FAULT is left only by a valid `COMMAND` with the clear-fault bit.** `belt_node` sets it when
+  it is activated (contract: a person checks, then deactivates and activates the node) and keeps
+  it in every `COMMAND` until the first `ENCODER` with `state` ≠ FAULT, then never again until
+  the next activate. A lost clear-fault frame is then replaced 100 ms later, like any `COMMAND`.
   The microcontroller goes to STOPPED, `fault` 0; the belt moves only at the next `COMMAND` with
   `power` > 0. So a cable plugged back in does not start the belt by itself.
 - **The microcontroller starts with the motor off** (item 42b: the enable pin has a pull-down).

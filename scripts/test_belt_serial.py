@@ -73,7 +73,7 @@ def test_every_example_is_a_valid_frame():
 
 def test_one_changed_byte_is_not_valid():
     for frame in examples():
-        for i in range(2, len(frame) - 1):
+        for i in range(len(frame)):
             damaged = bytearray(frame)
             damaged[i] ^= 0x01
             assert not is_valid(bytes(damaged)), (frame.hex(' '), i)
