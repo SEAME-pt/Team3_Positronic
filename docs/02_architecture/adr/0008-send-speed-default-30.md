@@ -53,7 +53,8 @@ gripper, gripper, bare):
 - Above 30, fast wrist moves can abort on J4. Raising the byte means re-running the wrist
   trajectories first.
 - The working limits stay #33's: ~15 deg/s on the base, ~17.5 deg/s on the wrist at 30
-  (#41 has no reason to change `joint_limits.yaml` for the byte).
+  (#41 has no reason to change `joint_limits.yaml` for the byte). Replaced by
+  [ADR 0010](0010-joint-speeds-measured-with-a-load.md) (#261): per joint, measured with a load.
 - Every activation sends one more frame (`FE FE 03 16 01 FA`) and logs how many were acked.
 
 ## Revisit when

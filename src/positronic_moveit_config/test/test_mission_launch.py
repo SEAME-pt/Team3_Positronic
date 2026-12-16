@@ -36,6 +36,8 @@
 #   The scaling goes to 1.0 for velocity and acceleration: check both.
 # Follow-up prompt (PR #247 review):
 #   At scaling 1.0 only the joints' limits bound the speed: check the six measured values.
+# Follow-up prompt (#261):
+#   The speed is now per joint, measured with a load: check each joint's own value.
 
 """
 Check the parameters mission.launch.py gives the mission node.
@@ -118,14 +120,16 @@ def test_mission_node_scaling_is_1_0(mission_parameters):
 
 ARM_JOINTS = ['joint2_to_joint1', 'joint3_to_joint2', 'joint4_to_joint3',
               'joint5_to_joint4', 'joint6_to_joint5', 'joint6output_to_joint6']
+# rad/s, measured with a load (#261): J1 and J6 25 deg/s, J2 and J3 20, J4 and J5 15.
+MEASURED_SPEEDS = dict(zip(ARM_JOINTS, [0.436, 0.349, 0.349, 0.26, 0.26, 0.436]))
 
 
 def test_mission_node_arm_limits_are_the_measured_ones(mission_parameters):
-    """Check every arm joint keeps the 0.26 rad/s and 2.0 rad/s^2 measured with a load (#232)."""
+    """Check every arm joint keeps the speed measured with a load (#261) and 2.0 rad/s^2."""
     for joint in ARM_JOINTS:
         prefix = f'{PLANNING}.joint_limits.{joint}'
         assert mission_parameters[f'{prefix}.has_velocity_limits'] is True, joint
-        assert mission_parameters[f'{prefix}.max_velocity'] == 0.26, joint
+        assert mission_parameters[f'{prefix}.max_velocity'] == MEASURED_SPEEDS[joint], joint
         assert mission_parameters[f'{prefix}.has_acceleration_limits'] is True, joint
         assert mission_parameters[f'{prefix}.max_acceleration'] == 2.0, joint
 

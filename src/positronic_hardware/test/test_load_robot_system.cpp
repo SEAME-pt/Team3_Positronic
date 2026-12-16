@@ -1309,7 +1309,8 @@ TEST_F(LoadRobotSystem, MeasuredFakeModeLagsOnThePeriodsOfRead)
 }
 
 // #122: what the measured fake arm is for. The controller's trajectory tolerance
-// (jetson_controllers.yaml, 0.087 rad) holds at 10 deg/s on the arm and fails at 30 (#33); the
+// (jetson_controllers.yaml: 0.087 rad in #33, 0.105 on J1 and 0.122 on J5 since #261) holds at
+// 10 deg/s on the arm and fails at 30 (#33); the
 // instant fake arm would pass both. J1 and the wrist J5 move together through three points,
 // fed at the 30 Hz control rate; the time is the periods passed to read(), so no sleep.
 TEST_F(LoadRobotSystem, MeasuredFakeArmKeepsTheToleranceAt10DegPerSecondNotAt30)

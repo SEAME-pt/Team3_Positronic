@@ -335,7 +335,9 @@ goals that include these three: PENDING, link to #44's report.
 ## Next
 
 - **Make Gazebo's lag match the arm's** (0.11 to 0.17 s, not 0.30 s): find where the 9 periods
-  come from (the command and the state read back several cycles apart).
+  come from (the command and the state read back several cycles apart). #261 raised the
+  position gain of `gz_ros_control` from 0.1 to 0.2 (`ros2_controllers.yaml`): joint 1 now lags
+  0.14 s.
 - **J5's dead band** (about 1 deg) and **J4 stopping 1.2 to 1.5 deg short** under load: model
   them in Gazebo, or measure them per joint and direction (v1's "history" item).
 - **J6 moving in steps** of 0.18 deg: check whether it is the servo's resolution or the send

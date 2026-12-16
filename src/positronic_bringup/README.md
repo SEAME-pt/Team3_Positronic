@@ -13,9 +13,10 @@ Files:
 - `positronic_description/urdf/positronic_gazebo.urdf.xacro` (in the description package): includes
   the arm URDF and adds the `ros2_control` tag (6 joints, position command and state) and the
   Gazebo plugin. The Gazebo launch reads it from there.
-- `config/ros2_controllers.yaml`: controller_manager at 100 Hz, `joint_state_broadcaster` and
-  `arm_controller` (a `JointTrajectoryController`). Same file on the real arm: the hardware
-  plugin is in the xacro, not here.
+- `config/ros2_controllers.yaml`: the Gazebo controllers. controller_manager at 30 Hz,
+  `joint_state_broadcaster`, `arm_controller` (a `JointTrajectoryController`) with the real
+  arm's tolerances, `gripper_action_controller`, and the position gain of `gz_ros_control`
+  (#261). The real arm uses `jetson_controllers.yaml`.
 - `config/safety_supervisor.yaml`: parameters of the safety supervisor in
   `supervised.launch.py` (#45); what each one does is in the `positronic_safety` README.
 - `rviz/mirror.rviz`: RViz config of the mirror launch: grid, robot model, TF, the wrist camera
