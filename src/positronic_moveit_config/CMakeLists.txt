@@ -34,6 +34,11 @@ if(BUILD_TESTING)
   # The mission chain on the fake arm: one goal OK, one stopped mid-motion, issue #104
   # Isolated: a ROS_DOMAIN_ID of its own, so it cannot reach the Jetson (#144).
   ament_add_ros_isolated_pytest_test(test_mission_chain test/test_mission_chain.py TIMEOUT 300)
+  # laptop.launch.py (#304): what it starts and when it configures and activates mission_node.
+  ament_add_pytest_test(test_laptop_launch test/test_laptop_launch.py TIMEOUT 60)
+  # The run of #304 on the fake arm: supervised.launch.py and laptop.launch.py, then the
+  # supervisor's activate, stop and activate again. Isolated like test_mission_chain.
+  ament_add_ros_isolated_pytest_test(test_laptop_chain test/test_laptop_chain.py TIMEOUT 300)
 endif()
 
 ament_package()

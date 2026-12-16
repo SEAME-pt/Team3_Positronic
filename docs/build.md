@@ -79,6 +79,43 @@ ros2 run <package> <node>
 In a second terminal, `make shell` on your machine gives you `ros2 topic echo`, `ros2 service call`
 and RViz, all talking to the nodes on the Jetson.
 
+## A run on the real arm
+
+The Jetson's side starts at boot ([Jetson boot service](#jetson-boot-service)): the driver and the
+safety supervisor, both inactive. The arm holds still until a person runs `make activate` (#45).
+
+```bash
+# Power on the Jetson (and the arm). Nothing to do there.
+make build          # on your machine, once after a pull
+make launch         # move_group, the mission node and RViz; the mission node configures and activates by itself
+make activate       # second terminal: prints the status, then activates the safety supervisor. Now the arm may move
+make status         # any time: the supervisor's state and mode, why it last stopped, whether the hardware stopped
+make stop           # halt the arm through the supervisor (a software halt, not an e-stop)
+```
+
+`make status`, `make activate` and `make stop` only call the supervisor's services and topics
+(`/safety_supervisor/status`, its lifecycle, `/safety_supervisor/stop`), the ones any other tool
+uses: they hold no logic of their own. `make status` prints the latched status message as it is:
+
+| Field | Values (`positronic_interfaces/msg/SafetyStatus.msg`) |
+| --- | --- |
+| `mode` | 0 stopped, 1 resuming, 2 monitoring (the arm may move), 3 halting |
+| `reason` (of the last halt) | 0 none, 1 `make stop`, 2 mission heartbeat lost, 3 driver fault, 4 fault data lost, 5 supervisor deactivated, 6 resume failed |
+| `fault_code` | the driver's last fault code, 0 none, `.nan` before the first one |
+| `hardware_stopped` | `true`: the hardware confirmed the halt |
+
+**After a halt**, whatever stopped it (`make stop`, a lost heartbeat, a driver fault), the supervisor is
+inactive again. `make status` says why; fix the cause, then `make activate` again. If the supervisor refuses,
+`make activate` says so and fails; the reason is in its log:
+`ssh nano journalctl -u positronic-driver -n 20` (for example "No mission heartbeat": `make launch` isn't
+running, or the mission node is not active).
+
+`make launch` (and `make doctor`) first warn, without stopping, when your dev image was built from another
+`docker/Dockerfile` or `docker/setup-user.sh` than `origin/dev` (as of your last `git fetch`): run `make image`.
+
+The Jetson runs `origin/dev` as `make nano-deploy` last built it. To try your own branch on the arm, use
+`make nano-shell` ([Jetson commands](#jetson-commands)): it stops the boot service first.
+
 ## Dev commands
 
 **`make image`**: builds `positronic-dev:jazzy`, the `dev` target of `docker/Dockerfile`. Run it once, and again whenever
@@ -126,7 +163,8 @@ packages. Needs `make build` first. Uncommitted changes count; new files only on
 
 **`make doctor`**: checks the environment: ROS, tools, write access to the repo, ROS 2 messaging.
 With `ARM_IP=<jetson ip>` it also checks the Jetson is reachable. Run it first when something is
-broken.
+broken. On your machine it also checks the dev image was built from `origin/dev`'s `docker/Dockerfile`
+and `docker/setup-user.sh` (the files CI hashes for its image): `make image` records their hash on the image.
 
 **`make clean`**: deletes `build/`, `install/` and `log/`, and the coverage outputs (`build_cov/`,
 `install_cov/`, `coverage/`). Use it when a build behaves strangely, then `make build` again.
@@ -144,11 +182,20 @@ the Jetson must run goes into `NANO_PACKAGES`; laptop-only packages (MoveIt conf
 launch) stay out, so they can depend on MoveIt and Gazebo. `make nano-packages` prints the list; CI builds
 exactly that list in the Jetson image.
 
-**`make nano-shell`**: syncs, then opens a shell in a Jetson container that can use the arm
-(`/dev/ttyTHS1`). Only one person at a time: if someone already has it open, you get
+**`make nano-shell`**: syncs, stops the boot service if it runs (the serial port takes one user; it
+says so, and sudo may ask for the Jetson's password), then opens a shell in a Jetson container that can use
+the arm (`/dev/ttyTHS1`). The service stays stopped until the next boot, `make nano-deploy`, or
+`ssh -t nano sudo systemctl start positronic-driver`. Only one person at a time: if someone already has it open, you get
 `The container name "/positronic-arm" is already in use`. Your built packages are loaded automatically,
 so `ros2 run` works straight away. If you rebuild inside the shell, run `source install/setup.bash`
 afterwards.
+
+**`make nano-deploy`**: builds `origin/dev` (after a `git fetch`) on the Jetson into `~/positronic/deploy`,
+the one folder the boot service runs, then restarts the service on it (sudo). It copies what git has at
+`origin/dev`, not your working tree, so the service always runs a known commit, written in
+`~/positronic/deploy/COMMIT` and printed by the service at each start. It builds in a new folder while the
+old build keeps running, then swaps them; the old build stays in `~/positronic/deploy.old`. Run it after a
+merge to `dev` that changes what the Jetson runs, and tell the group: it restarts the arm's driver.
 
 **`make nano-image`**: builds the slim Jetson image (`runtime` target, `positronic-runtime:nano`) on the
 Jetson. Only needed when the Dockerfile changes, and only by one person: tell the group when you run it.
@@ -160,9 +207,11 @@ image. The old `positronic-dev:nano` stays on the Jetson as a rollback; remove i
 
 The Jetson starts a container called `positronic-driver` at boot, with nobody logged in, through
 a systemd unit: [`docker/jetson/positronic-driver.service`](../docker/jetson/positronic-driver.service).
-For now it only keeps a ROS 2 container alive with the arm's serial port mapped; the driver
-replaces that placeholder once it exists (#21-#23). It doesn't open the serial port and has its
-own name, so `make nano-shell` works as before. Both containers start with `--ulimit rtprio=99`,
+It runs `ros2 launch positronic_bringup supervised.launch.py` from `~/positronic/deploy`, the build of
+`make nano-deploy` (mounted read-only): the driver and the safety supervisor come up configured and inactive,
+and the arm does not move until `make activate` (#304, #45). Before the first `make nano-deploy` that
+folder doesn't exist and the service fails to start. The service holds the serial port, so `make nano-shell`
+stops it first. Both containers start with `--ulimit rtprio=99`,
 so the control loop and the driver's serial thread can get the real-time priority they ask for (#186).
 Both also reach the GPU, without `--privileged` or `SYS_ADMIN` ([#270](03_verification/tensorrt_in_container/README.md)).
 
@@ -257,7 +306,11 @@ Put per-machine values in `.env` (copy `.env.example`), or override one run with
 | Build fails after pulling someone's Dockerfile change | `make image` (and `make nano-image` for the Jetson) |
 | `make tidy` finds nothing | Run `make build` first |
 | `make tidy-changed` says `git failed` | In a git worktree, git can't run in the dev container: use `make tidy-strict` |
-| `positronic-driver` shows `failed` | `ssh nano journalctl -u positronic-driver -n 50`. Usual causes: image missing (`make nano-image`), serial port missing |
+| `positronic-driver` shows `failed` | `ssh nano journalctl -u positronic-driver -n 50`. Usual causes: image missing (`make nano-image`), no build yet (`make nano-deploy`), serial port missing |
+| `make status` says `No status from /safety_supervisor in 10 s` | The Jetson's side isn't up: `ssh nano systemctl status positronic-driver`. Stopped by `make nano-shell`? `ssh -t nano sudo systemctl start positronic-driver` |
+| `make activate` says `Refused` | The reason is in `ssh nano journalctl -u positronic-driver -n 20`. "No mission heartbeat": run `make launch` and wait for `mission_node configured: activating it` |
+| `make launch`: the mission node logs `MoveIt not available, staying inactive` | move_group wasn't up yet: `ros2 lifecycle set /mission_node activate` in `make shell` |
+| `make launch` or `make doctor` warns about the `dev image` | `git pull`, then `make image` |
 | `apt-get update` fails with `Release file ... is not valid yet` | The VM's clock is behind (a Mac VM after sleep): `sudo systemctl restart systemd-timesyncd`, then build again |
 | CI fails but the same command passes on your laptop | The package is in a stage `ci` doesn't include (`sim` only?). Move it to `tools` or `core` |
 | CI's "Build the Jetson packages in the Jetson image" fails | A package in `NANO_PACKAGES`, or one they depend on, needs something that isn't in `core`. If the Jetson really needs it, add it to `core`. If it's MoveIt or Gazebo, that code belongs on your machine: take it out of the Jetson's packages |

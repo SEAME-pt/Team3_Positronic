@@ -62,8 +62,11 @@ make format          # format the C/C++ in src/ (clang-format, then ROS uncrusti
 make help            # all targets
 ```
 
+A run on the real arm: power on the Jetson, `make launch`, then `make activate`; `make stop` and
+`make status` while it runs ([docs/build.md](docs/build.md#a-run-on-the-real-arm)).
 On the Jetson, from your machine: `make nano-build`, then `make nano-shell` (the arm's serial
-port); `make nano-service` installs the boot service. See [docs/build.md](docs/build.md). The
+port; it stops the boot service first); `make nano-deploy` builds `origin/dev` for the boot
+service, `make nano-service` installs it. See [docs/build.md](docs/build.md). The
 `nano-*` targets reach the Jetson as the ssh host `nano` (user `er`): a `Host nano` entry in
 `~/.ssh/config`, or `make NANO=er@<Jetson IP> nano-build`.
 
