@@ -67,11 +67,13 @@ colcon test --build-base "${BUILD}" --install-base "${INSTALL}" \
 # colcon starts pytest itself, so the coverage options reach it through PYTEST_ADDOPTS.
 # --cov-append: each test adds to one data file. One at a time: pytest-cov merges into that
 # file at the end of each run, which is not safe from two processes at once.
+# An ament_python package gets them through --pytest-args: colcon sets its PYTEST_ADDOPTS (#303).
+# Never list pytest-cov as its test dependency: colcon then adds its own --cov and COVERAGE_FILE.
 echo "== Python tests with coverage"
-COVERAGE_FILE="$(pwd)/${BUILD}/.coverage" \
-PYTEST_ADDOPTS="--cov --cov-config=$(pwd)/.coveragerc --cov-append --cov-report=" \
+COV=(--cov-config="$(pwd)/.coveragerc" --cov-append --cov-report=)
+COVERAGE_FILE="$(pwd)/${BUILD}/.coverage" PYTEST_ADDOPTS="--cov ${COV[*]}" \
   colcon test --build-base "${BUILD}" --install-base "${INSTALL}" --executor sequential \
-  --ctest-args -L pytest
+  --ctest-args -L pytest --pytest-args --cov="${SRC}" "${COV[@]}"
 colcon test-result --test-result-base "${BUILD}" || echo "WARNING: some tests failed" >&2
 
 echo "== C++"

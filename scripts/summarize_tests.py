@@ -35,6 +35,7 @@
 
 # Reads, for each package in build/:
 #   build/<pkg>/test_results/<pkg>/*.xml   one file per test executable or linter (JUnit XML)
+#   build/<pkg>/pytest.xml                 all of an ament_python package's tests (#303)
 #   build/<pkg>/Testing/<TAG>/Test.xml     CTest's own record, only to catch a test that failed
 #                                          without writing a result file (crash, timeout)
 # CTest's record is not counted otherwise: it repeats every result file, which is why
@@ -191,6 +192,7 @@ def read_package(build_dir, package):
     """Read every result of one package into a PackageResult (None when it has no results)."""
     files = sorted(glob.glob(os.path.join(build_dir, package, 'test_results', '**', '*.xml'),
                              recursive=True))
+    files += glob.glob(os.path.join(build_dir, package, 'pytest.xml'))
     if not files:
         return None
     result = PackageResult(package)
