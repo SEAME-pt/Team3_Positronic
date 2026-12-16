@@ -159,8 +159,7 @@ positronic_mission::CallbackReturn positronic_mission::MissionNode::on_configure
   const auto limit = JointStatesWatch::limit_from_seconds(warn_s);
   if (!limit) {
     RCLCPP_ERROR(
-      get_logger(), "joint_states_warn_s is %f: it must be finite, above 0 and at most 3600",
-      warn_s);
+      get_logger(), "joint_states_warn_s is %f: it must be finite, above 0 and at most 10", warn_s);
     return CallbackReturn::FAILURE;
   }
   joint_states_limit_ = *limit;

@@ -51,8 +51,10 @@ JointStatesWatch::Event JointStatesWatch::check(
 std::optional<JointStatesWatch::Clock::duration> JointStatesWatch::limit_from_seconds(
   double seconds) noexcept
 {
-  // An hour is far past any useful warning; the bound keeps the conversion from overflowing.
-  constexpr double MAX_SECONDS = 3600.0;
+  // Past 10 s the person at the laptop has seen it without the warning. The bound also refuses
+  // a value written in milliseconds (200, 300, 500, like the other timeouts) and keeps the
+  // conversion from overflowing.
+  constexpr double MAX_SECONDS = 10.0;
   if (!std::isfinite(seconds) || seconds <= 0.0 || seconds > MAX_SECONDS) {
     return std::nullopt;
   }

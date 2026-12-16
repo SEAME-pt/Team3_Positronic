@@ -56,8 +56,8 @@ public:
   // Silent for exactly the limit is still OK.
   Event check(Clock::time_point now, std::optional<Clock::time_point> last) noexcept;
 
-  // The limit from the joint_states_warn_s parameter: std::nullopt for NaN, infinity, zero or
-  // a negative value.
+  // The limit from the joint_states_warn_s parameter: std::nullopt for NaN, infinity, zero, a
+  // negative value or more than 10 s.
   static std::optional<Clock::duration> limit_from_seconds(double seconds) noexcept;
 
 private:

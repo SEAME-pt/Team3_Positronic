@@ -23,8 +23,9 @@
 //   #311: test JointStatesWatch without ROS (messages arriving; just under, exactly at and just
 //   past the limit; LOST on every check while silent; one BACK then OK, and LOST again; no
 //   message since the start; a message from before the start not counted), the limit from
-//   joint_states_warn_s (1 s, 3600 s, 1 ms accepted; zero, -0, negative, NaN, infinities, past
-//   3600 s and 1e300 refused), and that the node's configure refuses 0 and NaN.
+//   joint_states_warn_s (1 s, 10 s, 1 ms accepted; zero, -0, negative, NaN, infinities, past
+//   10 s, 300 (milliseconds by mistake) and 1e300 refused), and that the node's configure
+//   refuses 0 and NaN.
 
 #include <gtest/gtest.h>
 #include <chrono>
@@ -106,7 +107,7 @@ TEST(JointStatesWatch, MessageFromBeforeTheStartDoesNotCount)
 TEST(JointStatesWatch, LimitFromSeconds)
 {
   EXPECT_EQ(JointStatesWatch::limit_from_seconds(1.0), std::optional<Clock::duration>{1s});
-  EXPECT_EQ(JointStatesWatch::limit_from_seconds(3600.0), std::optional<Clock::duration>{3600s});
+  EXPECT_EQ(JointStatesWatch::limit_from_seconds(10.0), std::optional<Clock::duration>{10s});
   EXPECT_TRUE(JointStatesWatch::limit_from_seconds(1e-3).has_value());
 }
 
@@ -114,7 +115,7 @@ TEST(JointStatesWatch, LimitFromSecondsRefusesBadValues)
 {
   constexpr double INF = std::numeric_limits<double>::infinity();
   for (const double bad :
-    {0.0, -0.0, -1.0, 3600.001, 1e300, INF, -INF, std::numeric_limits<double>::quiet_NaN()})
+    {0.0, -0.0, -1.0, 10.001, 300.0, 1e300, INF, -INF, std::numeric_limits<double>::quiet_NaN()})
   {
     EXPECT_FALSE(JointStatesWatch::limit_from_seconds(bad).has_value()) << bad;
   }
