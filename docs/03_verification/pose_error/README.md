@@ -415,10 +415,11 @@ the gripper between them.
   `tcp` to 70 mm above the bench, the fingertips a little lower.
 - **Nobody near the arm while it moves.** Measure only after the runner asks for the
   measurement: the arm has stopped and is holding.
-- **Do not start other ros2 commands while the supervisor is active** (`ros2 topic echo`,
-  `ros2 lifecycle get`, ...): a ros2 process starting next to an active supervisor can halt the
-  arm by itself (bringup README, #128). That is why the runner starts first and waits for the
-  activation, and closes the gripper itself. RViz is already running and can be used.
+- **ros2 commands while the supervisor is active.** With the arm still, `topic echo`,
+  `lifecycle get`, `node list` and the recorder halted it 0 times in 39 starts on CycloneDDS
+  (#259). While it moves only `ros2 action send_goal` was measured (#142, 0 pauses in 26), so
+  start other ros2 commands only while the arm holds. The runner starts first, waits for the
+  activation and closes the gripper itself.
 - **Heat.** Holding a pose heats the servos. `thermal_park` moves the arm to its rest pose at
   63 degC, with no collision check and maybe with someone measuring at it; the driver cuts the
   torque at 65 and a stretched arm drops. The runner prints the temperatures after every goal and

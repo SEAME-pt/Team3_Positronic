@@ -30,7 +30,8 @@
 # #124: 10 minutes of the driver with something arriving every ~23 s. Run inside the Jetson
 # container with driver.launch.py already up (serial or fake backend):
 #   bash run124.sh A    T0, then a T2 goal per `ros2 action send_goal` process: reproduces the pause
-#   bash run124.sh G    no goal, a throwaway participant (`ros2 node list`) every 23 s
+#   bash run124.sh G    no goal, a `ros2 node list` every 23 s (through the daemon that the
+#                       `ros2 topic list` check below starts)
 #   bash run124.sh H    T2 goals from one persistent node (goals_node.py)
 # A and H MOVE THE ARM on the serial backend (joints 1 and 2, 20 deg at 5 deg/s): bench clear,
 # two people, hand on the plug, arm powered and holding near the start pose of T0_to_start.
