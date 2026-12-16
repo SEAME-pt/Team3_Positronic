@@ -76,7 +76,8 @@ x y z cm from zero [free planning] (q quits): q          # to all joints at 0, t
 > (`run_trajectory.py --first-move`) as the first goal of the session. `--solve-ik` and
 > `--plan-only` never move the arm.
 >
-> Every plan is checked before it runs: every point at least 10° inside the URDF limits, no joint
+> Every plan is checked before it runs: every point at least 10° inside the URDF limits (a joint
+> that starts closer, as J3 at the rest pose, may only move away from its limit or stay), no joint
 > faster than 15°/s, no NaN or infinite value, and the plan ends on the goal. A refused plan
 > sends nothing. The speed is set by the script: velocity and acceleration scaling 1.0. Pilz PTP
 > moves every joint at the lowest `max_velocity` of `joint_limits.yaml`: 0.26 rad/s = 14.9°/s,
@@ -84,7 +85,7 @@ x y z cm from zero [free planning] (q quits): q          # to all joints at 0, t
 > more.
 >
 > Before moving, it reads the servo temperatures on `/diagnostics` for up to 5 s and sends
-> nothing if one is at 55 °C or more: the thermal park moves the arm at 63 °C, and a measured
+> nothing if one is at 55 °C or more: the thermal park moves the arm at 65 °C, and a measured
 > move must not run into it. With `--platform arm` it also sends nothing when no reading comes
 > or an arm servo has none. `--platform gazebo` is refused on domain 17, the arm's (exit code
 > 2). Let the arm cool and run again.

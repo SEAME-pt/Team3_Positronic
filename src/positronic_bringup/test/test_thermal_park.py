@@ -72,14 +72,34 @@
 #   The flag goes up before the trajectory. With a stop on its way it comes down only in
 #   _on_stopped; at once when no stop is made (_stop() returns False); and on a halt seen on
 #   the supervisor's status after the park, in case the stop's answer never comes.
+#
+# Follow-up prompt (#261, new rest pose):
+#   The park moves all six joints to the new rest pose: park_targets() is REST_POSITIONS
+#   whatever the current pose, J1 and J6 included, and refuses a NaN or infinite position.
+#   REST_POSITIONS lie inside the joint limits of mycobot_280_jn_gripper_camera.urdf. The
+#   driver's default cut is 70 degC: driver_cut_from('') is 70, and DRIVER_CUT_C and
+#   ACTIVATE_COOLDOWN_C match servo_temperature.hpp of positronic_hardware (skipped where that
+#   package is not in the tree).
+#   The stop comes only after the trajectory's end (_end_s) with every joint within the
+#   tolerance: the stand-in gets an _end_s, the arrival tests run at or past it, and a new test
+#   checks that the arm within the tolerance before the end gets no stop until the end.
+#
+# Follow-up prompt (#261 review, round 2):
+#   Past _end_s and before the deadline, an arm out of the tolerance gets no stop, then the
+#   normal stop once within it; a replaced park past _end_s is handled as before. A servo at 64
+#   never parks; LOWEST_JOINT_LIMIT_RAD_S is the lowest arm max_velocity of joint_limits.yaml.
+#   A new activate (a mode other than MONITORING, or none, then MONITORING) forgets a latched
+#   park, a repeated MONITORING does not.
 
 import importlib.util
 import os
+import re
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 import pytest
+import yaml
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(PKG, 'scripts', 'thermal_park.py')
@@ -87,6 +107,15 @@ SCRIPT = os.path.join(PKG, 'scripts', 'thermal_park.py')
 # repository, not built on the Jetson.
 SRDF = os.path.join(
     os.path.dirname(PKG), 'positronic_moveit_config', 'config', 'positronic.srdf')
+# The joint limits of the arm, and the driver's temperature constants: sibling packages too.
+JOINT_LIMITS = os.path.join(
+    os.path.dirname(PKG), 'positronic_moveit_config', 'config', 'joint_limits.yaml')
+URDF = os.path.join(
+    os.path.dirname(PKG), 'positronic_description', 'urdf', 'mycobot_280_jn_sim',
+    'mycobot_280_jn_gripper_camera.urdf')
+SERVO_TEMPERATURE_HPP = os.path.join(
+    os.path.dirname(PKG), 'positronic_hardware', 'include', 'positronic_hardware',
+    'servo_temperature.hpp')
 
 
 def _load_script():
@@ -205,8 +234,14 @@ def test_parks_again_only_after_every_servo_cooled_under_rearm():
     assert watch.update(hot, 7.0) == ('joint5_to_joint4', 63)
 
 
+def test_a_servo_at_64_never_parks_with_the_default_warning():
+    watch = MOD.HotWatch(65, 1.0, 60)
+    warm = {**_all_at(40), 'joint5_to_joint4': 64}
+    assert all(watch.update(warm, float(t)) is None for t in range(10))
+
+
 def test_rearm_above_warn_is_refused():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='rearm_below_c must not be above warn_c'):
         MOD.HotWatch(63, 1.0, 64)
 
 
@@ -216,16 +251,13 @@ def _current(**overrides):
     return current
 
 
-def test_park_targets_keep_j1_and_j6():
+def test_park_targets_move_all_six_joints_to_the_rest_pose():
     current = _current(joint2_to_joint1=-0.5, joint6output_to_joint6=0.25, joint3_to_joint2=1.0)
-    targets = MOD.park_targets(current)
-    assert targets[0] == -0.5
-    assert targets[5] == 0.25
-    assert targets[1:5] == MOD.REST_POSITIONS[1:5]
+    assert MOD.park_targets(current) == MOD.REST_POSITIONS
 
 
+@pytest.mark.parametrize('joint', ['joint2_to_joint1', 'joint4_to_joint3'])
 @pytest.mark.parametrize('bad', [float('nan'), float('inf'), float('-inf')])
-@pytest.mark.parametrize('joint', ['joint3_to_joint2', 'joint2_to_joint1'])
 def test_park_targets_refuse_a_position_that_is_not_finite(joint, bad):
     assert MOD.park_targets(_current(**{joint: bad})) is None
 
@@ -271,6 +303,42 @@ def test_rest_positions_match_the_srdf_rest_state():
     values = {j.get('name'): float(j.get('value')) for j in rest.findall('joint')}
     assert list(values) == MOD.ARM_JOINTS
     assert [values[j] for j in MOD.ARM_JOINTS] == pytest.approx(MOD.REST_POSITIONS)
+
+
+@pytest.mark.skipif(not os.path.exists(URDF), reason='positronic_description not here')
+def test_rest_positions_are_inside_the_urdf_limits():
+    root = ET.parse(URDF).getroot()
+    limits = {}
+    for joint in root.findall('joint'):
+        limit = joint.find('limit')
+        if joint.get('name') in MOD.ARM_JOINTS and limit is not None:
+            limits[joint.get('name')] = (float(limit.get('lower')), float(limit.get('upper')))
+    assert list(limits) == MOD.ARM_JOINTS
+    for joint, rest in zip(MOD.ARM_JOINTS, MOD.REST_POSITIONS):
+        lower, upper = limits[joint]
+        assert lower < rest < upper, joint
+
+
+@pytest.mark.skipif(not os.path.exists(JOINT_LIMITS), reason='positronic_moveit_config not here')
+def test_the_lowest_joint_limit_is_the_lowest_arm_max_velocity():
+    with open(JOINT_LIMITS) as limits_file:
+        limits = yaml.safe_load(limits_file)['joint_limits']
+    lowest = min(limits[joint]['max_velocity'] for joint in MOD.ARM_JOINTS)
+    assert MOD.LOWEST_JOINT_LIMIT_RAD_S == lowest
+
+
+@pytest.mark.skipif(
+    not os.path.exists(SERVO_TEMPERATURE_HPP), reason='positronic_hardware not here')
+def test_driver_constants_match_servo_temperature_hpp():
+    with open(SERVO_TEMPERATURE_HPP) as header:
+        text = header.read()
+
+    def constant(name):
+        values = re.findall(r'constexpr int ' + name + r'\{\s*(\d+)\s*\}', text)
+        assert len(values) == 1, f'expected one "constexpr int {name}{{n}}", found {values}'
+        return int(values[0])
+    assert MOD.DRIVER_CUT_C == constant('SERVO_TEMP_LIMIT_C')
+    assert MOD.ACTIVATE_COOLDOWN_C == constant('ACTIVATE_COOLDOWN_C')
 
 
 class _Client:
@@ -326,12 +394,12 @@ def test_stop_only_warns_without_a_supervisor_or_when_off():
     assert off._stop_client.calls == 0
 
 
-def _parking(joints, now_s, deadline_s, stop_goes_out=False):
+def _parking(joints, now_s, deadline_s, stop_goes_out=False, end_s=5.0):
     logger = _Logger()
     node = SimpleNamespace(
         _joints=joints, _targets=[0.0, 0.0, -2.0, 0.0, 0.0, 0.0], _tolerance_rad=0.07,
-        _deadline_s=deadline_s, _now_s=lambda: now_s, get_logger=lambda: logger, stops=[],
-        _park_idle_s=None, _parking_publisher=_Publisher(), _parking_up=True,
+        _end_s=end_s, _deadline_s=deadline_s, _now_s=lambda: now_s, get_logger=lambda: logger,
+        stops=[], _park_idle_s=None, _parking_publisher=_Publisher(), _parking_up=True,
         _park_replaced=False)
 
     def stop():
@@ -347,10 +415,11 @@ def _flags(node):
 
 
 def test_check_arrival_stops_at_the_rest_pose():
-    node = _parking(_current(joint4_to_joint3=-2.0), now_s=1.0, deadline_s=10.0)
+    node = _parking(_current(joint4_to_joint3=-2.0), now_s=5.0, deadline_s=10.0)
     MOD.ThermalPark._check_arrival(node)
     assert node.stops == [True]
     assert node._targets is None
+    assert node._end_s is None
     # No stop is made (no supervisor): the park is over, the mission takes goals again (#208).
     assert _flags(node) == [False]
     assert node._parking_up is False
@@ -358,7 +427,7 @@ def test_check_arrival_stops_at_the_rest_pose():
 
 def test_the_flag_stays_up_until_the_supervisor_has_stopped():
     node = _parking(
-        _current(joint4_to_joint3=-2.0), now_s=1.0, deadline_s=10.0, stop_goes_out=True)
+        _current(joint4_to_joint3=-2.0), now_s=5.0, deadline_s=10.0, stop_goes_out=True)
     MOD.ThermalPark._check_arrival(node)
     # The stop is on its way: lowered now, a mission goal could slip in before the halt.
     assert _flags(node) == []
@@ -386,6 +455,43 @@ def test_a_halt_during_the_park_keeps_the_flag_up():
     assert _flags(node) == []
 
 
+def test_within_the_tolerance_before_the_end_it_waits_for_the_end():
+    node = _parking(_current(joint4_to_joint3=-1.95), now_s=4.9, deadline_s=10.0)
+    MOD.ThermalPark._check_arrival(node)
+    assert node.stops == []
+    assert node._targets is not None
+    node._now_s = lambda: 5.0
+    MOD.ThermalPark._check_arrival(node)
+    assert node.stops == [True]
+    assert node._targets is None
+
+
+def test_past_the_end_it_waits_for_the_tolerance_then_stops_as_parked():
+    node = _parking(_current(joint4_to_joint3=-1.9), now_s=6.0, deadline_s=10.0)
+    MOD.ThermalPark._check_arrival(node)
+    assert node.stops == []
+    assert node._targets is not None
+    node._joints = _current(joint4_to_joint3=-1.95)
+    node._now_s = lambda: 7.0
+    MOD.ThermalPark._check_arrival(node)
+    assert node.stops == [True]
+    assert node._targets is None
+    # The normal stop, not the error of a late park.
+    assert node.get_logger().warnings == []
+
+
+def test_a_replaced_park_past_the_end_stops_at_the_deadline_with_the_error():
+    node = _parking(_current(), now_s=6.0, deadline_s=10.0)
+    node._park_replaced = True
+    MOD.ThermalPark._check_arrival(node)
+    assert node.stops == []
+    node._now_s = lambda: 11.0
+    MOD.ThermalPark._check_arrival(node)
+    assert node.stops == [True]
+    (error,) = node.get_logger().warnings
+    assert 'replaced the park' in error
+
+
 def test_check_arrival_waits_then_stops_anyway_after_the_deadline():
     node = _parking(_current(), now_s=1.0, deadline_s=10.0)
     MOD.ThermalPark._check_arrival(node)
@@ -409,7 +515,7 @@ class _Publisher:
 def _parker(joints):
     logger = _Logger()
     node = SimpleNamespace(
-        _joints=joints, _speed_rad_s=0.078, _margin_s=5.0, _targets=None, _deadline_s=None,
+        _joints=joints, _speed_rad_s=0.17, _margin_s=5.0, _targets=None, _deadline_s=None,
         _now_s=lambda: 100.0, _publisher=_Publisher(), get_logger=lambda: logger,
         _watch=MOD.HotWatch(63, 1.0, 60), _supervisor_mode=None, _blocked_logged=False,
         _park_idle_s=None, _parking_publisher=_Publisher(), _parking_up=False)
@@ -437,7 +543,8 @@ def test_park_sends_one_trajectory_and_sets_the_deadline():
     node = _parker(_current())
     MOD.ThermalPark._park(node, 'joint5_to_joint4', 63)
     assert len(node._publisher.sent) == 1
-    duration_s = MOD.park_duration_s(_current(), node._targets, 0.078)
+    duration_s = MOD.park_duration_s(_current(), node._targets, 0.17)
+    assert node._end_s == pytest.approx(100.0 + duration_s)
     assert node._deadline_s == pytest.approx(100.0 + duration_s + 5.0)
     # The hot park raises the parking flag too: the mission node refuses goals (#208).
     assert [message.data for message in node._parking_publisher.sent] == [True]
@@ -483,8 +590,8 @@ MONITORING = 2
 
 
 def test_driver_cut_from_the_launch_argument():
-    assert MOD.driver_cut_from('') == 65
-    assert MOD.driver_cut_from('  ') == 65
+    assert MOD.driver_cut_from('') == 70
+    assert MOD.driver_cut_from('  ') == 70
     assert MOD.driver_cut_from('55') == 55
     assert MOD.driver_cut_from(55) == 55
 
@@ -525,3 +632,36 @@ def test_the_park_goes_out_once_the_supervisor_monitors():
     joint, celsius = node._watch.update(hot, 1.0)
     MOD.ThermalPark._park(node, joint, celsius)
     assert len(node._publisher.sent) == 1
+
+
+def _latched(node):
+    hot = {**_all_at(40), 'joint5_to_joint4': 65}
+    node._watch.update(hot, 0.0)
+    assert node._watch.update(hot, 1.0) is not None
+    return hot
+
+
+def test_a_new_activate_forgets_a_latched_park():
+    node = _parker(_current())
+    MOD.ThermalPark._on_status(node, SimpleNamespace(mode=STOPPED))
+    hot = _latched(node)
+    MOD.ThermalPark._on_status(node, SimpleNamespace(mode=MONITORING))
+    node._watch.update(hot, 2.0)
+    assert node._watch.update(hot, 3.0) == ('joint5_to_joint4', 65)
+
+
+def test_a_repeated_monitoring_keeps_the_latch():
+    node = _parker(_current())
+    node._supervisor_mode = MONITORING
+    hot = _latched(node)
+    MOD.ThermalPark._on_status(node, SimpleNamespace(mode=MONITORING))
+    node._watch.update(hot, 2.0)
+    assert node._watch.update(hot, 3.0) is None
+
+
+def test_the_first_status_monitoring_forgets_a_latched_park():
+    node = _parker(_current())
+    hot = _latched(node)
+    MOD.ThermalPark._on_status(node, SimpleNamespace(mode=MONITORING))
+    node._watch.update(hot, 2.0)
+    assert node._watch.update(hot, 3.0) == ('joint5_to_joint4', 65)

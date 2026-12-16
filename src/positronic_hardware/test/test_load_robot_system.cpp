@@ -166,6 +166,10 @@
 //   Test the blind temperature guard on the pseudo-terminal: ACTIVE with no temperature reply
 //   for stale_timeout (10 s, not a parameter), read() returns ERROR and a stop (0x29) is on the
 //   wire; INACTIVE past the same time, read() stays OK and no stop is sent.
+// Follow-up prompt (#261):
+//   The default cut is 70 degC and the cool-down 10 degC: the arm that heats while active goes
+//   to 71 degC, one past the cut, a servo_temp_limit_c of 71 is refused, and 62 degC is still
+//   inside the cool-down margin.
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -1172,7 +1176,7 @@ TEST_F(LoadRobotSystem, InitRejectsBadParameters)
     {"echo_timeout_ms", "slow"},        // not a number
     {"send_settle_ms", "30"},           // no parameter since #150: the settle is a constant
     {"pose_from_poll", "maybe"},        // true or false only (#170)
-    {"servo_temp_limit_c", "66"},       // the limit can only be lowered
+    {"servo_temp_limit_c", "71"},       // the limit can only be lowered
     {"servo_temp_limit_c", "29"},       // a cool arm would be cut at once
     {"servo_temp_limit_c", "55.5"},     // whole degrees only
     {"servo_temp_limit_c", "hot"},      // not a number
@@ -1642,7 +1646,7 @@ TEST_F(LoadRobotSystem, DeactivateFailsWhenTheStopCannotLeaveAndTheComponentIsCo
 
 TEST_F(LoadRobotSystem, ActivateRefusesAHotArm)
 {
-  // Every servo at 62 degC: under the 65 degC cut, but within the 5 degC cool-down margin. The
+  // Every servo at 62 degC: under the 70 degC cut, but within the 10 degC cool-down margin. The
   // servos are not powered on.
   ASSERT_TRUE(load_on_pseudo_terminal());
   auto arm{std::make_unique<ReplyingArm>(controller_)};
@@ -1825,9 +1829,9 @@ TEST_F(LoadRobotSystem, AnOverheatCutsTheArmAndTakesTheComponentOutOfService)
   ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
   const std::size_t before_heat{arm->received().size()};
 
-  // The servos reach 66 degC. Two readings, one a second, then the serial thread cuts the arm
+  // The servos reach 71 degC. Two readings, one a second, then the serial thread cuts the arm
   // on its own, and the next read() reports it.
-  arm->set_temperature(66);
+  arm->set_temperature(71);
   hardware_interface::return_type result{hardware_interface::return_type::OK};
   const auto deadline{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
   while (result == hardware_interface::return_type::OK &&
@@ -1877,7 +1881,7 @@ TEST_F(LoadRobotSystem, AnOverheatIsStillTheFaultWhenTheArmGoesSilentAfterTheCut
       const std::vector<std::uint8_t> sent{arm->received()};
       return find_request(sent, 0x11) < sent.size();
     }};
-  arm->set_temperature(66);
+  arm->set_temperature(71);
   const auto deadline{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
   while (!powered_off() && std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds{10});

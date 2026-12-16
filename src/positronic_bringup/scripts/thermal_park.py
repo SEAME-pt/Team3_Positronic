@@ -11,11 +11,12 @@ Park the arm when a servo gets hot, before the driver's cut.
 The driver publishes each servo's temperature on /diagnostics, once a second, as
 "temperature_c/<joint>" in its "positronic_arm" status. The status repeats the last reading
 until a new one comes; "temperature_reading", its number, tells a repeat, which does not count
-(#243). When one servo stays at or above warn_c (63 degC) in new readings for hot_for_s (1 s),
-this node sends the arm to the rest pose with one
-trajectory on /arm_controller/joint_trajectory, slowly. J1 and J6 stay where they are:
-turning the base or the wrist does not change whether the folded arm stands on its own, and
-it keeps the move short.
+(#243). When one servo stays at or above warn_c (65 degC) in new readings for hot_for_s (1 s),
+this node sends all six joints to the rest pose with one trajectory on
+/arm_controller/joint_trajectory, slowly. The gripper is left as it is. The rest pose is one
+the arm keeps with its servos released (it settles about 3 deg onto the sponge), so a driver
+cut there does not drop it. This node does not release them: after the park the arm holds with
+torque (#309 will release and lock).
 
 driver.launch.py starts it next to the driver (thermal_park:=false to leave it out), so every
 way of bringing the arm up, supervised.launch.py included, has it, on the same machine as the
@@ -26,21 +27,22 @@ to the rest pose clear. It skips MoveIt on purpose, for now: the workcell model 
 planning scene refuses poses that are free on the real bench (START_STATE_IN_COLLISION).
 Once that model is fixed, this can plan through move_group again.
 
-Once the arm is at the rest pose (or after a timeout), the node calls the safety supervisor's
-stop (/safety_supervisor/stop): the driver is deactivated, the arm holds its pose with
+Once the trajectory's time is over and the arm is at the rest pose (or after a timeout), the
+node calls the safety supervisor's stop (/safety_supervisor/stop): earlier, the halt would
+freeze the arm short of the rest pose. The driver is deactivated, the arm holds its pose with
 torque, and no goal moves it until someone activates it again, which the driver allows only
-once every servo is 5 degC under the cut. The driver's cut (65 degC) works while deactivated
-too: a servo that still gets there powers the arm off where it stands. Without a supervisor
-(driver.launch.py alone) there is no stop: the arm stays parked, active. With a supervisor
-that is not monitoring (stopped, resuming, halting), arm_controller is not active and would
-drop the trajectory: the node sends nothing, counts nothing, and tries again on the next hot
-second.
+once every servo is under the cut minus 10 degC (60 degC with the default cut). The driver's
+cut (70 degC) works while deactivated too: a servo that still gets there powers the arm off
+where it stands. Without a supervisor (driver.launch.py alone) there is no stop: the arm stays
+parked, active. With a supervisor that is not monitoring (stopped, resuming, halting),
+arm_controller is not active and would drop the trajectory: the node sends nothing, counts
+nothing, and tries again on the next hot second.
 
 A blocked path is not detected: the arm pushes against the obstacle until the move time plus
-arrive_margin_s, then the stop. A blocked arm heating fast can still reach the cut and fall.
+arrive_margin_s, then the stop. A long or blocked park can still reach the cut and fall.
 
 One park per hot spell: the node parks again only after every servo went under
-rearm_below_c.
+rearm_below_c, or after a new activate (the supervisor back to MONITORING).
 
 Idle park (#208): with idle_park_s above 0, the same park runs when nothing has moved the arm
 for idle_park_s. Motion is a goal of arm_controller's follow_joint_trajectory action that is
@@ -87,13 +89,10 @@ ARM_JOINTS = [
     'joint6output_to_joint6',
 ]
 
-# The folded rest pose, rad, measured on the arm on 26 Nov 2026 with pymycobot get_angles()
-# (degrees: 147.83, 0.87, -126.65, -16.08, -14.58, 107.88). Same values as the "rest"
-# group_state of positronic.srdf.
-REST_POSITIONS = [2.5801, 0.0152, -2.2105, -0.2806, -0.2545, 1.8829]
-
-# Kept where they are at the warning, not moved to REST_POSITIONS.
-KEEP_JOINTS = ['joint2_to_joint1', 'joint6output_to_joint6']
+# The rest pose, rad, set on the arm on 16 Dec 2026 (degrees: -29.70, 85.60, -147.04, -22.00,
+# -2.02, 15.55). With the servos released the arm holds it, settling about 3 deg onto the
+# sponge. Same values as the "rest" group_state of positronic.srdf.
+REST_POSITIONS = [-0.5184, 1.4940, -2.5663, -0.3840, -0.0353, 0.2714]
 
 # Shortest park, s: a trajectory point the controller reaches at once would be a jump.
 MIN_PARK_S = 2.0
@@ -102,16 +101,24 @@ MIN_PARK_S = 2.0
 # 25 Hz; gaps on the Wi-Fi reach about 300 ms.
 HEARTBEAT_STALE_S = 1.0
 
-# The working speed limit of arm_controller, rad/s (15 deg/s, positronic_bringup/config).
-MAX_SPEED_RAD_S = 0.26
+# The lowest per-joint speed limit in joint_limits.yaml, rad/s (J4 and J5, 15 deg/s, #307).
+LOWEST_JOINT_LIMIT_RAD_S = 0.26
+# The cap of speed_rad_s, 0.173: with one trajectory point the furthest joint peaks at 1.5
+# times its average speed (measured on the arm, from rest).
+MAX_SPEED_RAD_S = LOWEST_JOINT_LIMIT_RAD_S / 1.5
 
 # The driver's default over-temperature cut, degC (SERVO_TEMP_LIMIT_C): the park must come
 # before it.
-DRIVER_CUT_C = 65
+DRIVER_CUT_C = 70
+
+# The driver activates the arm only with every servo under its cut minus this, degC
+# (ACTIVATE_COOLDOWN_C in positronic_hardware/servo_temperature.hpp). rearm_below_c must not be
+# lower: an arm activated again above rearm_below_c would get no park in its next hot spell.
+ACTIVATE_COOLDOWN_C = 10
 
 
 def driver_cut_from(text):
-    """Return the driver's cut, degC, from its servo_temp_limit_c argument; empty is 65."""
+    """Return the driver's cut, degC, from its servo_temp_limit_c argument; empty is 70."""
     text = str(text).strip()
     return DRIVER_CUT_C if not text else int(text)
 
@@ -277,20 +284,17 @@ def is_park_trajectory(message, targets):
         abs(position - target) < 1e-9 for position, target in zip(positions, targets))
 
 
-def park_targets(current, rest=None, keep=None):
+def park_targets(current):
     """
-    Return the 6 target positions: the rest pose, with the kept joints at `current`.
+    Return the 6 target positions: the rest pose.
 
     `current` is {joint: rad}. None if any arm joint is missing or not finite: the driver
-    publishes NaN until its first pose, and a NaN would pass into the target (J1, J6) or hide
-    in the move time (max() skips it), giving a long move in MIN_PARK_S.
+    publishes NaN until its first pose, and a NaN would hide in the move time (max() skips it),
+    giving a long move in MIN_PARK_S.
     """
-    rest = REST_POSITIONS if rest is None else rest
-    keep = KEEP_JOINTS if keep is None else keep
     if any(joint not in current or not math.isfinite(current[joint]) for joint in ARM_JOINTS):
         return None
-    return [float(current[joint]) if joint in keep else float(position)
-            for joint, position in zip(ARM_JOINTS, rest)]
+    return list(REST_POSITIONS)
 
 
 def park_duration_s(current, targets, speed_rad_s):
@@ -328,12 +332,11 @@ class ThermalPark(Node):
 
     def __init__(self):
         super().__init__('thermal_park')
-        self.declare_parameter('warn_c', 63)
+        self.declare_parameter('warn_c', 65)
         self.declare_parameter('hot_for_s', 1.0)
         self.declare_parameter('rearm_below_c', 60)
-        # 0.3 of the 0.26 rad/s (15 deg/s) working limit of arm_controller: new motion starts
-        # slow. Raise it once the park is tried on the arm.
-        self.declare_parameter('speed_rad_s', 0.078)
+        # The average speed of the joint that travels furthest; its peak is 1.5 times this.
+        self.declare_parameter('speed_rad_s', 0.17)
         # The goal tolerance of arm_controller (4 deg).
         self.declare_parameter('arrived_tolerance_rad', 0.070)
         # Added to the move time before the stop comes anyway.
@@ -363,20 +366,33 @@ class ThermalPark(Node):
         self._speed_rad_s = param('speed_rad_s').value
         if not 0.0 < self._speed_rad_s <= MAX_SPEED_RAD_S:
             raise ValueError(
-                f'speed_rad_s must be in (0, {MAX_SPEED_RAD_S}] rad/s, the arm_controller limit')
+                f'speed_rad_s must be in (0, {MAX_SPEED_RAD_S:.3f}] rad/s: the furthest joint '
+                f'peaks at 1.5 times it, and the lowest per-joint limit (joint_limits.yaml) is '
+                f'{LOWEST_JOINT_LIMIT_RAD_S} rad/s')
         self._cut_c = driver_cut_from(param('cut_c').value)
         if not self._watch.warn_c < self._cut_c:
             raise ValueError(
                 f'warn_c ({self._watch.warn_c} degC) must be under the driver cut '
                 f'({self._cut_c} degC): the cut would come first and the park never run')
+        if self._watch.rearm_below_c < self._cut_c - ACTIVATE_COOLDOWN_C:
+            raise ValueError(
+                f'rearm_below_c ({self._watch.rearm_below_c} degC) must not be under the cut '
+                f'minus {ACTIVATE_COOLDOWN_C} ({self._cut_c - ACTIVATE_COOLDOWN_C} degC), where '
+                'the driver allows activation: an arm activated above it would not park again')
         self._supervisor_mode = None
         self._blocked_logged = False
-        self._tolerance_rad = param('arrived_tolerance_rad').value
-        self._margin_s = param('arrive_margin_s').value
+        self._tolerance_rad = float(param('arrived_tolerance_rad').value)
+        if not math.isfinite(self._tolerance_rad) or self._tolerance_rad <= 0.0:
+            raise ValueError(
+                f'arrived_tolerance_rad must be finite and above 0, not {self._tolerance_rad}')
+        self._margin_s = float(param('arrive_margin_s').value)
+        if not math.isfinite(self._margin_s) or self._margin_s < 0.0:
+            raise ValueError(f'arrive_margin_s must be finite and 0 or more, not {self._margin_s}')
         self._stop_after_park = param('stop_after_park').value
         self._joints = {}
         self._targets = None
         self._deadline_s = None
+        self._end_s = None
         self._park_idle_s = None
         self._arm_goals_active = False
         self._mission_moving = False
@@ -482,7 +498,12 @@ class ThermalPark(Node):
         self._park_idle_s = idle_s
 
     def _on_status(self, message):
+        activated = (message.mode == SafetyStatus.MODE_MONITORING
+                     and self._supervisor_mode != SafetyStatus.MODE_MONITORING)
         self._supervisor_mode = message.mode
+        if activated:
+            # New activate: every servo got under the cut minus 10, maybe missed on /diagnostics.
+            self._watch.cancel()
         if can_move(message.mode):
             self._blocked_logged = False
         elif self._parking_up and self._targets is None:
@@ -496,7 +517,7 @@ class ThermalPark(Node):
                 logger.warn(
                     f'Servo {joint} at {celsius} degC, but the supervisor is not monitoring: the '
                     'arm cannot move. Not parking now, trying again on the next hot second. '
-                    'The driver cut still applies.')
+                    'The driver cut stays on.')
                 self._blocked_logged = True
             # Not latched: the park was not sent, so it must not wait for the arm to cool.
             self._watch.cancel()
@@ -505,7 +526,7 @@ class ThermalPark(Node):
         if not self._send_park():
             logger.error(
                 'No valid /joint_states: not parking now, trying again on the next hot second. '
-                'The driver cut still applies.')
+                'The driver cut stays on.')
             # Not latched: a park that never left must not wait for the arm to cool.
             self._watch.cancel()
             return
@@ -519,7 +540,8 @@ class ThermalPark(Node):
             return False
         duration_s = park_duration_s(self._joints, targets, self._speed_rad_s)
         self._targets = targets
-        self._deadline_s = self._now_s() + duration_s + self._margin_s
+        self._end_s = self._now_s() + duration_s
+        self._deadline_s = self._end_s + self._margin_s
         self._park_replaced = False
         # The flag first: once the trajectory is out, no mission goal may slip in.
         self._parking_publisher.publish(Bool(data=True))
@@ -532,7 +554,9 @@ class ThermalPark(Node):
         if self._targets is None:
             self._check_idle()
             return
-        if arrived(self._joints, self._targets, self._tolerance_rad):
+        # Not before the trajectory's end: a halt earlier froze the arm short of the rest pose.
+        if self._now_s() >= self._end_s and arrived(
+                self._joints, self._targets, self._tolerance_rad):
             if self._park_idle_s is None:
                 self.get_logger().info('Arm parked at its rest pose')
             else:
@@ -544,11 +568,12 @@ class ThermalPark(Node):
         elif self._park_replaced:
             self.get_logger().error(
                 'The arm did not reach its rest pose in time: a goal or a trajectory of someone '
-                'else replaced the park. The driver cut still applies.')
+                'else replaced the park. The driver cut stays on.')
         else:
             self.get_logger().error(
-                'The arm did not reach its rest pose in time. The driver cut still applies.')
+                'The arm did not reach its rest pose in time. The driver cut stays on.')
         self._targets = None
+        self._end_s = None
         self._park_idle_s = None
         # With a stop on its way the flag stays up until the halt: lowered earlier, a mission
         # goal could be accepted between the flag and the halt.
@@ -582,7 +607,7 @@ class ThermalPark(Node):
         self._end_parking()
         self.get_logger().info(
             f'Supervisor stop: {future.result().message} Activate again once every servo is '
-            'under the cut minus 5 degC.')
+            f'under the cut minus {ACTIVATE_COOLDOWN_C} degC.')
 
 
 def main(argv=None):

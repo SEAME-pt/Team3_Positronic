@@ -12,6 +12,8 @@
 #   a goal not run shows a dash). No ROS.
 # Follow-up prompt (part 2): the arm helpers of run_goals.py: the heartbeat state, the servo
 #   temperatures from /diagnostics, the closed gripper, and the --max-temp bounds.
+# Follow-up prompt (#261): the thermal park moved to 65 degC, so --max-temp goes up to 64, one
+#   degree under it: 64 is taken (run() replaced, nothing starts), 65 and 70 are refused.
 """Tests of pose_error.py and of the pure helpers of run_goals.py (no ROS)."""
 
 import math
@@ -301,10 +303,16 @@ def test_the_gripper_counts_as_closed_within_two_firmware_steps(position, closed
     assert (gripper_problem(position) is None) == closed
 
 
-@pytest.mark.parametrize('limit', ['29', '63', '70'])
+@pytest.mark.parametrize('limit', ['29', '65', '70'])
 def test_max_temp_stays_under_the_thermal_park(limit):
     with pytest.raises(SystemExit):
         main(['--platform', 'arm', '--out', 'x.csv', '--max-temp', limit])
+
+
+@pytest.mark.parametrize('limit', ['30', '64'])
+def test_max_temp_up_to_one_degree_under_the_thermal_park_is_taken(limit, monkeypatch):
+    monkeypatch.setitem(main.__globals__, 'run', lambda args: args.max_temp)
+    assert main(['--platform', 'arm', '--out', 'x.csv', '--max-temp', limit]) == int(limit)
 
 
 def test_start_only_needs_no_csv_but_a_platform():
