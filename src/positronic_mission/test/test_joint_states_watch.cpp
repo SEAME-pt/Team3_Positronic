@@ -24,17 +24,23 @@
 //   past the limit; LOST on every check while silent; one BACK then OK, and LOST again; no
 //   message since the start; a message from before the start not counted), the limit from
 //   joint_states_warn_s (1 s, 3600 s, 1 ms accepted; zero, -0, negative, NaN, infinities, past
-//   3600 s and 1e300 refused).
+//   3600 s and 1e300 refused), and that the node's configure refuses 0 and NaN.
 
 #include <gtest/gtest.h>
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <optional>
 
+#include "mission_fixture.hpp"
 #include "positronic_mission/joint_states_watch.hpp"
 
 using positronic_mission::JointStatesWatch;
+using positronic_mission::MissionNode;
+using positronic_mission::MockBackend;
+using positronic_mission::test::LifeState;
+using positronic_mission::test::MissionNodeTest;
 using Event = JointStatesWatch::Event;
 using Clock = JointStatesWatch::Clock;
 using std::chrono_literals::operator""ms;
@@ -111,5 +117,17 @@ TEST(JointStatesWatch, LimitFromSecondsRefusesBadValues)
     {0.0, -0.0, -1.0, 3600.001, 1e300, INF, -INF, std::numeric_limits<double>::quiet_NaN()})
   {
     EXPECT_FALSE(JointStatesWatch::limit_from_seconds(bad).has_value()) << bad;
+  }
+}
+
+TEST_F(MissionNodeTest, ConfigureFailsWithABadJointStatesWarnS)
+{
+  for (const double bad : {0.0, std::nan("")}) {
+    rclcpp::NodeOptions options;
+    options.arguments({"--ros-args", "-r", "__node:=mission_node_bad_warn"});
+    options.parameter_overrides({{"joint_states_warn_s", bad}});
+    auto other = std::make_shared<MissionNode>(options);
+    other->set_backend(std::make_shared<MockBackend>());
+    EXPECT_EQ(other->configure().id(), LifeState::PRIMARY_STATE_UNCONFIGURED) << bad;
   }
 }

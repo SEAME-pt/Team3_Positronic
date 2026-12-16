@@ -36,6 +36,10 @@ positronic_mission::MissionNode::MissionNode(const rclcpp::NodeOptions & options
   // The obstacles MoveIt must know before the arm moves: without them it plans through the
   // bench and the walls (#205). mission.launch.py passes the ids of planning_scene.yaml.
   declare_parameter("required_scene_objects", default_scene_objects());
+  // Seconds without /joint_states before a WARN (#311): 30 messages a second, Wi-Fi gaps of
+  // 0.2-0.4 s seen with the Jetson's power saving on (docs/03_verification/heartbeat_link), and
+  // MoveIt waits 1 s for a recent state too.
+  declare_parameter("joint_states_warn_s", 1.0);
 }
 
 positronic_mission::MissionNode::~MissionNode()
@@ -97,6 +101,33 @@ void positronic_mission::MissionNode::handle_emergency_stop(
     (state_now == State::ERROR) ? "Stopped. State kept as ERROR" : "Emergency Stop activated";
 }
 
+void positronic_mission::MissionNode::check_joint_states()
+{
+  if (!joint_states_watch_) {
+    return;
+  }
+  using Clock = JointStatesWatch::Clock;
+  const Clock::time_point now = Clock::now();
+  // 0: no message yet. The steady clock counts from boot, so no message arrives at 0.
+  const Clock::rep rep = joint_states_last_.load();
+  const std::optional<Clock::time_point> last =
+    rep == 0 ? std::nullopt : std::optional{Clock::time_point{Clock::duration{rep}}};
+  switch (joint_states_watch_->check(now, last)) {
+    case JointStatesWatch::Event::LOST:
+      RCLCPP_WARN(
+        get_logger(),
+        "No /joint_states for %.2f s: the Jetson, the Wi-Fi or the driver stopped (see the "
+        "Jetson's log)",
+        std::chrono::duration<double>(joint_states_watch_->silence(now, last)).count());
+      break;
+    case JointStatesWatch::Event::BACK:
+      RCLCPP_INFO(get_logger(), "/joint_states arriving again");
+      break;
+    case JointStatesWatch::Event::OK:
+      break;
+  }
+}
+
 void positronic_mission::MissionNode::reset_ptrs()
 {
   mission_server_ = nullptr;
@@ -106,6 +137,9 @@ void positronic_mission::MissionNode::reset_ptrs()
   timer_ = nullptr;
   parking_sub_ = nullptr;
   parking_ = false;
+  joint_states_sub_ = nullptr;
+  joint_states_timer_ = nullptr;
+  joint_states_watch_.reset();
 }
 
 positronic_mission::CallbackReturn positronic_mission::MissionNode::on_configure(
@@ -121,6 +155,15 @@ positronic_mission::CallbackReturn positronic_mission::MissionNode::on_configure
     RCLCPP_ERROR(get_logger(), "required_scene_objects is empty: the scene check needs ids");
     return CallbackReturn::FAILURE;
   }
+  const double warn_s = get_parameter("joint_states_warn_s").as_double();
+  const auto limit = JointStatesWatch::limit_from_seconds(warn_s);
+  if (!limit) {
+    RCLCPP_ERROR(
+      get_logger(), "joint_states_warn_s is %f: it must be finite, above 0 and at most 3600",
+      warn_s);
+    return CallbackReturn::FAILURE;
+  }
+  joint_states_limit_ = *limit;
 
   // Create everything here
   publisher_ = create_publisher<Heartbeat>("/mission/heartbeat", qos);
@@ -165,6 +208,11 @@ positronic_mission::CallbackReturn positronic_mission::MissionNode::on_configure
   });
   timer_->cancel();
 
+  joint_states_timer_ = create_wall_timer(1s, [this] {
+        check_joint_states();
+  });
+  joint_states_timer_->cancel();
+
   return CallbackReturn::SUCCESS;
 }
 
@@ -197,6 +245,18 @@ positronic_mission::CallbackReturn positronic_mission::MissionNode::on_activate(
 
   timer_->reset();
 
+  // Created here, not in on_configure, so the Jetson sends its copy (30 packets/s over Wi-Fi,
+  // measured) only while the node watches. Any QoS the publisher offers: best effort takes
+  // reliable and best-effort publishers alike.
+  joint_states_sub_ = create_subscription<sensor_msgs::msg::JointState>(
+    "/joint_states", rclcpp::SensorDataQoS(),
+    [this](const sensor_msgs::msg::JointState & /* msg */) {
+      joint_states_last_ = JointStatesWatch::Clock::now().time_since_epoch().count();
+    });
+  // Counted from now: no message since activate is reported like one that stopped.
+  joint_states_watch_.emplace(joint_states_limit_, JointStatesWatch::Clock::now());
+  joint_states_timer_->reset();
+
   return CallbackReturn::SUCCESS;
 }
 
@@ -222,6 +282,8 @@ positronic_mission::CallbackReturn positronic_mission::MissionNode::on_deactivat
     exec_thread_.join();
   }
   timer_->cancel();
+  joint_states_timer_->cancel();
+  joint_states_sub_ = nullptr;
   LifecycleNode::on_deactivate(state);
 
   return CallbackReturn::SUCCESS;
