@@ -128,7 +128,12 @@ def lock(mc, way, try_n):
                      'Enter locks the servos')
     before = read_angles(mc)
     if before is None:
-        raise SystemExit('no valid pose: nothing sent, the servos are still released')
+        # Nothing to measure from, but the try still ends locked: focus_all_servos needs no pose.
+        ask_confirmation('No valid pose: nothing measured. Hold the arm at rest. Enter locks '
+                         'the servos')
+        mc.focus_all_servos()
+        raise SystemExit('no valid pose: focus_all_servos sent, no jump for this try. '
+                         'Check that the arm holds before letting go')
     if way == 'focus_all_servos':
         mc.focus_all_servos()
     else:
