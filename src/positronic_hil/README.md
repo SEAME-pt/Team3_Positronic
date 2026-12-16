@@ -18,8 +18,9 @@ Hardware-in-the-loop tests: the real driver on the Jetson against the real arm. 
 
 | File | What it is | What it is for |
 | :--- | :--- | :--- |
-| `package.xml` | Package manifest | Declares the test dependencies: `positronic_bringup`, `controller_manager_msgs`, `control_msgs`, `rclpy` and the rest. |
-| `CMakeLists.txt` | Build file | Registers `test/test_hil.py` and `test/test_hil_trajectory.py` as the ctest tests `test_hil` and `test_hil_trajectory`, plus the ROS linters. |
+| `package.xml` | Package manifest | Declares the test dependencies: `positronic_bringup`, `controller_manager_msgs`, `control_msgs`, `rclpy` and the rest, and OpenCV for `trt_check`. |
+| `CMakeLists.txt` | Build file | Registers `test/test_hil.py` and `test/test_hil_trajectory.py` as the ctest tests `test_hil` and `test_hil_trajectory`, plus the ROS linters. Builds `trt_check` when it finds TensorRT and CUDA. |
+| `src/trt_check.cpp` | GPU check | `trt_check <engine> <image>`: one inference of a TensorRT engine on the Jetson's GPU ([how to run it](../../docs/03_verification/tensorrt_in_container/README.md)). |
 | `test/` | The HIL tests | See [test/README.md](test/README.md). |
 
 <!-- nav:auto -->
