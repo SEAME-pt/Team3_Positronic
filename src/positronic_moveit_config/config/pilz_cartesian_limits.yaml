@@ -5,11 +5,12 @@
 # reach = 0.34 m, joint 2 axis to tcp with every joint at 0 (positronic_gazebo.urdf.xacro).
 # Check again when the tcp moves (#200) or the joint limits change (#124).
 cartesian_limits:
-  # m/s, how fast tcp moves in space: 0.26 rad/s x 0.34 m = 0.088 m/s.
+  # m/s, how fast tcp moves in space: 0.26 rad/s (the lowest max_velocity, J4 and J5, #261)
+  # x 0.34 m = 0.088 m/s.
   max_trans_vel: 0.08
   # m/s^2: 2.0 rad/s^2 x 0.34 m = 0.68 m/s^2.
   max_trans_acc: 0.5
   # m/s^2, the same as max_trans_acc; Pilz requires a negative value.
   max_trans_dec: -0.5
-  # rad/s, how fast tcp turns: no faster than one joint (0.26 rad/s).
+  # rad/s, how fast tcp turns: no faster than the slowest joint (0.26 rad/s).
   max_rot_vel: 0.26
