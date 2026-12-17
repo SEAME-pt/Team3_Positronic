@@ -43,7 +43,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "mission_fixture.hpp"
@@ -252,61 +251,63 @@ TEST_F(MissionNodeTest, SubscribesToJointStatesOnlyWhileActive)
 
 // on_deactivate cancels the 1 s timer: an inactive node, which no longer listens, must not
 // warn that /joint_states stopped.
-// EXPECT, not ASSERT: the body must reach the deactivate, which stops the node's timers,
-// before `other` is destroyed while the executor still spins it.
+// The node has an executor of its own, spun by this thread. The fixture's executor, in another
+// thread, would free the node's timer while this thread creates or destroys DDS entities: a crash.
 TEST_F(MissionNodeTest, NoJointStatesWarningWhileInactive)
 {
   const std::string warning = "No /joint_states";
   auto other = make_node("mission_node_quiet", 0.001);
   const LogCapture capture(other->get_logger().get_name());
-  executor_->add_node(other->get_node_base_interface());
-  EXPECT_EQ(other->configure().id(), LifeState::PRIMARY_STATE_INACTIVE);
-  EXPECT_EQ(other->activate().id(), LifeState::PRIMARY_STATE_ACTIVE);
+  rclcpp::executors::SingleThreadedExecutor own;
+  own.add_node(other->get_node_base_interface());
+  ASSERT_EQ(other->configure().id(), LifeState::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(other->activate().id(), LifeState::PRIMARY_STATE_ACTIVE);
 
   // With a 1 ms limit and no publisher, the first check warns, 1 s after the activate.
-  const auto warned = [&warning] {
+  const auto warned = [&own, &warning] {
+      own.spin_some();
       return LogCapture::count(warning) > 0;
     };
   EXPECT_TRUE(wait_until(warned, 3s));
 
-  // Deactivated right after a check, so none is running. A timer left running would warn
-  // again within 1 s: 1.5 s leaves half a period of margin.
+  // A timer left running would warn again within 1 s: 1.5 s leaves half a period of margin.
   EXPECT_EQ(other->deactivate().id(), LifeState::PRIMARY_STATE_INACTIVE);
   const std::size_t before = LogCapture::count(warning);
-  std::this_thread::sleep_for(1500ms);
-  EXPECT_EQ(LogCapture::count(warning), before);
-
-  executor_->remove_node(other->get_node_base_interface());
+  const auto warned_again = [&own, &warning, before] {
+      own.spin_some();
+      return LogCapture::count(warning) > before;
+    };
+  EXPECT_FALSE(wait_until(warned_again, 1500ms));
   other->shutdown();
 }
 
 // The subscription feeds the watch: after a silence, messages arriving are reported.
-// EXPECT, not ASSERT, as in the test above.
+// An executor of its own, as in the test above.
 TEST_F(MissionNodeTest, JointStatesArrivingAgainIsLogged)
 {
   auto other = make_node("mission_node_back", 0.5);
   const LogCapture capture(other->get_logger().get_name());
-  executor_->add_node(other->get_node_base_interface());
+  rclcpp::executors::SingleThreadedExecutor own;
+  own.add_node(other->get_node_base_interface());
   auto pub_node = std::make_shared<rclcpp::Node>("joint_states_pub_back");
   auto pub = pub_node->create_publisher<sensor_msgs::msg::JointState>(
     "/joint_states", rclcpp::SensorDataQoS());
-  EXPECT_EQ(other->configure().id(), LifeState::PRIMARY_STATE_INACTIVE);
-  EXPECT_EQ(other->activate().id(), LifeState::PRIMARY_STATE_ACTIVE);
+  ASSERT_EQ(other->configure().id(), LifeState::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(other->activate().id(), LifeState::PRIMARY_STATE_ACTIVE);
 
   // Nothing is published yet: the first check, 1 s after the activate, is past the 0.5 s limit.
-  const auto warned = [] {
+  const auto warned = [&own] {
+      own.spin_some();
       return LogCapture::count("No /joint_states") > 0;
     };
   EXPECT_TRUE(wait_until(warned, 3s));
 
   // One message every 10 ms (wait_until's poll) until the next 1 s check sees them.
-  const auto back = [&pub] {
+  const auto back = [&own, &pub] {
       pub->publish(sensor_msgs::msg::JointState{});
+      own.spin_some();
       return LogCapture::count("/joint_states arriving again") > 0;
     };
   EXPECT_TRUE(wait_until(back, 3s));
-
-  EXPECT_EQ(other->deactivate().id(), LifeState::PRIMARY_STATE_INACTIVE);
-  executor_->remove_node(other->get_node_base_interface());
   other->shutdown();
 }
