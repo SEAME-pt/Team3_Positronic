@@ -89,13 +89,14 @@ public:
   CallbackReturn on_configure(const rclcpp_lifecycle::State & previous_state) override;
 
   /// Starts the resume. Refused while a halt is still running, after a halt on a dead link
-  /// until the driver is restarted (#202), without a mission heartbeat, or without the
-  /// controller manager.
+  /// until the driver is restarted (#202), while a command controller is active (#291), without
+  /// a mission heartbeat, or without the controller manager.
   CallbackReturn on_activate(const rclcpp_lifecycle::State & previous_state) override;
 
   /// Runs the halt, unless the supervisor is deactivating itself at the end of one.
   CallbackReturn on_deactivate(const rclcpp_lifecycle::State & previous_state) override;
 
+  /// Refused while a halt is running (#291): it would drop the requests the halt has not sent.
   CallbackReturn on_cleanup(const rclcpp_lifecycle::State & previous_state) override;
 
   /// Runs the halt if the arm could still move. Keeps the clients, so the requests go out.
@@ -238,6 +239,9 @@ private:
   DeadlineWatchdog step_watchdog_{std::chrono::milliseconds{0}};
   /// The request in flight.
   Order pending_{};
+  /// The last ~/activity showed a controller of controllers_to_stop ACTIVE: a resume would let
+  /// it write its old target (#291).
+  bool command_left_active_{false};
   /// The last usable fault code read, NaN before the first one.
   double fault_code_{std::numeric_limits<double>::quiet_NaN()};
   /// When the hardware component was last activated. Activating clears the driver's latched

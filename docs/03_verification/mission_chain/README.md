@@ -118,7 +118,7 @@ The hardware component is set inactive first, then `arm_controller` is deactivat
 
 ## Deviations from #218
 
-- **One bag for the whole session**, not one per run. A `ros2 bag record` started next to an active supervisor could halt the arm by itself, so the bag was started on the Jetson (`record_session.py` of #198) before the supervisor was activated. The run times above locate each run in it.
+- **One bag for the whole session**, not one per run. A `ros2 bag record` started next to an active supervisor could halt the arm by itself on Fast DDS (on CycloneDDS it did not in 39 starts, #259), so the bag was started on the Jetson (`record_session.py` of #198) before the supervisor was activated. The run times above locate each run in it.
 - **Bag topics:**
   - recorded: `/joint_states`, `/mission/heartbeat`, `/safety_supervisor/status`, `/safety_supervisor/heartbeat`, `/arm_controller/controller_state`, `/dynamic_joint_states` and `/diagnostics`
   - - not recorded: `/rosout`. The Jetson launch log (`data/supervised_218.txt`) and the MoveIt log (`data/goals/move_group.txt`) replace it.

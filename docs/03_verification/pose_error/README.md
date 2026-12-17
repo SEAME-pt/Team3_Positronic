@@ -14,10 +14,10 @@ Two issues, two runs:
 | #44 | The 20 goals, the tools, the run in **Gazebo** | Done: 2026-12-09, 20 of 20 goals OK |
 | #250 | **10 of the 20 goals on the arm**, with an external measurement (ruler), recorded with #128 | Done: 2026-12-10, 10 of 10 goals OK |
 
-**In short:** in Gazebo `tcp` ends within 0.1 mm and 0.08° of every goal. On the arm it ends
-14 mm from the goal on average by the ruler (max 22 mm), 6 mm by the FK of the joints, with 2°
-of orientation error. The arm run also found that J5 lags and overheats with the gripper
-(below).
+**In short:** in Gazebo `tcp` ends within 0.1 mm and 0.08° of every goal. On the arm the FK of
+the measured joints puts it 6 mm from the goal on average, with 2° of orientation error. The
+ruler gave about 1 to 2 cm, a **preliminary, improvised measurement** (see "How to use these
+numbers" below). The arm run also found that J5 lags and overheats with the gripper.
 
 ## What the model is
 
@@ -31,8 +31,8 @@ of orientation error. The arm run also found that J5 lags and overheats with the
 In Gazebo the joint zeros do not matter: the simulated arm is built from the same URDF, so its
 zeros are the model's by construction. On the arm a wrong zero shows in the external
 measurement only, not in the FK of the joints (both the goal and the reading go through the same
-zero). If J2's zero is off, as #201 suspected, the external column shows it and the FK column
-does not: evidence for #245.
+zero). Only an external measurement precise enough to see a degree at a joint could show it;
+the improvised one of #250 is not (see "How to use these numbers").
 
 The speed does not change where a goal ends in Gazebo (the joints end at the goal), so the
 Gazebo run at 0.3 stays the reference. **On the arm the run used scaling 0.5 (7.5°/s)**, set
@@ -162,14 +162,15 @@ It is the reference for the arm: on the arm each joint keeps a rest error after 
 
 | | Position | Orientation |
 |---|---|---|
-| Error reported | **External: ruler or caliper**, in `g_base` | FK of the measured joints |
-| Shown next to it | FK of the measured joints | |
+| The result | FK of the measured joints | FK of the measured joints |
+| Shown next to it | External: ruler, in `g_base` (preliminary, see "How to use these numbers") | |
 
 The FK is the same as in Gazebo (`/compute_fk` of `/joint_states` averaged over 1 s, 3 s after
-OK). It sees only the joint error: where each servo stopped against where MoveIt sent it. The
+OK). It sees only the joint error: where each servo stopped against where MoveIt sent it. An
 external measurement also sees what the model gets wrong: link lengths, the factory joint zeros
-(#201), the `tcp` offset, which is still an estimate from the mesh (#200). The two position
-columns side by side show how much of the error is which.
+(#201), the `tcp` offset, which is still an estimate from the mesh (#200). With an external
+measurement precise enough, the two position columns side by side would show how much of the
+error is which; the improvised one of #250 cannot (see "How to use these numbers").
 
 **Orientation from the FK, not measured.** With a ruler or a caliper the orientation cannot be
 read to better than a few degrees, more than the 0.5 to 2.7° rest error per joint it should
@@ -227,12 +228,10 @@ python3 tools/correct_readings.py --goals goals.yaml --unreliable G14 \
 ```
 
 **G14 has no external measurement.** It is at the side of the base, 30 mm from the sheet's
-edge, where the square is hard to place. It was measured twice and the two readings disagree
-by 40 mm in y and 50 mm in z (y 100 then 60, z 60 then 110 at the tip), the second with the
-values typed in the wrong order. The arm itself went to the same place both times: the FK of
-the joints gives y 141.0 and 141.3 mm, z 67.2 and 64.4 mm. A reading error, not the arm's:
-`--unreliable G14` leaves its external reading out, its FK columns stay. Both rows are in the
-readings file.
+edge, where this method cannot give a reliable reading. Its two readings disagree by 40 to
+50 mm, while the FK of the joints puts the arm at the same place both times (y 141.0 and
+141.3 mm, z 67.2 and 64.4 mm). A limit of the method, not of the arm: `--unreliable G14` leaves
+its external reading out, its FK columns stay. Both rows are in the readings file.
 
 ### Uncertainty
 
@@ -342,28 +341,34 @@ data/2026-12-10_arm.csv`:
 | **Mean** |  |  | 0.1 | 0.06 | 14.3 | 6.3 | 2.08 |
 | **Max** |  |  | 0.1 | 0.08 | 21.8 | 11.6 | 3.05 |
 
+**How to use these numbers**
+
+- **The FK columns are the result.** They come from the joints the servos report and the model:
+  where each joint stopped against where it was sent.
+- **The ruler column is a preliminary estimate**, from an improvised method (a grid sheet and a
+  ruler, readings in 5 mm steps, the sheet's alignment and the repeatability not measured,
+  about ±5 to 10 mm). Use it for the order of magnitude only: the arm ends about 1 to 2 cm from
+  the goal by an external measurement.
+- **Do not use the ruler column, goal by goal or axis by axis, as evidence of a model error or
+  to calibrate anything**: not the joint zeros (#245), not the `tcp` offset, not the frame.
+  Its differences to the FK reach at least 19 mm (G09: 20.8 against 2.0 mm), more than its
+  estimated ±5 to 10 mm: with this method they cannot be split between the model and the
+  measurement.
+- **The external measurement is to be redone with a better method** (a measured frame, a
+  repeatability test, a pointer at `tcp`). Until then, this column stays preliminary.
+
 **Findings**
 
-- **On the arm, `tcp` ends 14 mm from the goal on average by the ruler, 22 mm at most** (9
-  goals, G14 left out). In Gazebo: 0.1 mm. The planning is not the cause: the error comes from
-  the arm and the model.
-- **The FK of the measured joints gives 6 mm on average, 12 mm at most, and 2.1° (max 3.1°) of
-  orientation.** That is the part of the error from the servos alone, where each joint stopped
-  against where it was sent: the 0.5 to 2.7° rest error per joint of #33, here up to 3° on the
-  tool. The rest, about 8 mm on average between the two columns, is the model (the factory
-  joint zeros of #201, the `tcp` offset estimated from the mesh) together with the ±5 mm of the
-  measurement.
+- **The FK of the measured joints puts `tcp` 6 mm from the goal on average, 12 mm at most,
+  with 2.1° (max 3.1°) of orientation error.** In Gazebo: 0.1 mm. The planning is not the
+  cause: the servos stop where they stop, the 0.5 to 2.7° rest error per joint of #33, here up
+  to 3° on the tool.
+- **The ruler gives the same order of magnitude:** 14 mm on average, 22 mm at most (9 goals,
+  G14 left out), within its ±5 to 10 mm. With this method the difference to the FK cannot be
+  split between the model and the measurement.
 - **The arm sags where it is stretched out.** G03, G05 and G11, the `forward` goals farthest
-  from J2, end 8 to 10 mm low by the FK and 5 to 15 mm low by the ruler. Gravity on J2 and J3,
-  seen by both methods.
-- **y is read 10 to 23 mm to the right of the FK on four goals** (G01, G03, G09, G18), about 0
-  on the others. That fits neither a pure measurement offset nor a pure J1 zero error; a
-  rotated sheet or a J1 zero off by a degree or two would give some of it. Worth a look in #245,
-  with a measurement that does not depend on a sheet.
-- **The three goals of #53:** G15 2 mm and G20 14 mm by the ruler (4 and 3 mm by the FK); G14
-  8 mm by the FK, no ruler reading (above).
-- **Within the measurement's ±5 to 10 mm**, the ruler column says "about 1 to 2 cm" more than
-  it gives each goal to the millimetre.
+  from J2, end 8 to 10 mm low by the FK. The ruler shows them low too.
+- **The three goals of #53:** G15 4 mm, G20 3 mm and G14 8 mm by the FK.
 
 **Found on the way (for other issues):**
 
@@ -410,10 +415,11 @@ the gripper between them.
   `tcp` to 70 mm above the bench, the fingertips a little lower.
 - **Nobody near the arm while it moves.** Measure only after the runner asks for the
   measurement: the arm has stopped and is holding.
-- **Do not start other ros2 commands while the supervisor is active** (`ros2 topic echo`,
-  `ros2 lifecycle get`, ...): a ros2 process starting next to an active supervisor can halt the
-  arm by itself (bringup README, #128). That is why the runner starts first and waits for the
-  activation, and closes the gripper itself. RViz is already running and can be used.
+- **ros2 commands while the supervisor is active.** With the arm still, `topic echo`,
+  `lifecycle get`, `node list` and the recorder halted it 0 times in 39 starts on CycloneDDS
+  (#259). While it moves only `ros2 action send_goal` was measured (#142, 0 pauses in 26), so
+  start other ros2 commands only while the arm holds. The runner starts first, waits for the
+  activation and closes the gripper itself.
 - **Heat.** Holding a pose heats the servos. `thermal_park` moves the arm to its rest pose at
   63 degC, with no collision check and maybe with someone measuring at it; the driver cuts the
   torque at 65 and a stretched arm drops. The runner prints the temperatures after every goal and

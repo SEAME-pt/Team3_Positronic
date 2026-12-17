@@ -48,9 +48,10 @@ containers, the only folder that outlives them. It is in .gitignore, and `make n
 it alone on the Jetson. --dry-run prints the folder and the command and records nothing.
 
 A topic that nobody publishes yet is still recorded once it appears: start the recording before
-or after the launch, but before the supervisor is activated: a ros2 process starting next to an
-active supervisor can halt the arm by itself. The goals MoveIt sends are actions, which `ros2 bag`
-does not record in Jazzy; what arm_controller does with them is on its state topic.
+the supervisor is activated, so that the bag has the activation. On CycloneDDS this recorder
+and other ros2 commands started next to an active supervisor halted the still arm 0 times in
+39 starts (#259). The goals MoveIt sends are actions, which `ros2 bag` does not record in Jazzy;
+what arm_controller does with them is on its state topic.
 """
 
 import argparse

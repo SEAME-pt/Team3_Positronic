@@ -36,8 +36,9 @@ blind exactly then.
 
 Every request is asynchronous, one at a time. A halt never stops half way; a failed resume
 becomes a halt. Activation is refused during a halt, after a halt on a dead link (below),
-without a heartbeat, or without the controller manager. Each rule is a unit test of
-`SupervisorLogic`.
+while `/controller_manager/activity` shows a command controller active (#291: run `~/stop`
+again to switch it off), without a heartbeat, or without the controller manager. A cleanup is
+refused during a halt (#291). Each rule is a unit test of `SupervisorLogic` or of the node.
 
 **A halt on a dead link** (#202). The driver's stop cannot leave the port, its deactivate
 fails and the hardware component ends UNCONFIGURED. It sends nothing to the arm, so the halt

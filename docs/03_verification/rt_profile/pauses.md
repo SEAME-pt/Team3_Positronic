@@ -19,7 +19,7 @@ process per goal). The 10 messages are not late, they are never published: the b
 | CPU, memory, I/O (vmstat), wall clock (reference clock at 10 ms) | clean in every run, no thread waits for CPU |
 | Wi-Fi, DDS over the network | not the cause: same pauses with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` (run X1) |
 | The serial link and the arm | not the cause: same pauses with `backend:=fake` (run X2) |
-| Discovery of a new DDS participant alone | not the cause: 25 participants came and went, no goal, 0 pauses (run C1) |
+| Discovery of a new DDS participant alone | not tested: `run124.sh` starts the ros2 daemon first (`ros2 topic list`), so each `ros2 node list` of run C1 asked the daemon and no participant joined. On CycloneDDS see #259 |
 | Goals from one persistent node, no new endpoints (run C2) | **0 pauses in 27 goals**: the trigger is the new action client of each CLI process, not the goal itself |
 | Fast DDS asynchronous publishing (run M1) | does not help: 7 pauses in 24 goals, the writer blocks before the send |
 | CycloneDDS instead of Fast DDS (run M2) | **0 pauses in 26 goals**, same CLI goals: the block is inside Fast DDS |
@@ -29,7 +29,7 @@ process per goal). The 10 messages are not late, they are never published: the b
 Same recipe in every run: driver up, `rt_record.py` keeps every `/joint_states` message
 (arrival time, cycle stamp), a reference process writes the monotonic and wall clock every
 10 ms, `vmstat 1`, `thread_sampler.py` reads `/proc/<pid>/task/*/stat` of `ros2_control_node`
-every ~17 ms. 10 min each, then a goal or a participant every ~23 s. Pause = cycle stamp gap
+every ~17 ms. 10 min each, then a goal or a `ros2 node list` every ~23 s. Pause = cycle stamp gap
 above 100 ms.
 
 Runs are named by the question they answer: R reproduces the pause, X excludes a cause, C finds the
@@ -41,7 +41,7 @@ trigger, D measures the damage to the system, M tries another middleware.
 | R2 16:16 | serial, arm | open | same | 25 | 6 | 333 to 334 ms |
 | X1 18:28 | serial, arm | localhost | same | 26 | 3 | 333 ms |
 | X2 19:06 | fake | localhost | same | 26 | 5 | 333 to 335 ms |
-| C1 19:20 | fake | localhost | a throwaway participant (`ros2 node list`), no goal | 0 | 0 | |
+| C1 19:20 | fake | localhost | `ros2 node list` through the ros2 daemon: no new participant, no goal | 0 | 0 | |
 | C2 19:32 | fake | localhost | T2 goal from one persistent node (`goals_node.py`) | 27 | 0 | |
 | D1 19:43 | fake | localhost | same as X2, `/dynamic_joint_states` recorded too | 26 | 3 | 333 ms |
 | M1 20:12 | fake | localhost, Fast DDS `ASYNCHRONOUS` publish mode | same as X2 | 24 | 7 | 267 to 333 ms |
@@ -77,17 +77,17 @@ are idle. The time goes inside the `publish()` call of the broadcaster's thread.
 
 ## What triggers it
 
-Run C1 rules out participant discovery by itself. Run X2 rules out the serial link. What
-remains, common to R1, R2, X1 and X2, is the goal: a new action client (5 endpoints: goal,
+Run X2 rules out the serial link. Run C1 does not rule out participant discovery by itself:
+its `ros2 node list` went through the ros2 daemon (see the table). What remains, common to R1,
+R2, X1 and X2, is the goal: a new action client (5 endpoints: goal,
 cancel and result services, feedback and status topics) matched by the action server of
 `arm_controller`, and the goal accepted and executed, both within the same second.
 Run C2 separates the two: 27 goals from one node whose action client exists from the start,
 0 pauses. **The trigger is the new action client**: when a `ros2 action send_goal` process
 appears, the action server of `arm_controller` matches its five endpoints, and while Fast DDS
 does that matching inside the driver process a `publish()` of the broadcaster can wait on it
-for about 300 ms. A throwaway participant without action endpoints (run C1) does not do it, and
-the 5 endpoints of the CLI's own node (rosout, parameters) are the same in C1, so what costs
-is the matching against the action server, not any discovery.
+for about 300 ms. Whether a new participant without action endpoints does it too was not
+tested here, since run C1 created none.
 
 Why only 1 to 7 goals in 24 to 26: the match happens once per new client, and only a `publish()`
 that falls inside that window waits. The window is a few hundred ms in a 23 s cycle.
@@ -148,7 +148,7 @@ same CLI goals on `rmw_cyclonedds_cpp`: **0 pauses, max stamp period 40.9 ms in 
 |---|---|
 | `tools/thread_sampler.py` | per-thread state, wchan and run time of one process from `/proc`, every ~17 ms |
 | `tools/pauses_124.py` | finds the pauses in the run folders, prints what happened around each one, draws the figure (`--figure`) |
-| `tools/bench/run124.sh` | the runs: variant A (goals through the CLI: R1, R2, X1, X2, D1, M1, M2), G (throwaway participants, no goal: C1), H (goals from one node: C2) |
+| `tools/bench/run124.sh` | the runs: variant A (goals through the CLI: R1, R2, X1, X2, D1, M1, M2), G (`ros2 node list` in a loop, no goal: C1), H (goals from one node: C2) |
 | `tools/bench/goals_node.py` | the persistent action client of run C2 |
 | `tools/bench/moveit_142.sh` | #142: MoveIt in Gazebo on the RMW of the environment, the cases of `positronic_mission/README.md` whose result does not depend on timing by hand, one summary line per case |
 

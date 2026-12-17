@@ -13,9 +13,10 @@ Files:
 - `positronic_description/urdf/positronic_gazebo.urdf.xacro` (in the description package): includes
   the arm URDF and adds the `ros2_control` tag (6 joints, position command and state) and the
   Gazebo plugin. The Gazebo launch reads it from there.
-- `config/ros2_controllers.yaml`: controller_manager at 100 Hz, `joint_state_broadcaster` and
-  `arm_controller` (a `JointTrajectoryController`). Same file on the real arm: the hardware
-  plugin is in the xacro, not here.
+- `config/ros2_controllers.yaml`: the Gazebo controllers. controller_manager at 30 Hz,
+  `joint_state_broadcaster`, `arm_controller` (a `JointTrajectoryController`) with the real
+  arm's tolerances, `gripper_action_controller`, and the position gain of `gz_ros_control`
+  (#261). The real arm uses `jetson_controllers.yaml`.
 - `config/safety_supervisor.yaml`: parameters of the safety supervisor in
   `supervised.launch.py` (#45); what each one does is in the `positronic_safety` README.
 - `rviz/mirror.rviz`: RViz config of the mirror launch: grid, robot model, TF, the wrist camera
@@ -33,7 +34,10 @@ Files:
 
 ## Arm in Gazebo
 
-In the dev container (`make build`, then `make shell`):
+In the dev container (`make build`, then `make ROS_DOMAIN_ID=18 shell`, or
+`export ROS_DOMAIN_ID=18` in the shell, the editor's terminal too), never on 17: 17 is the real
+arm's domain, and Gazebo has the arm's controller manager, `/arm_controller/follow_joint_trajectory`
+and `/joint_states`, so a goal for the simulation would also reach the arm. The launch refuses 17.
 
 ```bash
 source install/setup.bash
@@ -301,9 +305,10 @@ warning, rather than publish a wrong `camera_info`.
 ## Recording a session
 
 Every arm session is recorded with the same script, so each PR has its evidence and module 2
-has data (#128). Start it in its own terminal, before or after the launch but before the
-supervisor is activated: a ros2 process starting next to an active supervisor can halt the arm
-by itself:
+has data (#128). Start it in its own terminal, before the supervisor is activated, so that the
+bag has the activation. On CycloneDDS, ros2 commands started next to an active supervisor
+halted the still arm 0 times in 39 starts on the Jetson and a laptop, the recorder included, see
+[ros2_command_halt](../../docs/03_verification/ros2_command_halt/README.md) (#259):
 
 ```bash
 ros2 run positronic_bringup record_session.py --issue 134 --who rui \

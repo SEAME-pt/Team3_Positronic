@@ -3,7 +3,9 @@
 - Enter the docker container `docker exec -it <container_name> bash`
 - `make build` and `source install/setup.bash`
 - Source every terminal
-- Set `export ROS_DOMAIN_ID=<number>` in every terminal, so teammates' nodes don't interfere.
+- Set `export ROS_DOMAIN_ID=<number>` in every terminal, never 17 (the default of `make shell` and
+  the real arm's domain): on 17 a goal for Gazebo also reaches the arm. Gazebo refuses to start
+  on 17.
 - If RViz fails to open (it crashes with exit code -6), fix the display:
 ```
 - Host machine:
@@ -214,8 +216,14 @@ ros2 service call /mission/reset positronic_interfaces/srv/StateTrigger "{}"
 - This sends a signal to the emergency stop service
 `ros2 service call /mission/stop positronic_interfaces/srv/StateTrigger "{}"`
 
-- This resets the node to IDLE state after an ERROR or STOPPED
+- This resets the node to IDLE state after an ERROR or STOPPED. Refused until the stopped
+  goal's thread has ended, just after its result: try again
 `ros2 service call /mission/reset positronic_interfaces/srv/StateTrigger "{}"`
+
+- If move_group has not ended a stopped goal 5 s after the stop, every later goal fails. On the
+  arm, halt with `/safety_supervisor/stop` first (a goal move_group still holds can run once it
+  frees up). Then restart move_group, then the mission node process (cleanup and configure
+  do not clear this).
 
 ---
 

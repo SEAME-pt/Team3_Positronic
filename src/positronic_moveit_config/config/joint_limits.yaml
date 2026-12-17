@@ -1,25 +1,27 @@
-# Scaling 1.0 (#232): the speed is set by max_velocity below, measured on the arm at 15°/s with
-# an object of 49.6 g in the gripper (docs/03_verification/moveit_speed). The mission node passes
-# no scaling of its own, so its goals use these values.
+# Scaling 1.0 (#232): the speed is set by max_velocity below, per joint (#261). The mission node
+# passes no scaling of its own, so its goals use these values.
 default_velocity_scaling_factor: 1.0
 default_acceleration_scaling_factor: 1.0
 
-# 0.26 rad/s (15°/s) and 2.0 rad/s² per joint (#232). One block per joint, so a joint can get its
-# own value when a new load or new gains are measured.
+# Measured on the arm with a 23 g object, on the use case and on single-joint moves (#261,
+# docs/03_verification/j5_under_load): each joint's worst lag stays at least 1 deg under its path
+# tolerance in jetson_controllers.yaml (J5 for tilts up to 45 deg from down). 2.0 rad/s² on every
+# joint (#232). Pilz PTP uses the lowest max_velocity for every joint, so its moves run at 15°/s.
+# Changing a value: measure it with the load first (README of #261).
 joint_limits:
   joint2_to_joint1:
     has_velocity_limits: true
-    max_velocity: 0.26
+    max_velocity: 0.436
     has_acceleration_limits: true
     max_acceleration: 2.0
   joint3_to_joint2:
     has_velocity_limits: true
-    max_velocity: 0.26
+    max_velocity: 0.349
     has_acceleration_limits: true
     max_acceleration: 2.0
   joint4_to_joint3:
     has_velocity_limits: true
-    max_velocity: 0.26
+    max_velocity: 0.349
     has_acceleration_limits: true
     max_acceleration: 2.0
   joint5_to_joint4:
@@ -34,7 +36,7 @@ joint_limits:
     max_acceleration: 2.0
   joint6output_to_joint6:
     has_velocity_limits: true
-    max_velocity: 0.26
+    max_velocity: 0.436
     has_acceleration_limits: true
     max_acceleration: 2.0
   gripper_controller: &gripper_limits

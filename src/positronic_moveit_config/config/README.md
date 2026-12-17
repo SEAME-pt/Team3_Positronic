@@ -20,7 +20,7 @@ Everything `move_group.launch.py` loads into MoveIt for the myCobot 280 JN. The 
 | :--- | :--- | :--- |
 | `positronic.srdf` | Semantic robot description | Defines the `arm` chain from `g_base` to `tcp` (the point between the fingertips, so pose goals place the grasp point), the `gripper` group with its mimic joints, the `gripper_ee` end effector attached at `tcp`, the `home`/`ready`/`rest`/`open`/`closed` states and the collision-disable pairs. |
 | `kinematics.yaml` | Inverse kinematics | Configures the KDL plugin for `arm` with a 0.005 search resolution, 0.05 s timeout and three attempts. |
-| `joint_limits.yaml` | Planning limits | Caps every arm joint at 0.26 rad/s (15°/s) and 2.0 rad/s², one block per joint, with velocity and acceleration scaling 1.0 (#232). The gripper joints get limits too (1.0 rad/s, 2.0 rad/s²) so time parameterisation can run. |
+| `joint_limits.yaml` | Planning limits | Caps each arm joint at its own speed, measured with a load (#261): joints 1 and 6 at 0.436 rad/s (25°/s), 2 and 3 at 0.349 (20°/s), 4 and 5 at 0.26 (15°/s), all at 2.0 rad/s², with velocity and acceleration scaling 1.0 (#232). The gripper joints get limits too (1.0 rad/s, 2.0 rad/s²) so time parameterisation can run. |
 | `ompl_planning.yaml` | OMPL pipeline | RRTConnect as the default planner and RRTstar as the alternative for `arm`, with time-optimal parameterisation on the result. |
 | `moveit_controllers.yaml` | Controller mapping | Maps `arm_controller` to `FollowJointTrajectory` and `gripper_action_controller` to a `GripperCommand` action. |
 | `moveit.rviz` | RViz2 layout | Opens the grid, the robot model, the TF frames and the MotionPlanning panel. |

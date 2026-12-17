@@ -329,7 +329,8 @@ activate: the trials of 3 and 4 December had the factory gains. The hottest serv
 2. The driver starts on the Jetson with the supervisor inactive. The mission node is configured
    and active: without its heartbeat the supervisor refuses to activate.
 3. The fault script starts and waits for the supervisor. It starts first because a ros2 process
-   starting next to the supervisor can halt the arm by itself.
+   starting next to the supervisor could halt the arm by itself on Fast DDS. On CycloneDDS it
+   did not in 39 starts (#259).
 4. `ros2 lifecycle set /safety_supervisor activate`, from the laptop.
 5. The script asks "Bench clear, one person at the plug?" and waits for Enter. Then it moves J1,
    injects the fault and prints its lines.

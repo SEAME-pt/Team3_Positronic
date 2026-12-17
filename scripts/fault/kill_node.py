@@ -27,7 +27,7 @@ Faults 2 and 5 of #52, and the driver of #236: a node killed (kill -9) while the
 Run it where NODE runs, from /ws, in the same container: it needs the node's pid. On the
 Jetson, with supervised.launch.py running in `make nano-shell`: `make nano-sync` from the
 laptop, then `docker exec -it positronic-arm bash` there. Start it BEFORE activating the
-supervisor: a ros2 process starting on the Jetson can halt the arm by itself. See common.py.
+supervisor: the script waits for it. See common.py.
 
 mission_node       (laptop) Its heartbeat stops and the supervisor halts the arm
                    (HEARTBEAT_LOST).

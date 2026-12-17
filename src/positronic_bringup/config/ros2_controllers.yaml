@@ -28,29 +28,37 @@ arm_controller:
     # Position only: the arm firmware gives no velocity (get_servo_speeds would cost a second serial read).
     state_interfaces:
       - position
-    # Tolerances (#33). The constraints below are copied from jetson_controllers.yaml,
-    # which was verified by issue #33.
+    # Tolerances: the same as jetson_controllers.yaml (#33, per joint from #261).
     constraints:
       goal_time: 1.0
       joint2_to_joint1:
-        trajectory: 0.087
+        trajectory: 0.105
         goal: 0.070
       joint3_to_joint2:
-        trajectory: 0.087
+        trajectory: 0.105
         goal: 0.070
       joint4_to_joint3:
-        trajectory: 0.087
+        trajectory: 0.105
         goal: 0.070
       joint5_to_joint4:
         trajectory: 0.122
         goal: 0.070
       joint6_to_joint5:
-        trajectory: 0.087
+        trajectory: 0.122
         goal: 0.070
       joint6output_to_joint6:
-        trajectory: 0.087
+        trajectory: 0.105
         goal: 0.070
 
 gripper_action_controller:
   ros__parameters:
     joint: gripper_controller
+
+# Gazebo's position interface commands velocity = gain x update_rate x (target - position), so
+# the joints follow with a lag of about 1 / (gain x 30 Hz), 10 to 20 % more than measured. With
+# the default gain 0.1 joint 1 lagged 0.30 s (9.0 deg at 30 deg/s), over the tolerances above.
+# With 0.2 it lagged 0.14 s (3.4 deg at 25 deg/s); the arm with a load lagged 0.18 s (4.41 deg,
+# #261). It applies to the gripper joint too; no gripper move was run with 0.2.
+gz_ros_control:
+  ros__parameters:
+    position_proportional_gain: 0.2

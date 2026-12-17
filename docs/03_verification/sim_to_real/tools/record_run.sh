@@ -31,6 +31,8 @@
 #   pre-check is send_goals.py --plan-only, the folder is <goal>_<world>_<n>, run_info.txt gets
 #   the goal, the goals.yaml sha256 and the planner, and the commit falls back to
 #   POSITRONIC_COMMIT when there is no .git. Without --goal nothing changes.
+# Follow-up prompt (#261):
+#   send_goals.py now needs --platform to move: pass gazebo for sim and arm for real.
 set -euo pipefail
 
 TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -55,8 +57,8 @@ esac
 WORLD="$1"
 RUN="$2"
 case "${WORLD}" in
-  sim) EXPECTED_DOMAIN=18 ;;
-  real) EXPECTED_DOMAIN=17 ;;
+  sim) EXPECTED_DOMAIN=18; PLATFORM=gazebo ;;
+  real) EXPECTED_DOMAIN=17; PLATFORM=arm ;;
   *) usage ;;
 esac
 [[ "${RUN}" =~ ^[0-9]+$ ]] || usage
@@ -72,7 +74,7 @@ fi
 if [ -n "${GOAL}" ]; then
   OUT_DIR="${RUNS_DIR:-${REPO_DIR}/runs}/${GOAL}_${WORLD}_${RUN}"
   SENDER=(ros2 run positronic_moveit_config send_goals.py --goals "${GOALS_FILE}"
-          --goal "${GOAL}")
+          --goal "${GOAL}" --platform "${PLATFORM}")
 else
   OUT_DIR="${RUNS_DIR:-${REPO_DIR}/runs}/${WORLD}_${RUN}"
   SENDER=(python3 "${TOOLS_DIR}/run_trajectory.py")

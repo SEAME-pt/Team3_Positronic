@@ -30,12 +30,14 @@
 # #124: 10 minutes of the driver with something arriving every ~23 s. Run inside the Jetson
 # container with driver.launch.py already up (serial or fake backend):
 #   bash run124.sh A    T0, then a T2 goal per `ros2 action send_goal` process: reproduces the pause
-#   bash run124.sh G    no goal, a throwaway participant (`ros2 node list`) every 23 s
+#   bash run124.sh G    no goal, a `ros2 node list` every 23 s (through the daemon that the
+#                       `ros2 topic list` check below starts)
 #   bash run124.sh H    T2 goals from one persistent node (goals_node.py)
 # A and H MOVE THE ARM on the serial backend (joints 1 and 2, 20 deg at 5 deg/s): bench clear,
 # two people, hand on the plug, arm powered and holding near the start pose of T0_to_start.
-# A stops at the first goal that does not end SUCCEEDED. Output in $OUT (default
-# /ws/log/rt/124_<variant>_<time>), read with: python3 tools/pauses_124.py $OUT
+# A and H stop at the first goal that does not end SUCCEEDED, H cancels it first on a timeout.
+# Output in $OUT (default /ws/log/rt/124_<variant>_<time>), read with:
+# python3 tools/pauses_124.py $OUT
 
 set -uo pipefail
 V=${1:?variant A, G or H}; DUR=${2:-600}
@@ -73,8 +75,15 @@ case "$V" in
        n=$((n+1)); echo "participant $n start $(date +%s.%N)" >> "$OUT/churn.txt"
        ros2 node list > /dev/null 2>&1; sleep 23
      done ;;
+  # In the background and in pids, so a kill of this script reaches it through cleanup and it
+  # cancels the running goal (in the foreground the trap would wait for the 10 minutes).
   H) python3 "$HERE/goals_node.py" --trajectory "$TR/T2.yaml" --period 23 --duration "$DUR" \
-       --log "$OUT/goals.txt" > "$OUT/goals_out.txt" 2>&1 ;;
+       --log "$OUT/goals.txt" > "$OUT/goals_out.txt" 2>&1 & gpid=$!; pids+=("$gpid")
+     wait "$gpid"; rc=$?
+     # A signal to this script ends wait with 128+n while goals_node still cancels: wait again.
+     while kill -0 "$gpid" 2>/dev/null; do wait "$gpid"; rc=$?; done
+     [ "$rc" -eq 0 ] \
+       || echo "goals_node.py stopped early (exit $rc): $(tail -n 2 "$OUT/goals_out.txt" | tr '\n' ' ')" ;;
   *) echo "unknown variant $V"; exit 1 ;;
 esac
 sleep 20
