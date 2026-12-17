@@ -364,3 +364,12 @@ def test_log_row_writes_the_header_once(tmp_path):
     assert lines[1].split(',')[-1] == '2.50'
     assert lines[2].split(',')[1:4] == ['lock', 'activate', '2']
     assert lines[2].split(',')[-1] == '0.40'
+
+def test_watch_halt_after_the_watch_does_not_count():
+    """Check a halt just after watch_s does not mark the try as halted."""
+    watch = tc.ActivateWatch(watch_s=3.0)
+    watch.on_mode(tc.MODE_STOPPED, 0.0)
+    watch.on_pose(pose(0.0), 0.5)
+    watch.on_mode(tc.MODE_RESUMING, 1.0)
+    watch.on_mode(tc.MODE_HALTING, 4.01)
+    assert not watch.halted

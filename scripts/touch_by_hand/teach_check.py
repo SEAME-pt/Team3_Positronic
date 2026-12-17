@@ -215,7 +215,8 @@ class ActivateWatch:
         if self.activated_at is None:
             if mode != MODE_STOPPED:
                 self.activated_at = now_s
-        elif mode in (MODE_STOPPED, MODE_HALTING):
+        elif (mode in (MODE_STOPPED, MODE_HALTING)
+              and now_s - self.activated_at <= self.watch_s):
             self.halted = True
 
     def on_pose(self, degrees, now_s):

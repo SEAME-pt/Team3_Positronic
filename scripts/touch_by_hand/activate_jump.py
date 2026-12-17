@@ -51,8 +51,9 @@ A try, on the Jetson (`make nano-shell` in each terminal, from /ws, ROS_DOMAIN_I
 people: one with two hands on the links (never on the camera, its mount or the gripper), one at
 the plug.
 
- 1. Driver stopped. Arm at rest, locked. Release the servos (damped), move the arm by hand, put
-    it back at rest and hold it there:
+ 1. Driver stopped. Arm at the start pose near home (not at rest: J3 is near its limit there,
+    see the README), locked. Release the servos (damped), move the arm by hand, put it back at
+    the start pose and hold it there:
         python3 -c "from pymycobot import MyCobot280; \
             m = MyCobot280('/dev/ttyTHS1', 1000000); m.release_all_servos(); m.close()"
  2. Terminal 1, the driver, started only now, after the release. A driver that was running
