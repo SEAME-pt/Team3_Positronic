@@ -5,7 +5,10 @@ Launch files and the controllers config:
 - `launch/gazebo.launch.py`: the arm in Gazebo Harmonic with ros2_control (#26).
 - `launch/mirror.launch.py`: the real arm mirrored in RViz on a laptop (#24).
 - `launch/driver.launch.py`: the real arm driver on the Jetson (#23).
-- `launch/supervised.launch.py`: the driver under the safety supervisor (#45).
+- `launch/supervised.launch.py`: the driver under the safety supervisor (#45); the Jetson's boot
+  service runs it (#304).
+- `launch/mission.launch.py`: the mission node on the laptop, unconfigured; `laptop.launch.py` of
+  `positronic_moveit_config` includes it and activates it (#304).
 - `launch/camera.launch.py`: the real wrist camera on the Jetson, on the Gazebo topics (#138).
 
 Files:
@@ -174,6 +177,9 @@ On the arm, activating the supervisor powers the servos on (they hold their pose
 `arm_controller` take goals: do it with the bench clear, one person at the arm with a hand on
 the power switch. The procedure of the fault-injection tests is in
 `docs/03_verification/safety_supervisor/`.
+
+On the arm you don't start it by hand: the Jetson's boot service runs it, and a run is
+`make launch`, then `make activate` (`docs/build.md`, "A run on the real arm").
 
 `driver.launch.py` alone still starts everything active, with no supervisor: for bench tests
 only.
