@@ -22,6 +22,10 @@
 #   mission that went away cannot block the idle park. A goal or a trajectory of someone else
 #   during the park (not the park's own trajectory coming back) makes the deadline's error say
 #   it replaced the park.
+# Follow-up prompt (#261, stop at the end of the park):
+#   The stop comes only once the trajectory's time is over (_end_s) and the arm is at the rest
+#   pose: the tests that reach the rest pose run the check at _end_s, not one second after
+#   the park went out.
 
 """Drive the idle park of the real ThermalPark node, without spinning it."""
 
@@ -200,7 +204,7 @@ def test_the_node_parks_after_idle_park_s(make_node):
     assert list(node.sent[0].points[0].positions)[2] == pytest.approx(MOD.REST_POSITIONS[2])
     # At the rest pose: the stop, and the line the issue asks for.
     _with_joints(node, list(node._targets))
-    _at(node, 61.0)
+    _at(node, node._end_s)
     assert node._targets is None
     assert any('parked after 60 s without goals' in text for _, text in node.log.lines)
     # No second park without a motion.
@@ -407,7 +411,7 @@ def test_the_parking_flag_is_up_during_the_park_only(make_node):
     assert node.parking == [True]
     # At the rest pose: the flag goes down with the stop.
     _with_joints(node, list(node._targets))
-    _at(node, 62.0)
+    _at(node, node._end_s)
     assert node.parking == [True, False]
 
 
@@ -421,7 +425,7 @@ def test_with_a_supervisor_the_flag_comes_down_after_the_halt(make_node):
     _at(node, 0.0)
     _at(node, 60.0)
     _with_joints(node, list(node._targets))
-    _at(node, 61.0)
+    _at(node, node._end_s)
     # At the rest pose, the stop is on its way: still parking until the supervisor answers.
     assert node._targets is None
     assert node.parking == [True]

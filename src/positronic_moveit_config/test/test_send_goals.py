@@ -24,6 +24,12 @@
 #   reading and one servo with none send nothing); in Gazebo a run goes on without a reading
 #   but not with a hot one, and Gazebo on domain 17 is refused. A run from a start ends with a
 #   line saying the arm may be in a loaded pose, also when a move fails.
+#   Then: from the new rest pose (J3 at -147.04 deg, 2.96 deg from its limit) a plan whose J3
+#   moves away from the limit, or stays, is accepted; one whose J3 goes on towards -149 deg is
+#   refused; a plan whose first point is clear and a later one enters the margin is refused.
+#   Then (review): mirror it at the upper limit (2 deg under it: away accepted, 1 deg nearer
+#   refused); a point equal to its start inside the margin is accepted, 1e-6 nearer or past the
+#   limit refused.
 """
 Check send_goals.py: what it refuses, what it asks MoveIt for, and what it runs.
 
@@ -312,6 +318,52 @@ def test_check_plan_margin_applies_after_the_first_point(script, limits):
     start = [near] + [0.0] * 5
     assert script.check_plan(trajectory(start, GOAL_JOINTS), GOAL_JOINTS, limits) == []
     assert script.check_plan(trajectory([0.0] * 6, start), start, limits) != []
+
+
+REST_J3 = -147.04 * DEG  # J3 of the rest pose (#261): 2.96 deg from its -150 deg limit
+
+
+def test_check_plan_from_inside_the_margin_moving_away_or_staying(script, limits):
+    start = [0.0, 0.0, REST_J3, 0.0, 0.0, 0.0]
+    away = [0.0, 0.0, -130 * DEG, 0.0, 0.0, 0.0]
+    plan = trajectory(start, away)
+    # Point 1 (-142.8 deg) is still inside the 10 deg margin: accepted, further from the limit.
+    assert script.check_plan(plan, away, limits) == []
+    still = [10 * DEG, 0.0, REST_J3, 0.0, 0.0, 0.0]
+    assert script.check_plan(trajectory(start, still), still, limits) == []
+
+
+def test_check_plan_from_inside_the_margin_towards_the_limit_is_refused(script, limits):
+    start = [0.0, 0.0, REST_J3, 0.0, 0.0, 0.0]
+    nearer = [0.0, 0.0, -149 * DEG, 0.0, 0.0, 0.0]
+    problems = script.check_plan(trajectory(start, nearer), nearer, limits)
+    assert problems != []
+    assert all('joint4_to_joint3' in problem for problem in problems)
+
+
+def test_check_plan_from_inside_the_upper_margin_moving_away_or_nearer(script, limits):
+    upper = limits['joint2_to_joint1'][1]
+    start = [upper - 2 * DEG] + [0.0] * 5
+    away = [upper - 5 * DEG] + [0.0] * 5
+    assert script.check_plan(trajectory(start, away), away, limits) == []
+    nearer = [upper - 1 * DEG] + [0.0] * 5
+    assert script.check_plan(trajectory(start, nearer), nearer, limits) != []
+
+
+def test_check_joints_inside_the_margin_at_the_start_or_just_nearer(script, limits):
+    lower = limits['joint4_to_joint3'][0]
+    start = [0.0, 0.0, lower + 5 * DEG, 0.0, 0.0, 0.0]
+    assert script.check_joints(start, limits, 'point 1', start=start) == []
+    nearer = [0.0, 0.0, start[2] - 1e-6, 0.0, 0.0, 0.0]
+    assert script.check_joints(nearer, limits, 'point 1', start=start) != []
+    past = [0.0, 0.0, lower - 1 * DEG, 0.0, 0.0, 0.0]
+    assert script.check_joints(past, limits, 'point 1', start=start) != []
+
+
+def test_check_plan_into_the_margin_from_a_clear_start_is_refused(script, limits):
+    start = [0.0, 0.0, -100 * DEG, 0.0, 0.0, 0.0]
+    into = [0.0, 0.0, -145 * DEG, 0.0, 0.0, 0.0]
+    assert script.check_plan(trajectory(start, into), into, limits) != []
 
 
 # --- requests, report, digest -------------------------------------------------------------------

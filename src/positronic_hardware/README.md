@@ -9,8 +9,8 @@ a `position` (rad) and a `velocity` (rad/s) state interface. It takes a `positio
 firmware speed (#32), after checking them against the joint limits of the URDF (#34): a
 command past a limit, NaN or with the wrong joint count is refused and the arm halts.
 Deactivating the component stops the arm and holds it; activating it powers the servos on and
-resumes (#36). A servo at 65 degC stops the arm and powers its servos off (see Servo
-over-temperature). Before that, at 63 degC, `thermal_park.py` (in `positronic_bringup`, started
+resumes (#36). A servo at 70 degC stops the arm and powers its servos off (see Servo
+over-temperature). Before that, at 65 degC, `thermal_park.py` (in `positronic_bringup`, started
 by `driver.launch.py`) sends the arm to a rest pose (straight to `arm_controller`, no collision check), then has
 the safety supervisor stop it.
 
@@ -154,8 +154,7 @@ work around it. It stops the arm and cuts its power.
   than 3 s takes the place of a send instead, which goes out next turn: a motion, or a controller
   that keeps writing, with a broken poll cannot hide a hot servo, and is read every 3 s. One
   request costs about one `get_angles`. A reading with a value outside 1 to 99 degC is ignored.
-- **The cut.** A servo at or above `servo_temp_limit_c` (65 degC; 60 until the park at 63 degC
-  came) for 1 s (`HOT_FOR`): the first
+- **The cut.** A servo at or above `servo_temp_limit_c` (70 degC) for 1 s (`HOT_FOR`): the first
   reading at the limit starts the clock, one at the limit 1 s later trips it (about 30 polls while
   sends go out, two requests 1 s apart when none does, up to 2 x 3 s with a broken poll and a
   controller that writes: about 1 degC at the 0.2 degC/s of a loaded J4). Each servo has its own
@@ -170,12 +169,12 @@ work around it. It stops the arm and cuts its power.
   It works with the component inactive too: a halted arm still holds its pose, and holding heats
   the servos as well.
 - **The arm goes limp.** `power_off` cuts the torque: J2 and J3 drop under the arm's own weight
-  if it is stretched out. Chosen on purpose: at 65 degC holding the pose would keep heating the
+  if it is stretched out. Chosen on purpose: at 70 degC holding the pose would keep heating the
   servos. After the cut `get_angles` gets no reply (see `positronic_protocol`), so the link goes
   silent too.
 - **What the plugin does.** The next `read()` latches `driver/fault_code` = 3
   (`FaultCode::OVERHEAT`, the interface of the link timeout, so the supervisor (#45) sees it
-  the same way), logs `Servo overheated: joint '...' at .. degC (limit 65 degC). The arm was
+  the same way), logs `Servo overheated: joint '...' at .. degC (limit 70 degC). The arm was
   stopped and its servos powered off ...` and returns ERROR: the controllers on the component
   are deactivated and `on_error()` takes it to UNCONFIGURED, as after a refused command (#34).
   The code stays on the interface through `on_error` and a new `configure`; only an `activate`
@@ -187,9 +186,9 @@ work around it. It stops the arm and cuts its power.
 - **Coming back.** Let the arm cool, power it on again (with the driver stopped,
   `MyCobot280(...).power_on()`, holding the arm, or a power cycle), then configure and activate.
   `on_activate` waits up to 2 s for a first reading and refuses an arm that never reports its
-  temperature, or one with a servo within 5 degC of the limit (60 degC by default).
-- **Testing it.** `servo_temp_limit_c` can only be lowered (30 to 65). Launching with a limit
-  at least 6 degC above the hottest servo's reading (`on_activate` refuses less) cuts the arm
+  temperature, or one with a servo within 10 degC of the limit (60 degC by default).
+- **Testing it.** `servo_temp_limit_c` can only be lowered (30 to 70). Launching with a limit
+  at least 11 degC above the hottest servo's reading (`on_activate` refuses less) cuts the arm
   1 s (`HOT_FOR`) after a servo warms past it. On 24 Nov 2026 the folded arm with the gripper,
   J4 raised 5 deg so it pushed against the load, took J4 from 39 to 51 degC in 110 s.
 
@@ -304,7 +303,7 @@ says which one.
 | `moving_period_ms`      | `33`           | 20 to 100            | One serial turn after a `send_angles`: a `get_angles` (with `pose_from_poll`, only when the poll gave no pose), the send and the wait for the Atom's sync-write (#150), about 27 ms. 33 is one control period at 30 Hz: 10 minutes on the arm with no stall (`docs/03_verification/write_sweep`). At most half the 200 ms link timeout (#35), so one lost reply never trips it |
 | `pose_from_poll`        | `true`         | `true`, `false`      | The pose from the Atom's own poll of the servos, published when its sync-write closes, and the send right after the controller's `write()` (#170); the runs on the arm are in `docs/03_verification/write_sweep`. `false` is the #150 turn: a `get_angles` every turn, the period from the thread's clock |
 | `echo_timeout_ms`       | `60`           | 20 to 80             | Longest wait after a `send_angles` for the Atom's sync-write to the servos, which ends the turn's wait (#150). The sync-write ends 19 ms after the send at p50, 28 at p99, once 54. At 60, two lost replies after it come to ~196 ms at worst with their 8 ms drains, under the 200 ms link timeout (#35); at 80 they trip it. Until #150 every send was followed by a fixed wait, `send_settle_ms`; `SerialTiming::send_settle` (30 ms) is now only the wait after the gripper's `set_gripper_value`. |
-| `servo_temp_limit_c`    | `65`           | 30 to 65             | A servo at or above this temperature for 1 s stops the arm and powers it off. Only lower, to test the cut |
+| `servo_temp_limit_c`    | `70`           | 30 to 70             | A servo at or above this temperature for 1 s stops the arm and powers it off. Only lower, to test the cut |
 | `tracking_error_deg`    | `8`            | 1 to 45              | Degrees a joint may be from the last target on the wire before the time counts (#103). Keep it wider than the controller's trajectory tolerance (6 to 7 deg per joint, #261), so the controller aborts first |
 | `tracking_error_ms`     | `300`          | 50 to 5000           | Milliseconds a joint may stay over `tracking_error_deg`, while active, before fault 2: the arm did not follow the command (#103) |
 | `supervisor_timeout_ms` | `500`          | 0 to 5000            | Dead-man check (#136): no heartbeat from the safety supervisor for this long, while active, is fault 4. 0 turns the check off. See Dead-man check |
@@ -458,7 +457,7 @@ The component is not a ROS node: its state changes with
 | `on_init`   | Checks the joints, reads the joint limits from the URDF (#34), checks the parameters. With `supervisor_timeout_ms` above 0, subscribes to the supervisor's heartbeat, and fails if the component has no ROS node to do it with (#136). With `servo_gains_file` set, reads and checks it, and fails with the reason (the joint, the key, the range) if it is refused (#160). |
 | `on_configure` | Drops a backend left over from an earlier error, then creates a new one. `serial` opens and locks the port and starts the thread; fails if the port cannot be opened. States are set to NaN ("unknown"). |
 | `read()` (inactive or active) | Publishes position and velocity once the arm has answered, with the age of that pose in `driver/pose_age_s` (#120); until then the states stay NaN. Once the serial thread has cut the arm for an overheat, latches `driver/fault_code` = 3 and returns ERROR (see Servo over-temperature); while active, temperatures stale for 10 s halt the arm and return ERROR. While active, a link silent for over 200 ms latches `driver/fault_code` = 1 and stops the arm (#35). While active, a joint further than `tracking_error_deg` from its target for `tracking_error_ms` latches `driver/fault_code` = 2 and stops the arm (#103). While active, no heartbeat from the supervisor for `supervisor_timeout_ms` latches `driver/fault_code` = 4, stops the arm and returns ERROR (#136). The temperatures are checked first, so an overheat is not reported as the link timeout that its power off causes. Publishes the latched fault code every cycle. |
-| `on_activate` | First waits up to `supervisor_timeout_ms` for a heartbeat from the supervisor and fails without one (#136). Then waits up to 1 s for the arm's first reply and fails if none comes ("Is it powered and on /dev/ttyTHS1?"). Then refuses an arm that stands outside its joint limits (#34). Then waits up to 2 s for the first servo temperatures and refuses an arm that does not report them or has a servo within 5 degC of `servo_temp_limit_c`. Then, with `servo_gains_file` set, reads the gain registers of every joint in the file, writes the ones that differ and reads each write back, within 5 s (#160, see Servo gains); refuses to activate if a servo does not answer, a write is not acknowledged, a value does not stick or the time runs out, and logs the INFO line "Servo gains: N already set, M written" otherwise. Then sends fresh mode 1 and `power_on`, so the servos hold their pose, and fails if the `power_on` was not acknowledged within 300 ms; a missing fresh mode ack is logged with the INFO line "Fresh mode 1 before power_on: N sent, M acknowledged since configure" (#133), not fatal. Every command starts at the measured pose: the first thing a controller sees is "stay where you are". Refuses a link that went silent since the first reply (#35). The only place a latched fault is cleared. |
+| `on_activate` | First waits up to `supervisor_timeout_ms` for a heartbeat from the supervisor and fails without one (#136). Then waits up to 1 s for the arm's first reply and fails if none comes ("Is it powered and on /dev/ttyTHS1?"). Then refuses an arm that stands outside its joint limits (#34). Then waits up to 2 s for the first servo temperatures and refuses an arm that does not report them or has a servo within 10 degC of `servo_temp_limit_c`. Then, with `servo_gains_file` set, reads the gain registers of every joint in the file, writes the ones that differ and reads each write back, within 5 s (#160, see Servo gains); refuses to activate if a servo does not answer, a write is not acknowledged, a value does not stick or the time runs out, and logs the INFO line "Servo gains: N already set, M written" otherwise. Then sends fresh mode 1 and `power_on`, so the servos hold their pose, and fails if the `power_on` was not acknowledged within 300 ms; a missing fresh mode ack is logged with the INFO line "Fresh mode 1 before power_on: N sent, M acknowledged since configure" (#133), not fatal. Every command starts at the measured pose: the first thing a controller sees is "stay where you are". Refuses a link that went silent since the first reply (#35). The only place a latched fault is cleared. |
 | `write()` (active only) | Checks the six commands against the joint limits (#34); a bad one is not sent, the arm gets a stop and `write()` returns ERROR. Otherwise hands the newest command to the serial thread. Returns at once when the component is not active, so no command reaches the arm while inactive, and also while a fault is latched (#35). |
 | `on_deactivate` | Sends a stop: the arm halts where it is, and the serial thread holds every target until the next activate. Returns ERROR if the arm did not acknowledge the stop within 300 ms (#103): the thread keeps resending it meanwhile, but a component that cannot confirm the arm stopped must not stay active. |
 | `on_error` | Reached from any transition that returned ERROR, and from a `write()` that returned ERROR, on the control loop. Asks the serial thread for a stop without waiting, keeps the backend alive (it holds every target and keeps reading the pose) and takes the component to UNCONFIGURED, so `configure` and `activate` bring it back. It never joins the thread on the control loop. |

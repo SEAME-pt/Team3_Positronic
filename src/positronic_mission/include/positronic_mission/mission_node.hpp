@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -39,11 +40,13 @@
 #include "rclcpp_action/server_goal_handle.hpp"
 #include "rclcpp_action/types.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
+#include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/bool.hpp"
 
 #include "positronic_interfaces/action/go_to_pose.hpp"
 #include "positronic_interfaces/msg/heartbeat.hpp"
 #include "positronic_interfaces/srv/state_trigger.hpp"
+#include "positronic_mission/joint_states_watch.hpp"
 #include "positronic_mission/motion_backend.hpp"
 #include "positronic_mission/pose_validation.hpp"
 
@@ -150,6 +153,17 @@ private:
   // it ends. Latched on thermal_park's side, so a node configured mid-park learns it at once.
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr parking_sub_{nullptr};
   std::atomic<bool> parking_{false};
+
+  // Warns in the log when /joint_states stops arriving from the Jetson (#311). The
+  // subscription writes the time, the 1 s timer reads it: an atomic, as they may run on two
+  // threads; 0 until the first message. The subscription lives from on_activate to
+  // on_deactivate; the timer is created in on_configure and runs while active.
+  void check_joint_states();
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_states_sub_{nullptr};
+  std::atomic<JointStatesWatch::Clock::rep> joint_states_last_{0};
+  std::optional<JointStatesWatch> joint_states_watch_;
+  JointStatesWatch::Clock::duration joint_states_limit_{};
+  rclcpp::TimerBase::SharedPtr joint_states_timer_{nullptr};
 };
 }  // namespace positronic_mission
 
