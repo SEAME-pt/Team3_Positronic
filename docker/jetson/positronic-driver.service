@@ -48,6 +48,11 @@ ExecStartPre=-/bin/sh -c '\
     echo "iw failed: power saving still on for the link that is up"; failed=1; fi; \
   if [ "$$failed" = "0" ]; then echo "Wi-Fi power saving off on wlan0 (profile $$c)"; fi; \
   exit $$failed'
+# The arm's serial port is root:tty 620 at boot, so the driver can't open it ("Permission
+# denied", ros2_control_node aborts). The arm image's desktop login opens it up ("Config TTY"
+# autostart: sudo chmod 777), but ~5 s after this unit starts. So open it here, before the
+# container. Read and write is all a serial port needs.
+ExecStartPre=/bin/chmod 0666 /dev/ttyTHS1
 # Runs in the foreground (no -d) so systemd supervises the real process.
 # --rm and no --restart: systemd is the only supervisor.
 # --init: forwards SIGTERM to the process, so `docker stop` ends it at once.

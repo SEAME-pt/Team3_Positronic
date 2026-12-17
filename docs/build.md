@@ -234,6 +234,10 @@ joined later without restarting the unit keeps that default (on): run
 `sudo systemctl restart positronic-driver` after joining it. If `wlan0` has no active connection
 the step is skipped and the container starts anyway; `journalctl -u positronic-driver` says why.
 
+**Serial port.** At boot `/dev/ttyTHS1` is `root:tty 620` and the driver can't open it. The arm
+image's desktop login opens it up (the "Config TTY" autostart), but a few seconds after the
+service starts, so the unit runs `chmod 0666 /dev/ttyTHS1` first.
+
 ```bash
 ssh nano iw dev wlan0 get power_save                                 # Power save: off
 ssh nano nmcli -g 802-11-wireless.powersave connection show SEAME    # disable (= 2)
@@ -308,6 +312,7 @@ Put per-machine values in `.env` (copy `.env.example`), or override one run with
 | `make tidy-changed` says `git failed` | In a git worktree, git can't run in the dev container: use `make tidy-strict` |
 | `positronic-driver` shows `failed` | `ssh nano journalctl -u positronic-driver -n 50`. Usual causes: image missing (`make nano-image`), no build yet (`make nano-deploy`), serial port missing |
 | `make status` says `No status from /safety_supervisor in 10 s` | The Jetson's side isn't up: `ssh nano systemctl status positronic-driver`. Stopped by `make nano-shell`? `ssh -t nano sudo systemctl start positronic-driver` |
+| Temperatures never show after a boot, the log says `Cannot open /dev/ttyTHS1: Permission denied` | The unit on the Jetson is older than the serial port step: `make nano-service` |
 | `make activate` says `Refused` | The reason is in `ssh nano journalctl -u positronic-driver -n 20`. "No mission heartbeat": run `make launch` and wait for `mission_node configured: activating it` |
 | `make launch`: the mission node logs `MoveIt not available, staying inactive` | move_group wasn't up yet: `ros2 lifecycle set /mission_node activate` in `make shell` |
 | `make launch` or `make doctor` warns about the `dev image` | `git pull`, then `make image` |
