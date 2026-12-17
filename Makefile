@@ -246,12 +246,16 @@ NANO_SERVICE := positronic-driver
 NANO_DEPLOY := positronic/deploy
 
 # The service has no copy of the repo, so the CycloneDDS file and the seccomp profile go to
-# /etc/positronic/ with it.
+# /etc/positronic/ with it. nvgetty (NVIDIA's serial console) runs a getty on /dev/ttyTHS1, the
+# arm's port: ~10 s after the driver opens it at boot, the getty exits and hangs the port up, and
+# every write of the driver fails from then on (the first activate is refused). Disabled. (Not
+# masked: the arm image keeps its unit in /etc/systemd/system, where mask cannot go.)
 nano-service: ## Install or update the boot service on the Jetson (asks for the Jetson sudo password)
 	scp docker/jetson/$(NANO_SERVICE).service docker/cyclonedds.xml docker/jetson/seccomp.json $(NANO):/tmp/
 	ssh -t $(NANO) 'sudo install -m 644 /tmp/$(NANO_SERVICE).service /etc/systemd/system/ \
 	  && sudo install -D -m 644 /tmp/cyclonedds.xml /etc/positronic/cyclonedds.xml \
 	  && sudo install -D -m 644 /tmp/seccomp.json /etc/positronic/seccomp.json \
+	  && sudo systemctl disable --now nvgetty \
 	  && sudo systemctl daemon-reload \
 	  && sudo systemctl enable $(NANO_SERVICE) \
 	  && sudo systemctl restart $(NANO_SERVICE) \

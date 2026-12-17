@@ -236,7 +236,10 @@ the step is skipped and the container starts anyway; `journalctl -u positronic-d
 
 **Serial port.** At boot `/dev/ttyTHS1` is `root:tty 620` and the driver can't open it. The arm
 image's desktop login opens it up (the "Config TTY" autostart), but a few seconds after the
-service starts, so the unit runs `chmod 0666 /dev/ttyTHS1` first.
+service starts, so the unit runs `chmod 0666 /dev/ttyTHS1` first. `make nano-service` also disables `nvgetty`,
+NVIDIA's serial console: it runs a getty on the same port, and when that getty exits (~10 s after
+the driver opened the port at boot) it hangs the port up, so every write of the driver fails and
+the first `make activate` is refused with `The arm stopped answering`.
 
 ```bash
 ssh nano iw dev wlan0 get power_save                                 # Power save: off
@@ -313,6 +316,7 @@ Put per-machine values in `.env` (copy `.env.example`), or override one run with
 | `positronic-driver` shows `failed` | `ssh nano journalctl -u positronic-driver -n 50`. Usual causes: image missing (`make nano-image`), no build yet (`make nano-deploy`), serial port missing |
 | `make status` says `No status from /safety_supervisor in 10 s` | The Jetson's side isn't up: `ssh nano systemctl status positronic-driver`. Stopped by `make nano-shell`? `ssh -t nano sudo systemctl start positronic-driver` |
 | Temperatures never show after a boot, the log says `Cannot open /dev/ttyTHS1: Permission denied` | The unit on the Jetson is older than the serial port step: `make nano-service` |
+| The first `make activate` after a power cut is refused: `The arm stopped answering on /dev/ttyTHS1` | `nvgetty` is still enabled on the Jetson (`ssh nano systemctl is-enabled nvgetty`): `make nano-service` |
 | `make activate` says `Refused` | The reason is in `ssh nano journalctl -u positronic-driver -n 20`. "No mission heartbeat": run `make launch` and wait for `mission_node configured: activating it` |
 | `make launch`: the mission node logs `MoveIt not available, staying inactive` | move_group wasn't up yet: `ros2 lifecycle set /mission_node activate` in `make shell` |
 | `make launch` or `make doctor` warns about the `dev image` | `git pull`, then `make image` |
