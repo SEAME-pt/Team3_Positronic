@@ -6,9 +6,9 @@
 # pymycobot, no MoveIt/Gazebo/RViz). Build it on the Jetson with `make nano-image` BEFORE
 # installing this unit, or the service fails to start (it stops retrying after 5 attempts).
 #
-# For now the container runs a placeholder that only keeps it alive, so ROS 2 is reachable
-# and the serial port is mapped. The driver's launch command replaces it when the driver
-# exists (#21-#23); the driver must then come up inactive (lifecycle) after boot.
+# The container runs supervised.launch.py (#304), inactive until `make activate` (#45), from the
+# build `make nano-deploy` writes to /home/er/positronic/deploy (NANO_DEPLOY in the Makefile).
+# Before the first `make nano-deploy` that folder does not exist and the service fails to start.
 
 [Unit]
 Description=Positronic driver container (ROS 2 Jazzy)
@@ -48,7 +48,7 @@ ExecStartPre=-/bin/sh -c '\
 # Runs in the foreground (no -d) so systemd supervises the real process.
 # --rm and no --restart: systemd is the only supervisor.
 # --init: forwards SIGTERM to the process, so `docker stop` ends it at once.
-# Its own name, not positronic-arm, so `make nano-shell` keeps working.
+# Its own name, not positronic-arm, the container of `make nano-shell`.
 # ROS_DOMAIN_ID must be the same on every machine that talks to the arm, or they can't see
 # each other. 17 is also set in the Makefile (ROS_DOMAIN_ID ?= 17), compose.yaml and
 # .devcontainer/devcontainer.json: change all four together. It's repeated here because
@@ -69,8 +69,11 @@ ExecStart=/usr/bin/docker run --rm --init --name positronic-driver \
   --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all \
   --security-opt seccomp=/etc/positronic/seccomp.json \
   --device /dev/ttyTHS1 \
+  --mount type=bind,src=/home/er/positronic/deploy,dst=/ws,readonly \
   positronic-runtime:nano \
-  bash -c 'source /opt/ros/jazzy/setup.bash && exec sleep infinity'
+  bash -c 'source /opt/ros/jazzy/setup.bash && source /ws/install/setup.bash \
+    && echo "Build of commit $$(cat /ws/COMMIT)" \
+    && exec ros2 launch positronic_bringup supervised.launch.py'
 ExecStop=/usr/bin/docker stop -t 10 positronic-driver
 Restart=on-failure
 RestartSec=5

@@ -43,7 +43,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import LifecycleNode
 from moveit_configs_utils import MoveItConfigsBuilder
 import yaml
 
@@ -85,9 +85,12 @@ def launch_setup(context, *args, **kwargs):
     )
     config = build_moveit_config()
 
-    mission_node = Node(
+    # A LifecycleNode, so laptop.launch.py can send it ChangeState events.
+    mission_node = LifecycleNode(
         package='positronic_mission',
         executable='mission_node',
+        name='mission_node',
+        namespace='',
         output='screen',
         parameters=[
             config.robot_description,
