@@ -9,6 +9,7 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
@@ -21,6 +22,7 @@ find_package(moveit_msgs REQUIRED)
 set(dependencies
   rclcpp
   std_msgs
+  sensor_msgs
   rclcpp_lifecycle
   rclcpp_action
   rclcpp_components
@@ -53,6 +55,7 @@ add_library(mission_node_component SHARED
   src/pose_validation.cpp
   src/moveit_backend.cpp
   src/scene_check.cpp
+  src/joint_states_watch.cpp
 )
 
 target_include_directories(mission_node_component PUBLIC
@@ -82,7 +85,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_ros REQUIRED)
 
   foreach(test_name test_pose_validation test_goals test_lifecycle test_failures
-      test_moveit_backend test_scene_check)
+      test_moveit_backend test_scene_check test_joint_states_watch)
     ament_add_ros_isolated_gtest(${test_name} test/${test_name}.cpp)
     target_link_libraries(${test_name} mission_node_component)
     ament_target_dependencies(${test_name} ${dependencies})
