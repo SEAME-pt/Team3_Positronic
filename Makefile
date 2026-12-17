@@ -64,7 +64,7 @@ TIDY_BASE ?= origin/dev
 
 .DEFAULT_GOAL := help
 .PHONY: help image shell build test coverage format format-check tidy tidy-strict tidy-changed doctor clean fclean
-.PHONY: launch status activate stop
+.PHONY: launch status activate stop jog
 
 # Full output for make test and make format-check: "make test VERBOSE" or "make test VERBOSE=1".
 # Without =1, make reads VERBOSE as one more goal: it turns verbose on, and its rule does nothing.
@@ -167,6 +167,9 @@ activate: ## Print the status, then activate the safety supervisor: the arm may 
 # A software halt, not an e-stop. The answer only says the halt started; make status says when it ends.
 stop: ## Halt the arm through the safety supervisor's ~/stop, print its answer
 	$(RUN) bash -c '$(ROS_ENV); ros2 service call $(SUPERVISOR)/stop std_srvs/srv/Trigger'
+
+jog: ## Move the arm by typed points (go_to_point.py): goes to the jog zero first, Ctrl-C leaves without moving
+	$(RUN) bash -c '$(ROS_ENV); ros2 run positronic_moveit_config go_to_point.py'
 
 # ---------- Jetson (one shared machine, user er) ----------
 NANO          ?= nano

@@ -89,6 +89,7 @@ safety supervisor, both inactive. The arm holds still until a person runs `make 
 make build          # on your machine, once after a pull
 make launch         # move_group, the mission node and RViz; the mission node configures and activates by itself
 make activate       # second terminal: prints the status, then activates the safety supervisor. Now the arm may move
+make jog            # move it by typed points (go_to_point.py): goes to the jog zero first
 make status         # any time: the supervisor's state and mode, why it last stopped, whether the hardware stopped
 make stop           # halt the arm through the supervisor (a software halt, not an e-stop)
 ```
