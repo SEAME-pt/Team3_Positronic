@@ -29,6 +29,8 @@
 //   /joint_states while active, not after a deactivate, and again after an activate (counted
 //   in the ROS graph); and an inactive node writes no warning (the node's log lines are
 //   captured: one warning while active with a 1 ms limit, none in 1.5 s after the deactivate).
+//   And the subscription feeds the watch: with a 0.5 s limit, after the warning, messages
+//   published on /joint_states give the "arriving again" line.
 
 #include <gtest/gtest.h>
 #include <algorithm>
@@ -47,6 +49,7 @@
 #include "mission_fixture.hpp"
 #include "positronic_mission/joint_states_watch.hpp"
 #include "rcutils/logging.h"
+#include "sensor_msgs/msg/joint_state.hpp"
 
 using positronic_mission::JointStatesWatch;
 using positronic_mission::MissionNode;
@@ -273,6 +276,37 @@ TEST_F(MissionNodeTest, NoJointStatesWarningWhileInactive)
   std::this_thread::sleep_for(1500ms);
   EXPECT_EQ(LogCapture::count(warning), before);
 
+  executor_->remove_node(other->get_node_base_interface());
+  other->shutdown();
+}
+
+// The subscription feeds the watch: after a silence, messages arriving are reported.
+// EXPECT, not ASSERT, as in the test above.
+TEST_F(MissionNodeTest, JointStatesArrivingAgainIsLogged)
+{
+  auto other = make_node("mission_node_back", 0.5);
+  const LogCapture capture(other->get_logger().get_name());
+  executor_->add_node(other->get_node_base_interface());
+  auto pub_node = std::make_shared<rclcpp::Node>("joint_states_pub_back");
+  auto pub = pub_node->create_publisher<sensor_msgs::msg::JointState>(
+    "/joint_states", rclcpp::SensorDataQoS());
+  EXPECT_EQ(other->configure().id(), LifeState::PRIMARY_STATE_INACTIVE);
+  EXPECT_EQ(other->activate().id(), LifeState::PRIMARY_STATE_ACTIVE);
+
+  // Nothing is published yet: the first check, 1 s after the activate, is past the 0.5 s limit.
+  const auto warned = [] {
+      return LogCapture::count("No /joint_states") > 0;
+    };
+  EXPECT_TRUE(wait_until(warned, 3s));
+
+  // One message every 10 ms (wait_until's poll) until the next 1 s check sees them.
+  const auto back = [&pub] {
+      pub->publish(sensor_msgs::msg::JointState{});
+      return LogCapture::count("/joint_states arriving again") > 0;
+    };
+  EXPECT_TRUE(wait_until(back, 3s));
+
+  EXPECT_EQ(other->deactivate().id(), LifeState::PRIMARY_STATE_INACTIVE);
   executor_->remove_node(other->get_node_base_interface());
   other->shutdown();
 }
