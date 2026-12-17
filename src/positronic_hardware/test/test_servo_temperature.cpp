@@ -42,6 +42,12 @@
 // Follow-up prompt (cut at 65 degC):
 //   The default cut goes from 60 to 65 degC. The detector cases keep their readings around 60,
 //   now as an explicit 60 degC limit (LIMIT_60): they test the detector, not the default.
+//
+// Follow-up prompt (#261, cut at 70 degC):
+//   The default cut goes from 65 to 70 degC and the activation cool-down from 5 to 10 degC, so
+//   activation is still refused from 60 degC. Check the two constants, that with the default
+//   cut 59 degC activates and 60 does not, and that COOL (35 degC at most) is refused with a
+//   limit of 45 and activates with 46, which a cool-down of 5 would not tell apart.
 
 #include <gtest/gtest.h>
 
@@ -86,9 +92,9 @@ OverheatDetector::Clock::time_point at_ms(std::int64_t ms)
 
 TEST(ServoTemperature, Constants)
 {
-  EXPECT_EQ(SERVO_TEMP_LIMIT_C, 65);
+  EXPECT_EQ(SERVO_TEMP_LIMIT_C, 70);
   EXPECT_LT(MIN_SERVO_TEMP_LIMIT_C, SERVO_TEMP_LIMIT_C);
-  EXPECT_EQ(ACTIVATE_COOLDOWN_C, 5);
+  EXPECT_EQ(ACTIVATE_COOLDOWN_C, 10);
   EXPECT_EQ(HOT_FOR, std::chrono::milliseconds{1000});
 }
 
@@ -114,11 +120,15 @@ TEST(ServoTemperature, HottestServo)
 
 TEST(ServoTemperature, ActivationNeedsTheCoolDownMargin)
 {
-  EXPECT_TRUE(cool_enough_to_activate(ServoTemperatures{54, 30, 30, 30, 30, 30}, 60));
-  EXPECT_FALSE(cool_enough_to_activate(ServoTemperatures{30, 30, 30, 30, 30, 55}, 60));
+  // With the default cut, 59 degC activates and 60 does not.
+  EXPECT_TRUE(
+    cool_enough_to_activate(ServoTemperatures{59, 30, 30, 30, 30, 30}, SERVO_TEMP_LIMIT_C));
+  EXPECT_FALSE(
+    cool_enough_to_activate(ServoTemperatures{30, 30, 30, 30, 30, 60}, SERVO_TEMP_LIMIT_C));
   EXPECT_FALSE(cool_enough_to_activate(J3_AT_LIMIT, 60));
-  // With a lowered limit the margin moves with it.
-  EXPECT_FALSE(cool_enough_to_activate(COOL, 40));
+  // With a lowered limit the margin moves with it: COOL is at most 35 degC.
+  EXPECT_FALSE(cool_enough_to_activate(COOL, 45));
+  EXPECT_TRUE(cool_enough_to_activate(COOL, 46));
 }
 
 TEST(OverheatDetector, CoolReadingsNeverTrip)

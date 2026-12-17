@@ -41,7 +41,8 @@ case of `goals.yaml` (P, D, B, F) through the mission node, and single-joint Pil
   0.26 m), and for J5 only up to 45° from the gripper down. Turned sideways, J5 breaks the rule
   even at 10°/s.
 - The travel after a halt (#236) was not measured at these speeds with the load.
-- `thermal_park.py` parks at 0.3 of the lowest limit, 0.078 rad/s, as before.
+- `thermal_park.py` parked at 0.3 of the lowest limit, 0.078 rad/s, as before. Since #261 part 2 it
+  parks at 0.17 rad/s, measured on the arm (`src/positronic_bringup/README.md`).
 
 ## Revisit when
 

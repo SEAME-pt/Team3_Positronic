@@ -52,6 +52,9 @@
 //   servo_gains_file, the YAML of the servo gains written at activate: it reaches its field, it
 //   is empty by default and an empty value is accepted (the feature is off), it is in the list
 //   of known names, and the INFO line ends with it.
+// Follow-up prompt (#261):
+//   The default cut is 70 degC: servo_temp_limit_c accepts 70, refuses 71, and the INFO line
+//   says 70 degC.
 
 #include <gtest/gtest.h>
 
@@ -202,7 +205,7 @@ TEST(Parameters, TheEndsOfEveryRangeAreAccepted)
   EXPECT_TRUE(accepted(Parameters{{"echo_timeout_ms", "20"}}));
   EXPECT_TRUE(accepted(Parameters{{"echo_timeout_ms", "80"}}));
   EXPECT_TRUE(accepted(Parameters{{"servo_temp_limit_c", "30"}}));
-  EXPECT_TRUE(accepted(Parameters{{"servo_temp_limit_c", "65"}}));
+  EXPECT_TRUE(accepted(Parameters{{"servo_temp_limit_c", "70"}}));
   EXPECT_TRUE(accepted(Parameters{{"tracking_error_deg", "1"}}));
   EXPECT_TRUE(accepted(Parameters{{"tracking_error_deg", "45"}}));
   EXPECT_TRUE(accepted(Parameters{{"tracking_error_ms", "50"}}));
@@ -229,10 +232,10 @@ TEST(Parameters, OneStepOutsideARangeIsRefusedWithTheRange)
     "Parameter 'echo_timeout_ms' is '81'; use a whole number in [20, 80].");
   EXPECT_EQ(
     refusal("servo_temp_limit_c", "29"),
-    "Parameter 'servo_temp_limit_c' is '29'; use a whole number in [30, 65].");
+    "Parameter 'servo_temp_limit_c' is '29'; use a whole number in [30, 70].");
   EXPECT_EQ(
-    refusal("servo_temp_limit_c", "66"),
-    "Parameter 'servo_temp_limit_c' is '66'; use a whole number in [30, 65].");
+    refusal("servo_temp_limit_c", "71"),
+    "Parameter 'servo_temp_limit_c' is '71'; use a whole number in [30, 70].");
   EXPECT_EQ(
     refusal("tracking_error_deg", "0.9"),
     "Parameter 'tracking_error_deg' is '0.9'; use a number in [1, 45].");
@@ -351,7 +354,7 @@ TEST(Parameters, TheInfoLineHasEveryValue)
   EXPECT_EQ(
     describe(HardwareConfig{}),
     "Backend 'serial', port /dev/ttyTHS1 at 1000000 baud, velocity filter alpha 0.300, moving "
-    "period 33 ms, echo timeout 60 ms, pose from poll on, servo temperature limit 65 degC, "
+    "period 33 ms, echo timeout 60 ms, pose from poll on, servo temperature limit 70 degC, "
     "tracking error 8.0 deg for 300 ms, supervisor timeout 500 ms, load relief on, send speed 30, "
     "serial thread priority 45, servo_gains_file none.");
 }

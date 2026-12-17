@@ -70,7 +70,7 @@ GRIPPER_TOLERANCE_RAD = 0.02  # two firmware steps (0.0089 rad each, gripper_on_
 # The driver's status on /diagnostics (thermal_park.py reads the same keys).
 HARDWARE_ID = 'positronic_arm'
 TEMPERATURE_KEY_PREFIX = 'temperature_c/'
-# thermal_park.py parks the arm at 63 degC, the driver cuts the torque at 65. The run pauses
+# thermal_park.py parks the arm at 65 degC, the driver cuts the torque at 70. The run pauses
 # well before, so the park never moves the arm while someone measures at it.
 DEFAULT_MAX_TEMP_C = 55
 COOL_HINT_C = 45
@@ -535,7 +535,7 @@ def main(argv=None):
                              '(default: on)')
     parser.add_argument('--max-temp', type=int, default=DEFAULT_MAX_TEMP_C,
                         help='on the arm, pause before a goal while a servo is at this degC or '
-                             'more (default %(default)s; the thermal park is at 63)')
+                             'more, 30 to 64 (default %(default)s; the thermal park is at 65)')
     parser.add_argument('--start-only', action='store_true',
                         help='go to the start pose and hold there, write nothing: the first day, '
                              'to set the grid up and measure the uncertainty')
@@ -558,8 +558,8 @@ def main(argv=None):
         parser.error('--out is needed unless --dry-run or --start-only')
     if args.settle < 0 or args.average <= 0:
         parser.error('--settle must be >= 0 and --average > 0')
-    if not 30 <= args.max_temp <= 62:
-        parser.error('--max-temp must be 30 to 62 degC: the thermal park moves the arm at 63')
+    if not 30 <= args.max_temp <= 64:
+        parser.error('--max-temp must be 30 to 64 degC: the thermal park moves the arm at 65')
     if args.measure is None:
         args.measure = args.platform == 'arm'
     return run(args)

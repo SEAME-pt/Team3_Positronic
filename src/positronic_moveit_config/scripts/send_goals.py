@@ -32,6 +32,9 @@
 #   first and send nothing if one is at 55 degC or more; on the arm, also if any arm servo has
 #   none. Refuse --platform gazebo on domain 17, the arm's. When a run from a start ends, well
 #   or not, say the arm may be in a loaded pose.
+#   A plan from the new rest pose (J3 3 deg from its limit) was refused: a point less than
+#   10 deg inside a limit is now accepted when that joint is no nearer the limit than at the
+#   plan's first point.
 """
 Run the sim-to-real goals of #53 through MoveIt with Pilz PTP.
 
@@ -95,7 +98,8 @@ VELOCITY_SCALING = 1.0
 ACCELERATION_SCALING = 1.0
 PLANNING_TIME_S = 5.0
 
-LIMIT_MARGIN = math.radians(10.0)  # every point at least 10 deg inside the URDF limits (#37)
+# Every point at least 10 deg inside the URDF limits (#37), or no nearer than the first (#261).
+LIMIT_MARGIN = math.radians(10.0)
 ARM_MAX_SPEED = math.radians(15.0)  # 0.262 rad/s: joints 4 and 5 with a load (#33, #261)
 END_TOLERANCE = 1e-3  # rad, how far a plan's last point may be from the target
 JOINT_TOLERANCE = 1e-4  # rad, the goal constraint given to the planner
@@ -115,7 +119,7 @@ NS_PER_S = 1_000_000_000
 # The driver's status on /diagnostics (thermal_park.py and run_goals.py read the same keys).
 HARDWARE_ID = 'positronic_arm'
 TEMPERATURE_KEY_PREFIX = 'temperature_c/'
-# thermal_park.py parks the arm at 63 degC, the driver cuts the torque at 65: a run starts only
+# thermal_park.py parks the arm at 65 degC, the driver cuts the torque at 70: a run starts only
 # under run_goals.py's default limit, so the park never moves the arm during a measured move.
 MAX_TEMP_C = 55
 READ_TEMPS_S = 5.0  # the driver publishes its status about once a second
@@ -193,14 +197,29 @@ def urdf_arm_limits(urdf_text):
     return limits
 
 
-def check_joints(positions, limits, label, margin=LIMIT_MARGIN):
-    """Return problems for every position that is not finite or less than margin inside."""
+def no_nearer_the_limit(value, start, lower, upper, margin):
+    """Return True when `value`, within margin of a limit, is inside it, no nearer than start."""
+    if value < lower + margin:
+        return lower <= value and value >= start
+    return value <= upper and value <= start
+
+
+def check_joints(positions, limits, label, margin=LIMIT_MARGIN, start=None):
+    """
+    Return problems for every position that is not finite or less than margin inside.
+
+    With `start` (the plan's first point), a position less than margin inside is accepted when
+    it is inside the limits and no nearer that limit than its start: the arm moves away from the
+    limit or stays, as from the rest pose, J3 3 deg from its limit (#261).
+    """
     problems = []
-    for name, value in zip(ARM_JOINTS, positions):
+    for i, (name, value) in enumerate(zip(ARM_JOINTS, positions)):
         lower, upper = limits[name]
         if not math.isfinite(value):
             problems.append(f'{label} {name}: {value} is not a finite number')
-        elif not lower + margin <= value <= upper - margin:
+        elif lower + margin <= value <= upper - margin:
+            continue
+        elif start is None or not no_nearer_the_limit(value, start[i], lower, upper, margin):
             problems.append(
                 f'{label} {name}: {math.degrees(value):.1f} deg, allowed '
                 f'{math.degrees(lower + margin):.1f} to {math.degrees(upper - margin):.1f}')
@@ -219,7 +238,8 @@ def check_plan(trajectory, target, limits, max_speed=ARM_MAX_SPEED):
     It must name exactly the arm joints, have finite positions and velocities, increasing
     times, every point LIMIT_MARGIN inside the limits, no velocity above max_speed, and end
     within END_TOLERANCE of `target` (in ARM_JOINTS order). The first point is where the arm
-    already is, so it only has to be inside the limits, not LIMIT_MARGIN inside.
+    already is, so it only has to be inside the limits, not LIMIT_MARGIN inside; a later point
+    less than LIMIT_MARGIN inside is accepted only for joints no nearer the limit than there.
     """
     if not trajectory.points:
         return ['the plan has no points']
@@ -228,6 +248,7 @@ def check_plan(trajectory, target, limits, max_speed=ARM_MAX_SPEED):
     columns = [list(trajectory.joint_names).index(name) for name in ARM_JOINTS]
     problems = []
     previous = -1.0
+    first = None
     for i, point in enumerate(trajectory.points):
         label = f'point {i}'
         if len(point.positions) != len(columns) or len(point.velocities) != len(columns):
@@ -238,7 +259,11 @@ def check_plan(trajectory, target, limits, max_speed=ARM_MAX_SPEED):
             problems.append(f'{label}: time {time_s} s is not after {previous} s')
         previous = time_s
         positions = [point.positions[c] for c in columns]
-        problems += check_joints(positions, limits, label, margin=LIMIT_MARGIN if i else 0.0)
+        if i == 0:
+            first = positions
+            problems += check_joints(positions, limits, label, margin=0.0)
+        else:
+            problems += check_joints(positions, limits, label, start=first)
         for name, c in zip(ARM_JOINTS, columns):
             speed = point.velocities[c]
             if not math.isfinite(speed):

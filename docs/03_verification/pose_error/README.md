@@ -421,11 +421,12 @@ the gripper between them.
   start other ros2 commands only while the arm holds. The runner starts first, waits for the
   activation and closes the gripper itself.
 - **Heat.** Holding a pose heats the servos. `thermal_park` moves the arm to its rest pose at
-  63 degC, with no collision check and maybe with someone measuring at it; the driver cuts the
-  torque at 65 and a stretched arm drops. The runner prints the temperatures after every goal and
+  65 degC, with no collision check and maybe with someone measuring at it; the driver cuts the
+  torque at 70 and a stretched arm drops. The runner prints the temperatures after every goal and
   pauses before the next one while a servo is at 55 degC or more (`--max-temp`), or while no
   temperature reaches it. When hot: send the arm to `rest` from RViz (Goal State: rest, Plan &
-  Execute), wait until it is under 45 degC, then Enter. The next goal starts from S.
+  Execute), wait until it is under 45 degC, then Enter. The next goal starts from S. Since #261
+  `rest` is the folded park pose, the gripper on the sponge on the base: leave the sponge there.
 - **Pull the plug** on wrong motion: towards the bench or a person, or not stopping at the goal.
   Ctrl-C in the runner cancels the current goal; `/safety_supervisor/stop` halts the arm (it
   holds its pose).
