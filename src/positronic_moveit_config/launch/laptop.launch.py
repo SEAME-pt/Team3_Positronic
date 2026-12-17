@@ -15,21 +15,13 @@
 """
 Start the laptop side of a run on the real arm (#304): move_group, the mission node and RViz.
 
-The Jetson side (driver and safety supervisor, both inactive) starts at boot. This launch:
-
-- includes move_group.launch.py: move_group, the planning scene loader (#42) and RViz;
-- includes positronic_bringup's mission.launch.py: mission_node, unconfigured;
-- configures mission_node (the ChangeState waits for the node's service);
-- activates mission_node when that configure succeeds. Its heartbeat then reaches the
-  supervisor. A person's later deactivate of mission_node is left alone.
+Includes move_group.launch.py and positronic_bringup's mission.launch.py, configures mission_node,
+then activates it once that configure succeeds (a person's later deactivate is left alone).
 
 Nothing here can move the arm: it moves only after a person activates the safety supervisor
 (make activate, #45). The activate of mission_node asks move_group for 2 s: if move_group is not
 up by then the node stays inactive and logs "MoveIt not available"; then
 `ros2 lifecycle set /mission_node activate` tries again.
-
-Launch arguments: rviz (default true), use_sim_time (default false), planning_scene (default
-true), passed on to the two launches.
 """
 
 import os

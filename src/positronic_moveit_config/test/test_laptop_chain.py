@@ -47,9 +47,7 @@ import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
 
-# move_group loads in about 5 s on a laptop (it printed its ready line after 4-6 s in the runs of
-# #304), mission_node is active right after. 120 s: a loaded CI runner, with this test running
-# next to the others of make test.
+# move_group was ready after 4-6 s in the runs of #304; 120 s for a loaded CI runner.
 CHAIN_UP_S = 120.0
 # A halt or a resume takes well under a second on the fake arm (#45's tests); 15 s of margin.
 HALT_S = 15.0

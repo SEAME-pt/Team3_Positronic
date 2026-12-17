@@ -7,8 +7,7 @@
 #   positronic.image-inputs (compose.yaml, set by the Makefile). Runs on the host.
 #
 # Usage: scripts/image_check.sh [image] [ref]. Default positronic-dev:jazzy and origin/dev.
-# Prints one line, [ok] or [warn], and always exits 0: a stale image is worth knowing about, not
-# a reason to stop a run. origin/dev is the one of your last git fetch.
+# Always exits 0: a stale image is worth knowing about, not a reason to stop a run.
 set -u
 
 image="${1:-positronic-dev:${ROS_DISTRO:-jazzy}}"

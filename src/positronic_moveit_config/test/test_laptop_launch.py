@@ -99,18 +99,8 @@ def started_nodes(description):
     return nodes
 
 
-def test_includes_move_group_and_mission_launches(description):
-    """Check the two includes: move_group.launch.py and bringup's mission.launch.py."""
-    paths = sorted(include_path(include)
-                   for include in of_type(description, IncludeLaunchDescription))
-    assert [path.split(os.sep)[-3:] for path in paths] == [
-        ['positronic_bringup', 'launch', 'mission.launch.py'],
-        ['positronic_moveit_config', 'launch', 'move_group.launch.py'],
-    ]
-
-
 def test_starts_move_group_planning_scene_rviz_and_mission(description):
-    """Check the four nodes of a run: move_group, the scene loader, RViz, mission_node."""
+    """Check the four nodes the two includes start: move_group, scene loader, RViz, mission."""
     executables = sorted(node.node_executable for node in started_nodes(description))
     assert executables == ['mission_node', 'move_group', 'planning_scene.py', 'rviz2']
 

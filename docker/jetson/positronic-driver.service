@@ -6,12 +6,9 @@
 # pymycobot, no MoveIt/Gazebo/RViz). Build it on the Jetson with `make nano-image` BEFORE
 # installing this unit, or the service fails to start (it stops retrying after 5 attempts).
 #
-# The container runs supervised.launch.py (#304): the driver and the safety supervisor, both
-# inactive, so the arm does not move until a person runs `make activate` (#45). It runs the build
-# in /home/er/positronic/deploy (NANO_DEPLOY in the Makefile), which only `make nano-deploy`
-# writes: origin/dev, with its commit in COMMIT. Before the first `make nano-deploy` that folder
-# does not exist and the service fails to start. The serial port takes one user, so
-# `make nano-shell` stops this service first.
+# The container runs supervised.launch.py (#304), inactive until `make activate` (#45), from the
+# build `make nano-deploy` writes to /home/er/positronic/deploy (NANO_DEPLOY in the Makefile).
+# Before the first `make nano-deploy` that folder does not exist and the service fails to start.
 
 [Unit]
 Description=Positronic driver container (ROS 2 Jazzy)

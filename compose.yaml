@@ -10,8 +10,7 @@ services:
         ROS_DISTRO: ${ROS_DISTRO:-jazzy}
         USER_UID: ${USER_UID:-1000}
         USER_GID: ${USER_GID:-1000}
-      # Hash of docker/Dockerfile + docker/setup-user.sh, set by the Makefile (#304). make launch
-      # and make doctor compare it with origin/dev's. Empty when built outside make.
+      # Set by the Makefile, checked by scripts/image_check.sh. Empty when built outside make.
       labels:
         positronic.image-inputs: ${POSITRONIC_IMAGE_INPUTS:-}
     network_mode: host

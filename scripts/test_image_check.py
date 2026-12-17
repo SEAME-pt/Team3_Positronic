@@ -92,17 +92,13 @@ def test_same_files_as_origin_dev_is_ok(repo, tmp_path):
     assert '[ok]' in result.stdout
 
 
-def test_other_files_warn_and_do_not_block(repo, tmp_path):
-    """An image of another Dockerfile: warn, name the fix, exit 0."""
-    result = run(repo, tmp_path, label(inputs_hash(b'FROM other\n', SETUP_USER)))
+@pytest.mark.parametrize('dockerfile, setup_user', [
+    (b'FROM other\n', SETUP_USER), (DOCKERFILE, b'other')])
+def test_other_files_warn_and_do_not_block(repo, tmp_path, dockerfile, setup_user):
+    """An image of another Dockerfile or setup-user.sh: warn, name the fix, exit 0."""
+    result = run(repo, tmp_path, label(inputs_hash(dockerfile, setup_user)))
     assert result.returncode == 0
     assert '[warn]' in result.stdout and 'make image' in result.stdout
-
-
-def test_setup_user_counts_too(repo, tmp_path):
-    """Only setup-user.sh differs: still a warning."""
-    result = run(repo, tmp_path, label(inputs_hash(DOCKERFILE, b'other')))
-    assert '[warn]' in result.stdout
 
 
 def test_a_local_change_not_on_origin_dev_is_compared_with_origin_dev(repo, tmp_path):

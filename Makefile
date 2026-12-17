@@ -32,9 +32,8 @@ else
   RUN := $(COMPOSE) run --rm dev
 endif
 
-# Hash of what the dev image is built from: the files CI hashes for its image (docker/Dockerfile,
-# docker/setup-user.sh). compose.yaml writes it on the image as a label, so make launch and make
-# doctor can tell an image built from other files than origin/dev's (scripts/image_check.sh, #304).
+# Hash of the files CI hashes for its image; compose.yaml writes it on the image as a label, read by
+# scripts/image_check.sh.
 export POSITRONIC_IMAGE_INPUTS := $(shell cat docker/Dockerfile docker/setup-user.sh 2>/dev/null | sha256sum 2>/dev/null | cut -c1-16)
 # Only on the host: the dev container has no docker and, in a git worktree, no .git to read.
 IMAGE_CHECK = $(if $(wildcard /.dockerenv),:,bash scripts/image_check.sh)
@@ -140,9 +139,8 @@ fclean: clean ## Full clean: remove this project's containers, images and volume
 	@docker compose down --rmi local -v --remove-orphans
 
 # ---------- A run on the real arm (#304) ----------
-# The Jetson side starts at boot (positronic-driver.service): driver and safety supervisor, both
-# inactive. These targets only call the supervisor's services and topics, the same ones the dev
-# interface calls: they hold no logic of their own. The arm moves only after make activate (#45).
+# The Jetson side starts at boot, inactive. These targets only call the supervisor's services and
+# topics: they hold no logic of their own.
 SUPERVISOR := /safety_supervisor
 ROS_ENV := source install/setup.bash 2> /dev/null || { echo "No install/: run make build first"; exit 1; }
 
@@ -151,8 +149,6 @@ launch: ## Start the laptop side of a run on the real arm: move_group, mission n
 	@$(IMAGE_CHECK)
 	$(RUN) bash -c '$(ROS_ENV); ros2 launch positronic_moveit_config laptop.launch.py'
 
-# The latched ~/status (ros2 topic echo takes the publisher's QoS): mode, reason of the last halt,
-# fault code, hardware_stopped. The numbers are named in positronic_interfaces/msg/SafetyStatus.msg.
 # timeout: without a supervisor, echo --once would wait forever.
 SUPERVISOR_STATE = ros2 lifecycle get $(SUPERVISOR)
 SUPERVISOR_STATUS = timeout 10 ros2 topic echo --once $(SUPERVISOR)/status \
@@ -161,7 +157,6 @@ SUPERVISOR_STATUS = timeout 10 ros2 topic echo --once $(SUPERVISOR)/status \
 status: ## Print the safety supervisor's state, mode, last stop reason and whether the hardware stopped
 	$(RUN) bash -c '$(ROS_ENV); $(SUPERVISOR_STATE); $(SUPERVISOR_STATUS)'
 
-# The same command after any halt, a fault's too: the supervisor is INACTIVE again (#45).
 # ros2 lifecycle set exits 0 even when the node refuses, so its answer is read instead.
 activate: ## Print the status, then activate the safety supervisor: the arm may move
 	$(RUN) bash -c '$(ROS_ENV); $(SUPERVISOR_STATE); $(SUPERVISOR_STATUS); \
@@ -169,8 +164,7 @@ activate: ## Print the status, then activate the safety supervisor: the arm may 
 	  echo "$$answer" | grep -qx "Transitioning successful" || { \
 	    echo "Refused: the reason is in the supervisor log: ssh $(NANO) journalctl -u $(NANO_SERVICE) -n 20"; exit 1; }'
 
-# A software halt through the supervisor, not an e-stop. The answer only says the halt started;
-# make status says when it is over.
+# A software halt, not an e-stop. The answer only says the halt started; make status says when it ends.
 stop: ## Halt the arm through the safety supervisor's ~/stop, print its answer
 	$(RUN) bash -c '$(ROS_ENV); ros2 service call $(SUPERVISOR)/stop std_srvs/srv/Trigger'
 
@@ -193,7 +187,7 @@ export RMW_IMPLEMENTATION
 
 # --ulimit rtprio=99 as in docker/jetson/positronic-driver.service (#186): change both together.
 # The GPU (#270), same flags as the service, why: docs/03_verification/tensorrt_in_container.
-# $(call NANO_RUN_IN,<folder under ~>): the same container on another copy of the repo (nano-deploy).
+# $(call NANO_RUN_IN,<folder under ~>): the same container on another copy of the repo.
 NANO_RUN_IN = docker run --rm --network host --ipc host -e ROS_DOMAIN_ID=$(ROS_DOMAIN_ID) --ulimit rtprio=99 \
   -e RMW_IMPLEMENTATION=$(RMW_IMPLEMENTATION) -e CYCLONEDDS_URI=file:///ws/docker/cyclonedds.xml \
   --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all \
@@ -224,8 +218,7 @@ nano-packages: ## Print the packages the Jetson builds (CI reads this)
 NANO_CAMERA ?= /dev/video0
 NANO_CAMERA_ARGS = \$$([ -e $(NANO_CAMERA) ] && echo --device $(NANO_CAMERA) --group-add \$$(stat -c %g $(NANO_CAMERA)))
 
-# The boot service holds the serial port, which takes one user: stop it first (sudo). It stays
-# stopped until the next boot, make nano-deploy or sudo systemctl start positronic-driver.
+# The boot service holds the serial port, which takes one user.
 NANO_STOP_SERVICE = ssh -t $(NANO) 'if systemctl is-active --quiet $(NANO_SERVICE); then \
 	  echo "Stopping the boot service $(NANO_SERVICE): the serial port takes one user."; \
 	  echo "It starts again at the next boot, or: ssh -t $(NANO) sudo systemctl start $(NANO_SERVICE)"; \
@@ -241,16 +234,14 @@ nano-camera: nano-sync ## Sync, then shell on the Jetson with the wrist camera o
 	  --group-add \$$(stat -c %g $(NANO_CAMERA)) $(NANO_IMAGE) bash"
 
 NANO_SERVICE := positronic-driver
-# The build the boot service runs: origin/dev, built by make nano-deploy and never by hand. Also
-# in docker/jetson/positronic-driver.service (as /home/er/positronic/deploy): change both together.
+# Also in docker/jetson/positronic-driver.service (/home/er/positronic/deploy): change both together.
 NANO_DEPLOY := positronic/deploy
 
 # The service has no copy of the repo, so the CycloneDDS file and the seccomp profile go to
-# /etc/positronic/ with it. nvgetty (NVIDIA's serial console) runs a getty on /dev/ttyTHS1, the
-# arm's port: ~10 s after the driver opens it at boot, the getty exits and hangs the port up, and
-# every write of the driver fails from then on (the first activate is refused). Disabled. (Not
-# masked: the arm image keeps its unit in /etc/systemd/system, where mask cannot go.)
-nano-service: ## Install or update the boot service on the Jetson (asks for the Jetson sudo password)
+# /etc/positronic/ with it. nvgetty runs a getty on /dev/ttyTHS1: ~10 s after the driver opens the
+# port at boot it hangs the port up and every write fails. Disabled, not masked: the image keeps
+# its unit in /etc/systemd/system, where mask cannot go.
+nano-service: ## Install or update the boot service on the Jetson, disable nvgetty (asks for the Jetson sudo password)
 	scp docker/jetson/$(NANO_SERVICE).service docker/cyclonedds.xml docker/jetson/seccomp.json $(NANO):/tmp/
 	ssh -t $(NANO) 'sudo install -m 644 /tmp/$(NANO_SERVICE).service /etc/systemd/system/ \
 	  && sudo install -D -m 644 /tmp/cyclonedds.xml /etc/positronic/cyclonedds.xml \
@@ -261,10 +252,7 @@ nano-service: ## Install or update the boot service on the Jetson (asks for the 
 	  && sudo systemctl restart $(NANO_SERVICE) \
 	  && systemctl --no-pager status $(NANO_SERVICE)'
 
-# origin/dev as git has it (git archive: no untracked or ignored files) goes to a new folder and
-# is built there while the service still runs the old build; then the service stops, the folders
-# swap and it starts again. The old build stays in $(NANO_DEPLOY).old as a rollback. COMMIT says
-# which commit runs; the service prints it at every start (journalctl -u positronic-driver).
+# Built in .new while the service runs the old build, then swapped; .old stays as a rollback.
 nano-deploy: ## Build origin/dev on the Jetson into ~/positronic/deploy, then restart the boot service on it (sudo)
 	git fetch origin dev
 	@echo "Deploying origin/dev $$(git rev-parse --short origin/dev) to $(NANO):$(NANO_DEPLOY)"

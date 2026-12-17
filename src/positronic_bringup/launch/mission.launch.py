@@ -85,8 +85,7 @@ def launch_setup(context, *args, **kwargs):
     )
     config = build_moveit_config()
 
-    # A LifecycleNode, so a launch that includes this one (laptop.launch.py, #304) can send it
-    # ChangeState events. It still starts unconfigured.
+    # A LifecycleNode, so laptop.launch.py can send it ChangeState events.
     mission_node = LifecycleNode(
         package='positronic_mission',
         executable='mission_node',
