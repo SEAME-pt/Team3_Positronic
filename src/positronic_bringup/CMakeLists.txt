@@ -25,7 +25,7 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_joint_states_rate_main test/test_joint_states_rate_main.py)
   # The wrist camera node: calibration file, rotation, messages, with a fake camera.
   ament_add_pytest_test(test_wrist_camera test/test_wrist_camera.py)
-  # The park at 63 degC: its helpers, and the real node with its callbacks called directly.
+  # The park at 65 degC: its helpers, and the real node with its callbacks called directly.
   ament_add_pytest_test(test_thermal_park test/test_thermal_park.py TIMEOUT 60)
   ament_add_pytest_test(test_thermal_park_node test/test_thermal_park_node.py TIMEOUT 60)
   ament_add_pytest_test(test_idle_park test/test_idle_park.py TIMEOUT 60)

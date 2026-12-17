@@ -21,10 +21,13 @@
 
 # AI-generated (Claude, Anthropic).
 # Prompt:
-#   For #201: after the look at zero, send the arm to the rest pose of thermal_park.py (the "rest"
-#   group_state of positronic.srdf) at send_angles speed 30, read the angles and close the serial
-#   port. Leave the servos powered.
-"""Send the arm to the rest pose at speed 30, read it, close the serial port (#201).
+#   For #201: after the look at zero, send the arm to the rest pose of 26 Nov 2026 used for #201
+#   (the "rest" group_state of positronic.srdf before #261) at send_angles speed 30, read the
+#   angles and close the serial port. Leave the servos powered.
+"""Send the arm to the #201 rest pose at speed 30, read it, close the serial port.
+
+The pose is the rest pose of 26 Nov 2026, from before #261, not the rest pose thermal_park.py
+uses now.
 
 Run on the Jetson, nothing else on /dev/ttyTHS1:
   ssh nano 'docker run --rm -i --device /dev/ttyTHS1 positronic-runtime:nano python3 -' \

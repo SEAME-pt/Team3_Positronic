@@ -34,24 +34,24 @@ namespace positronic_hardware
 {
 
 /// A servo at or above this temperature stops the arm and cuts its power, as the last line of
-/// defence. It was 60 degC (#115), but the arm reached 60 several times in normal work and still
-/// behaved well, so it was raised to 65. A park at 63 degC comes first (thermal_park.py in
+/// defence. It was 60 degC (#115), then 65, as the arm reached 60 several times in normal work
+/// and still behaved well, and 70 since #261. A park at 65 degC comes first (thermal_park.py in
 /// positronic_bringup, started by driver.launch.py); this cut is for when the park fails or is
-/// too slow. 5 degC under
-/// the 70 degC at which Feetech-family servos turn their own torque off, so the arm is cut by the
-/// driver, not by one servo giving up on its own (an independent test of the STS3215 saw no
-/// shutdown of its own at 71 degC, so this cut is the one we rely on).
-/// <Not yet confirmed: the servo model of the 280 and its overheat threshold. Write them here,
-/// with the source; under 70 degC, the 65 must be revisited.>
+/// too slow. The heat budget of the 5 degC between park and cut is in the positronic_bringup
+/// README. The servos' over-temperature limit was read (not written) from register 13 of all six
+/// servos on 16 Dec 2026 with pymycobot get_servo_data(id, 13): their own limit is 80 degC, so
+/// the arm is cut by the driver, not by one servo giving up on its own.
 /// The plugin may lower it (servo_temp_limit_c), never raise it.
-inline constexpr int SERVO_TEMP_LIMIT_C{65};
+inline constexpr int SERVO_TEMP_LIMIT_C{70};
 
 /// The lowest limit the plugin accepts. Below it a cool arm would be cut at once.
 inline constexpr int MIN_SERVO_TEMP_LIMIT_C{30};
 
 /// Activation is refused while any servo is within this many degC of the limit: an arm that
-/// just cooled to one degree under it would be cut again a minute after the power on.
-inline constexpr int ACTIVATE_COOLDOWN_C{5};
+/// just cooled to one degree under it would be cut again a minute after the power on. With the
+/// default cut, activation is refused from 60 degC, where thermal_park.py rearms its park
+/// (rearm_below_c).
+inline constexpr int ACTIVATE_COOLDOWN_C{10};
 
 /// Plausible readings, degC. 0 is what an unanswered slot looks like, and nothing above 99 can
 /// come from a servo that still answers: a reading outside this range is ignored, never acted on.

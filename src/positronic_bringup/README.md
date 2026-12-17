@@ -195,31 +195,50 @@ temperatures on the same machine as the driver.
 - The false readings come from the servos. On 8 Dec 2026 a serial tap between the driver and
   the Atom saw jumps of one reading in the servos' status frames, with a valid checksum: J3 up
   to 150 degC while the arm moved, J1 up to 70 while moving and up to 48 at rest. The driver
-  drops a reading above 99 degC and takes the others, so a false 63 to 99 degC reaches
+  drops a reading above 99 degC and takes the others, so a false 65 to 99 degC reaches
   `/diagnostics`: the same day a false 90 degC on J3 (real 34), published in three messages,
   did not park the arm.
-- When one servo stays at `park_warn_c` (63 degC) in new readings for 1 s, it publishes one
-  trajectory on `/arm_controller/joint_trajectory` to the rest pose, at 0.078 rad/s (0.3 of
-  the working limit of `arm_controller`). J1 and J6 stay where they are. **No collision
-  check**: keep the path to the rest pose clear.
-- Once the arm is there (or after the move time plus 5 s), it calls `/safety_supervisor/stop`:
-  the arm holds the pose and takes no goal until it is activated again, which the driver allows
-  only under the cut minus 5 degC. With `driver.launch.py` alone there is no supervisor: the
-  arm stays parked, active, and it warns.
+- When one servo stays at `park_warn_c` (65 degC) in new readings for 1 s, it publishes one
+  trajectory on `/arm_controller/joint_trajectory` that takes all six joints to the rest pose.
+  The joint that travels furthest goes at 0.17 rad/s on average (`speed_rad_s`); with one
+  trajectory point its peak is 1.5 times that (measured on the arm, from rest: 0.254 rad/s),
+  under the 0.26 rad/s of J4 and J5 (#307), so the node refuses a `speed_rad_s` above
+  0.173 rad/s. A park sent while a joint still moves the other way can peak higher. At
+  0.078 rad/s J3 stick-slipped and the park from J3 at +125 deg was 61 s long (the stop came
+  at 56.6 s, 3.6 deg short); at 0.17 rad/s it was 28 s. The longest park, J3 from +150 deg,
+  takes about 30 s. **No collision check**: each joint goes in a straight line, so keep the
+  path to the rest pose clear.
+- The gripper is left as it is: an object in it is carried into the folded pose (MoveIt's
+  check of the pose had no object). Handling it is future work.
+- Once the move time is over and every joint is within 4 deg of the rest pose (or after the
+  move time plus 5 s), it calls `/safety_supervisor/stop`: an earlier stop froze the arm short
+  of the rest pose. The arm holds the pose and takes no goal until it is activated again,
+  which the driver allows only under the cut minus 10 degC (60 degC with the default cut).
+  With `driver.launch.py` alone there is no supervisor: the arm stays parked, active, and it
+  warns.
 - While the supervisor is not monitoring (stopped, resuming, halting), `arm_controller` is not
   active and would drop the trajectory: no park is sent and none is counted; it tries again on
   the next hot second. With `driver.launch.py` alone there is no supervisor and nothing changes.
 - One park per hot spell: again only after every servo went under `park_rearm_below_c`
-  (60 degC).
+  (60 degC), or after a new activate (the supervisor back to monitoring), which the driver
+  allows only under the cut minus 10 degC. The node refuses a `park_rearm_below_c` under that:
+  an arm activated above it would not park again.
 - `park_warn_c` must stay under `servo_temp_limit_c`; `driver.launch.py` passes the cut to the
   node, which refuses to start otherwise (the cut would come first and the park never run).
 - A blocked path is not detected: the arm pushes against the obstacle (no tracking error, no
-  halt) until the move time plus 5 s, then the stop. A blocked arm heating fast can still reach
-  the cut and fall.
-- The driver's cut (65 degC, `servo_temp_limit_c`) stays the last line of defence. The rest
-  pose is folded so the arm stays put when the servos lose their torque.
+  halt) until the move time plus 5 s, then the stop.
+- The driver's cut (70 degC, `servo_temp_limit_c`) stays the last line of defence. The 5 degC
+  between the park and the cut last 25 to 45 s at 0.11 to 0.2 degC/s (0.2: `positronic_hardware`
+  README; 0.11: J4 from 39 to 51 degC in 110 s), so at the highest rate the longest park does
+  not fit: a long or blocked park can reach the cut mid-way and drop the arm. At the rest pose
+  with torque J4 still heats about 0.1 degC/s, so the cut may come a minute after the park;
+  there it does not drop the arm, which settles onto the sponge (#309 will release the servos
+  after the park).
+- Bench: the gripper rests against a small sponge left on the base at the rest pose. Leave the
+  sponge there. J4 at -22 deg is the closest to the sponge that MoveIt accepts.
 
-To try it on a cool arm, lower both, the park under the cut:
+To try it on a cool arm, lower both, the park under the cut. With the cut at 55 degC every
+servo must be under 45 degC (the cut minus 10) for the arm to activate:
 
 ```bash
 ros2 launch positronic_bringup driver.launch.py servo_temp_limit_c:=55 park_warn_c:=48 park_rearm_below_c:=46
@@ -230,8 +249,9 @@ ros2 launch positronic_bringup driver.launch.py servo_temp_limit_c:=55 park_warn
 
 ### Park after idle_park_s without motion (#208)
 
-`idle_park_s:=60` runs the same park, same stop, when nothing has moved the arm for 60 s. 0, the
-default, is off; keep it off in measurement sessions (#44, #52).
+`idle_park_s:=60` runs the same park, same stop, when nothing has moved the arm for 60 s: an
+idle arm also turns J1 and J6 to the rest pose. 0, the default, is off; keep it off in
+measurement sessions (#44, #52).
 
 - Motion: an `arm_controller` `follow_joint_trajectory` goal accepted or executing (MoveIt,
   RViz), a trajectory on `/arm_controller/joint_trajectory` until its last point, or
@@ -368,7 +388,7 @@ ros2 bag info bags/<session>/bag          # topics, message counts, duration
 | Model in RViz has no meshes | RViz cannot find `package://positronic_description`: `source install/setup.bash` before `rviz2` |
 | Delay in the billions of ms | The stamp is zero or in simulation time: driver not stamping, or a simulation publishing `/joint_states` (close Gazebo) |
 | Model jumps around | Two publishers on `/joint_states`: close `joint_state_publisher_gui` or the simulation |
-| `thermal_park` never parks | No `temperature_c/...` keys on `/diagnostics` (`ros2 topic echo /diagnostics --field status`), or `park_warn_c` at or above `servo_temp_limit_c`: the cut comes first |
+| `thermal_park` never parks | No `temperature_c/...` keys on `/diagnostics` (`ros2 topic echo /diagnostics --field status`), or `park_warn_c` at or above `servo_temp_limit_c`: the cut comes first. `park_warn_c` or `park_rearm_below_c` under `servo_temp_limit_c` minus 10 (60 with the default cut): thermal_park refuses to start |
 | Camera node: `cannot open /dev/video0` | Camera unplugged, another process has it, or another number: `v4l2-ctl --list-devices` on the Jetson, then `make nano-camera NANO_CAMERA=/dev/videoN` and `device:=/dev/videoN` |
 | Camera node: `calibration ... not used` | No `config/wrist_camera.yaml` yet, or made for another size than the published one (480 x 640 by default). Calibrate again at that size |
 | Wrist camera image black or missing in RViz on the laptop | No `compressed_image_transport` on the laptop (`ros-jazzy-image-transport-plugins`, in the dev image), or a different `ROS_DOMAIN_ID` |

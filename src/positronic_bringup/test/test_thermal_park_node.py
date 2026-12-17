@@ -29,6 +29,19 @@
 #   One false reading published in three messages must not park: three hot messages with
 #   the same temperature_reading over 2 s park nothing, and the next new hot reading, past
 #   hot_for_s, parks once.
+#
+# Follow-up prompt (#261):
+#   The defaults are warn_c 65, rearm_below_c 60, the driver cut 70 and speed_rad_s 0.17:
+#   check them on a node built without parameters. The hot servo is at 65, the default warn_c;
+#   a warn_c of 70, at the default cut, is refused, 69 is taken. rearm_below_c may not be under
+#   the cut minus 10 degC, where the driver allows activation: 59 is refused with the default
+#   cut. The stop comes only after the trajectory's end: the arrival test sets _end_s to now.
+#   The speed cap is the lowest per-joint limit, 0.26 rad/s, over 1.5 (a one-point trajectory
+#   peaks at 1.5 times the average): 0.174 is refused; the speed test's name says the lowest
+#   per-joint limit, not the controller's.
+#   Then (review): speed_rad_s exactly at MAX_SPEED_RAD_S is taken, NaN and +-inf refused. A NaN,
+#   infinite or negative arrive_margin_s or arrived_tolerance_rad (0 too) is refused; the defaults
+#   are taken.
 
 """
 Drive the real ThermalPark node's callbacks, without spinning it.
@@ -101,7 +114,7 @@ def _joints(positions):
 
 
 def _hot():
-    return {joint: 63 if joint == 'joint5_to_joint4' else 40 for joint in MOD.ARM_JOINTS}
+    return {joint: 65 if joint == 'joint5_to_joint4' else 40 for joint in MOD.ARM_JOINTS}
 
 
 def test_a_hot_servo_publishes_one_park_trajectory(make_node):
@@ -152,6 +165,7 @@ def test_at_the_rest_pose_it_stops_and_warns_without_a_supervisor(make_node):
     targets = list(MOD.REST_POSITIONS)
     node._on_joint_states(_joints(targets))
     node._targets = targets
+    node._end_s = node._now_s()
     node._deadline_s = node._now_s() + 10.0
     node._check_arrival()
     assert node._targets is None
@@ -166,19 +180,56 @@ def test_stop_after_park_off_calls_no_service(make_node):
     assert calls == []
 
 
-@pytest.mark.parametrize('speed', ['0.0', '-0.1', '0.5'])
-def test_a_speed_outside_the_controller_limit_is_refused(make_node, speed):
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize('speed', ['0.0', '-0.1', '0.5', '0.174', 'nan', 'inf', '-inf'])
+def test_a_speed_outside_the_lowest_per_joint_limit_is_refused(make_node, speed):
+    with pytest.raises(ValueError, match='speed_rad_s must be in'):
         make_node(speed_rad_s=speed)
 
 
+def test_a_speed_exactly_at_the_cap_is_taken(make_node):
+    node = make_node(speed_rad_s=repr(MOD.MAX_SPEED_RAD_S))
+    assert node._speed_rad_s == MOD.MAX_SPEED_RAD_S
+
+
+@pytest.mark.parametrize('tolerance', ['nan', 'inf', '-0.1', '0.0'])
+def test_a_tolerance_not_finite_or_not_above_0_is_refused(make_node, tolerance):
+    with pytest.raises(ValueError, match='arrived_tolerance_rad must be finite and above 0'):
+        make_node(arrived_tolerance_rad=tolerance)
+
+
+@pytest.mark.parametrize('margin', ['nan', 'inf', '-1.0'])
+def test_a_margin_not_finite_or_negative_is_refused(make_node, margin):
+    with pytest.raises(ValueError, match='arrive_margin_s must be finite and 0 or more'):
+        make_node(arrive_margin_s=margin)
+
+
+def test_the_defaults_park_at_65_rearm_under_60_and_the_cut_is_70(make_node):
+    node = make_node()
+    assert node._watch.warn_c == 65
+    assert node._watch.rearm_below_c == 60
+    assert node._cut_c == 70
+    assert node._speed_rad_s == pytest.approx(0.17)
+    assert node._tolerance_rad == pytest.approx(0.07)
+    assert node._margin_s == pytest.approx(5.0)
+
+
+def test_a_warning_just_under_the_default_cut_is_taken(make_node):
+    node = make_node(warn_c=69)
+    assert node._watch.warn_c == 69
+
+
+def test_a_rearm_under_the_cut_minus_10_is_refused(make_node):
+    with pytest.raises(ValueError, match=r'rearm_below_c \(59 degC\) must not be under the cut'):
+        make_node(rearm_below_c=59)
+
+
 def test_a_warning_at_the_driver_cut_is_refused(make_node):
-    with pytest.raises(ValueError):
-        make_node(warn_c=65, rearm_below_c=60)
+    with pytest.raises(ValueError, match=r'warn_c \(70 degC\) must be under the driver cut'):
+        make_node(warn_c=70, rearm_below_c=60)
 
 
 def test_a_warning_at_or_above_a_lowered_cut_is_refused(make_node):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r'warn_c \(65 degC\) must be under the driver cut'):
         make_node(cut_c='55')
 
 

@@ -29,7 +29,7 @@ Run the real arm driver on the Jetson and publish /joint_states (#23).
 - the spawner, which activates joint_state_broadcaster, the controller that turns the plugin's
   state interfaces into /joint_states.
 - thermal_park (thermal_park.py), which parks the arm at its rest pose when a servo stays at
-  park_warn_c (63 degC) for 1 s, before the driver's cut at 65 degC. On here so it runs
+  park_warn_c (65 degC) for 1 s, before the driver's cut at 70 degC. On here so it runs
   wherever the driver runs, supervised.launch.py included, with no terminal of its own.
 
 Forward_position_controller is in the
@@ -52,7 +52,7 @@ over the driver's and hide a change made there.
   echo_timeout_ms:=           ms the thread waits at most for the arm's sync-write after a send
   pose_from_poll:=true|false  the pose from the arm's own poll of its servos, the send on the
                               controller's write (#170); false gives a get_angles every turn
-  servo_temp_limit_c:=        degC that cuts the arm (stop, then power off); 30 to 65
+  servo_temp_limit_c:=        degC that cuts the arm (stop, then power off); 30 to 70
   tracking_error_deg:=        deg a joint may lag its target before the time counts (#103)
   tracking_error_ms:=         ms over that lag that make fault 2, the arm did not follow
   supervisor_timeout_ms:=0    ms without the safety supervisor's heartbeat that halt the arm
@@ -73,10 +73,13 @@ over the driver's and hide a change made there.
                               there). Its arguments (device:=, width:=, height:=, fps:=, ...)
                               pass through, as this launch's reach it from supervised.launch.py.
   thermal_park:=true          false: leave the park out; only the driver's cut remains
-  park_warn_c:=63             degC at which thermal_park parks the arm; must stay under
-                              servo_temp_limit_c, or thermal_park refuses to start. Lower both
-                              to try the park on a cool arm
-  park_rearm_below_c:=60      degC every servo must go under before thermal_park parks again
+  park_warn_c:=65             degC at which thermal_park parks the arm; must stay under
+                              servo_temp_limit_c, and not under servo_temp_limit_c minus 10 (60
+                              with the default cut), or thermal_park refuses to start. Lower
+                              all three to try the park on a cool arm
+  park_rearm_below_c:=60      degC every servo must go under before thermal_park parks again;
+                              not under servo_temp_limit_c minus 10 (60 with the default cut),
+                              or thermal_park refuses to start
   idle_park_s:=0              s without motion after which thermal_park parks the arm too
                               (#208). 0 is off; measurement sessions (#44, #52) keep it off
 """
@@ -134,7 +137,7 @@ def generate_launch_description():
     # The over-temperature cut. Only lower it, for the hardware test of the cut.
     servo_temp_limit_c = DeclareLaunchArgument(
         'servo_temp_limit_c', default_value='',
-        description='degC at which a servo stops the arm and powers it off (30 to 65).')
+        description='degC at which a servo stops the arm and powers it off (30 to 70).')
     # The unfollowed-command fault (#103). Arguments so the bench can try other values.
     tracking_error_deg = DeclareLaunchArgument(
         'tracking_error_deg', default_value='',
@@ -269,17 +272,21 @@ def generate_launch_description():
             [FindPackageShare('positronic_bringup'), 'launch', 'camera.launch.py'])),
         condition=IfCondition(LaunchConfiguration('camera')))
 
-    # The park at 63 degC, next to the driver: its temperatures come from /diagnostics on this
+    # The park at 65 degC, next to the driver: its temperatures come from /diagnostics on this
     # machine. The defaults are the node's own, written here so a test run can lower them.
     thermal_park = DeclareLaunchArgument(
         'thermal_park', default_value='true',
         description='false: leave out the park at the rest pose before the over-temperature cut.')
     park_warn_c = DeclareLaunchArgument(
-        'park_warn_c', default_value='63',
-        description='degC at which thermal_park parks the arm (under servo_temp_limit_c).')
+        'park_warn_c', default_value='65',
+        description='degC at which thermal_park parks the arm: under servo_temp_limit_c and not '
+        'under servo_temp_limit_c minus 10 (60 with the default cut), or thermal_park refuses '
+        'to start.')
     park_rearm_below_c = DeclareLaunchArgument(
         'park_rearm_below_c', default_value='60',
-        description='degC every servo must go under before thermal_park parks again.')
+        description='degC every servo must go under before thermal_park parks again; not under '
+        'servo_temp_limit_c minus 10 (60 with the default cut), or thermal_park refuses to '
+        'start.')
     idle_park_s = DeclareLaunchArgument(
         'idle_park_s', default_value='0',
         description='s without motion before thermal_park parks the arm (0: off).')
@@ -292,7 +299,7 @@ def generate_launch_description():
             'warn_c': ParameterValue(LaunchConfiguration('park_warn_c'), value_type=int),
             'rearm_below_c': ParameterValue(
                 LaunchConfiguration('park_rearm_below_c'), value_type=int),
-            # The driver's cut, so the node refuses a warning at or above it. Empty is 65.
+            # The driver's cut, so the node refuses a warning at or above it. Empty is 70.
             'cut_c': ParameterValue(LaunchConfiguration('servo_temp_limit_c'), value_type=str),
             'idle_park_s': ParameterValue(LaunchConfiguration('idle_park_s'), value_type=float),
         }],

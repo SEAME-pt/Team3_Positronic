@@ -57,6 +57,9 @@
 #   gazebo.launch.py refuses the domain ROS reads as 17, the real arm's (strtoul, base 0, low
 #   32 bits as in Fast DDS): '17', ' 17 ', '0x11', '021', '+17', '17.0', 2**32 + 17 and a value
 #   with a byte that is not UTF-8 refuse; unset, '', '0', '18', '170' and '017' (domain 15) build.
+#
+# Follow-up prompt (#261):
+#   The park moves to 65 degC: park_warn_c defaults to 65, park_rearm_below_c stays 60.
 
 """Check that the launch files of the real arm build their description."""
 
@@ -198,7 +201,7 @@ def test_driver_has_both_variants_of_what_start_inactive_changes():
 
 
 def test_driver_starts_thermal_park_unless_asked():
-    """Check the park node: started by driver.launch.py, on by default, at 63 and 60 degC."""
+    """Check the park node: started by driver.launch.py, on by default, at 65 and 60 degC."""
     nodes = [
         entity
         for entity in describe('driver.launch.py').entities
@@ -209,7 +212,7 @@ def test_driver_starts_thermal_park_unless_asked():
     assert nodes[0].condition is not None
     defaults = launch_defaults('driver.launch.py')
     assert defaults['thermal_park'] == 'true'
-    assert defaults['park_warn_c'] == '63'
+    assert defaults['park_warn_c'] == '65'
     assert defaults['park_rearm_below_c'] == '60'
     # #208: the idle park is off unless a launch asks for it.
     assert defaults['idle_park_s'] == '0'
