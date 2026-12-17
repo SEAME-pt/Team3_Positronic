@@ -214,9 +214,8 @@ def main(argv):
             lock(mc, args.way, args.try_n)
         else:
             rate(mc, args.seconds, args.try_n)
-    except (KeyboardInterrupt, Exception):
-        # Ctrl+C or an error: the try may have ended between a release and a lock. Not SystemExit:
-        # each one in this file comes before the release or after focus_all_servos.
+    except BaseException:
+        # Ctrl+C, a stop or an error: the try may have ended between a release and a lock.
         print('stopped before the end of the try: the servos may be released, hold the arm')
         raise
     finally:
