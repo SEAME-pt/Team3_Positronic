@@ -41,8 +41,17 @@ class Numbers:
 
 def load(path):
     """Return the rows of a tap as (seconds, who, bytes)."""
+    rows = []
     with open(path, newline='', encoding='utf-8') as f:
-        return [(float(t), who, bytes.fromhex(hexs)) for t, who, _, hexs in csv.reader(f)]
+        for row in csv.reader(f):
+            if len(row) != 4:
+                continue  # a row cut by Ctrl+C on proxy_tap.py
+            t, who, _, hexs = row
+            try:
+                rows.append((float(t), who, bytes.fromhex(hexs)))
+            except ValueError:
+                continue
+    return rows
 
 
 def decode_reply(stream, start):
