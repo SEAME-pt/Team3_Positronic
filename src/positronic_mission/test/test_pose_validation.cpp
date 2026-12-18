@@ -24,41 +24,10 @@
 
 using geometry_msgs::msg::PoseStamped;
 using positronic_mission::GoToPose;
+using positronic_mission::test::valid_pose;
+using positronic_mission::test::valid_waypoint;
 
 // ======================= Pose Check =======================
-
-namespace
-{
-geometry_msgs::msg::PoseStamped valid_pose()
-{
-  PoseStamped p;
-  p.header.frame_id = positronic_mission::BASE_FRAME;
-  p.pose.position.x = 0.15;
-  p.pose.position.z = 0.20;
-  p.pose.orientation.w = 1.0;
-  return p;
-}
-
-std::vector<geometry_msgs::msg::Pose> valid_waypoints()
-{
-  std::vector<geometry_msgs::msg::Pose> waypoints;
-  waypoints.reserve(2);
-
-  geometry_msgs::msg::Pose pose_1;
-  pose_1.position.x = 0.15;
-  pose_1.position.z = 0.20;
-  pose_1.orientation.w = 1.0;
-  waypoints.push_back(pose_1);
-
-  geometry_msgs::msg::Pose pose_2;
-  pose_2.position.x = 0.30;
-  pose_2.position.z = 0.205;
-  pose_2.orientation.w = 1.0;
-  waypoints.push_back(pose_2);
-
-  return waypoints;
-}
-}  // namespace
 
 TEST(PoseValidation, FrameValidation)
 {
@@ -132,8 +101,8 @@ TEST(PoseValidation, InvalidGoal)
 TEST(PoseValidation, WaypointValidation)
 {
   const int i = 1;
-  auto p = valid_waypoints();
-  auto q = valid_waypoints();
+  auto p = valid_waypoint();
+  auto q = valid_waypoint();
 
   q[i].orientation.w = 0;
 
@@ -146,9 +115,9 @@ TEST(PoseValidation, WaypointValidation)
 TEST(PoseValidation, NonFiniteValues)
 {
   int i = 1;
-  auto p = valid_waypoints();
-  auto q = valid_waypoints();
-  auto r = valid_waypoints();
+  auto p = valid_waypoint();
+  auto q = valid_waypoint();
+  auto r = valid_waypoint();
 
   p[i].orientation.x = NAN;
   q[i].position.x = INFINITY;

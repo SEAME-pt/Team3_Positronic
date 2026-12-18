@@ -52,6 +52,7 @@
 #include <vector>
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
+#include "mission_fixture.hpp"
 #include "moveit_msgs/action/execute_trajectory.hpp"
 #include "moveit_msgs/msg/move_it_error_codes.hpp"
 #include "moveit_msgs/msg/planning_scene_components.hpp"
@@ -69,36 +70,8 @@ namespace
 {
 using positronic_mission::MotionOutcome;
 using positronic_mission::MoveitBackend;
-
-geometry_msgs::msg::PoseStamped any_pose()
-{
-  geometry_msgs::msg::PoseStamped pose;
-  pose.header.frame_id = positronic_mission::BASE_FRAME;
-  pose.pose.position.x = 0.15;
-  pose.pose.position.z = 0.20;
-  pose.pose.orientation.w = 1.0;
-  return pose;
-}
-
-std::vector<geometry_msgs::msg::Pose> any_path()
-{
-  std::vector<geometry_msgs::msg::Pose> waypoints;
-  waypoints.reserve(2);
-
-  geometry_msgs::msg::Pose pose_1;
-  pose_1.position.x = 0.15;
-  pose_1.position.z = 0.20;
-  pose_1.orientation.w = 1.0;
-  waypoints.push_back(pose_1);
-
-  geometry_msgs::msg::Pose pose_2;
-  pose_2.position.x = 0.30;
-  pose_2.position.z = 0.205;
-  pose_2.orientation.w = 1.0;
-  waypoints.push_back(pose_2);
-
-  return waypoints;
-}
+using positronic_mission::test::valid_pose;
+using positronic_mission::test::valid_waypoint;
 
 class MoveitBackendTest : public ::testing::Test
 {
@@ -349,15 +322,15 @@ bool wait_for(const std::atomic<bool> & flag, std::chrono::seconds timeout)
 TEST_F(MoveitBackendTest, StopBeforePlanningIsPreempted)
 {
   backend_->stop();
-  EXPECT_EQ(backend_->plan_and_execute(any_pose()), MotionOutcome::PREEMPTED);
+  EXPECT_EQ(backend_->plan_and_execute(valid_pose()), MotionOutcome::PREEMPTED);
 }
 
 // The stop stays until reset_stop(): a second call is preempted too.
 TEST_F(MoveitBackendTest, StopStaysUntilReset)
 {
   backend_->stop();
-  EXPECT_EQ(backend_->plan_and_execute(any_pose()), MotionOutcome::PREEMPTED);
-  EXPECT_EQ(backend_->plan_and_execute(any_pose()), MotionOutcome::PREEMPTED);
+  EXPECT_EQ(backend_->plan_and_execute(valid_pose()), MotionOutcome::PREEMPTED);
+  EXPECT_EQ(backend_->plan_and_execute(valid_pose()), MotionOutcome::PREEMPTED);
 }
 
 // After reset_stop() the stop no longer applies: the call goes on to the next check, which
@@ -366,13 +339,13 @@ TEST_F(MoveitBackendTest, ResetStopClearsTheStop)
 {
   backend_->stop();
   backend_->reset_stop();
-  EXPECT_EQ(backend_->plan_and_execute(any_pose()), MotionOutcome::PLANNING_FAILED);
+  EXPECT_EQ(backend_->plan_and_execute(valid_pose()), MotionOutcome::PLANNING_FAILED);
 }
 
 // ready() was never called (or failed): there is no move_group, so nothing can be planned.
 TEST_F(MoveitBackendTest, NotConnectedIsPlanningFailed)
 {
-  EXPECT_EQ(backend_->plan_and_execute(any_pose()), MotionOutcome::PLANNING_FAILED);
+  EXPECT_EQ(backend_->plan_and_execute(valid_pose()), MotionOutcome::PLANNING_FAILED);
 }
 
 // stop() without a move_group must not crash (the node calls it on deactivate and shutdown).
@@ -393,7 +366,7 @@ TEST_F(MoveitBackendTest, ReadyIsFalseWithoutMoveIt)
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(500));
 
   // Still not connected afterwards: a failed ready() leaves no half-built move_group.
-  EXPECT_EQ(backend_->plan_and_execute(any_pose()), MotionOutcome::PLANNING_FAILED);
+  EXPECT_EQ(backend_->plan_and_execute(valid_pose()), MotionOutcome::PLANNING_FAILED);
 }
 
 // Destroying the backend stops its spin thread (the destructor must not hang).
@@ -415,8 +388,8 @@ TEST_F(MoveitBackendTest, CreateDestroyImmediatelyDoesNotHang)
 TEST_F(MoveitBackendTest, StopStaysUntilResetCartesian)
 {
   backend_->stop();
-  EXPECT_EQ(backend_->plan_and_execute_cartesian(any_path()), MotionOutcome::PREEMPTED);
-  EXPECT_EQ(backend_->plan_and_execute_cartesian(any_path()), MotionOutcome::PREEMPTED);
+  EXPECT_EQ(backend_->plan_and_execute_cartesian(valid_waypoint()), MotionOutcome::PREEMPTED);
+  EXPECT_EQ(backend_->plan_and_execute_cartesian(valid_waypoint()), MotionOutcome::PREEMPTED);
 }
 
 // After reset_stop() the stop no longer applies: the call goes on to the next check, which
@@ -425,7 +398,7 @@ TEST_F(MoveitBackendTest, ResetStopClearsTheStopCartesian)
 {
   backend_->stop();
   backend_->reset_stop();
-  EXPECT_EQ(backend_->plan_and_execute_cartesian(any_path()), MotionOutcome::PLANNING_FAILED);
+  EXPECT_EQ(backend_->plan_and_execute_cartesian(valid_waypoint()), MotionOutcome::PLANNING_FAILED);
 }
 
 // No move_group: no scene. The wait is bounded (SCENE_QUERY_TIMEOUT for the service, 1 s
@@ -681,7 +654,7 @@ TEST(MoveitBackendReadyTest, ReadyIsFalseWhenMoveGroupDoesNotAnswer)
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(8));
 
     // A failed ready() leaves no half-built move_group.
-    EXPECT_EQ(backend.plan_and_execute(any_pose()), MotionOutcome::PLANNING_FAILED);
+    EXPECT_EQ(backend.plan_and_execute(valid_pose()), MotionOutcome::PLANNING_FAILED);
   }  // Destroy the backend before shutting ROS down
 
   rclcpp::shutdown();

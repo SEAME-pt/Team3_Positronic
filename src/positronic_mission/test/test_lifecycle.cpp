@@ -29,6 +29,7 @@ using positronic_mission::GoToPose;
 using positronic_mission::MotionOutcome;
 using positronic_mission::State;
 using positronic_mission::test::MissionNodeTest;
+using positronic_mission::test::valid_pose;
 using rclcpp_action::ResultCode;
 using LifeState = lifecycle_msgs::msg::State;
 

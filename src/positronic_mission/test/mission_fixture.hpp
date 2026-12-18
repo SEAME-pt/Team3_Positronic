@@ -53,6 +53,37 @@ using WrappedResult = GoalHandleClient::WrappedResult;
 using PoseStamped = geometry_msgs::msg::PoseStamped;
 using LifeState = lifecycle_msgs::msg::State;
 
+// A pose that passes validate_pose
+inline PoseStamped valid_pose()
+{
+  PoseStamped p;
+  p.header.frame_id = BASE_FRAME;
+  p.pose.position.x = 0.15;
+  p.pose.position.z = 0.20;
+  p.pose.orientation.w = 1.0;
+  return p;
+}
+
+inline std::vector<geometry_msgs::msg::Pose> valid_waypoint()
+{
+  std::vector<geometry_msgs::msg::Pose> waypoints;
+  waypoints.reserve(2);
+
+  geometry_msgs::msg::Pose pose_1;
+  pose_1.position.x = 0.15;
+  pose_1.position.z = 0.20;
+  pose_1.orientation.w = 1.0;
+  waypoints.push_back(pose_1);
+
+  geometry_msgs::msg::Pose pose_2;
+  pose_2.position.x = 0.30;
+  pose_2.position.z = 0.205;
+  pose_2.orientation.w = 1.0;
+  waypoints.push_back(pose_2);
+
+  return waypoints;
+}
+
 class MissionNodeTest : public ::testing::Test
 {
 protected:
@@ -135,37 +166,6 @@ protected:
   }
 
   // ================= Helpers =================
-
-  // A pose that passes validate_pose
-  static PoseStamped valid_pose()
-  {
-    PoseStamped p;
-    p.header.frame_id = BASE_FRAME;
-    p.pose.position.x = 0.15;
-    p.pose.position.z = 0.20;
-    p.pose.orientation.w = 1.0;
-    return p;
-  }
-
-  static std::vector<geometry_msgs::msg::Pose> valid_waypoint()
-  {
-    std::vector<geometry_msgs::msg::Pose> waypoints;
-    waypoints.reserve(2);
-
-    geometry_msgs::msg::Pose pose_1;
-    pose_1.position.x = 0.15;
-    pose_1.position.z = 0.20;
-    pose_1.orientation.w = 1.0;
-    waypoints.push_back(pose_1);
-
-    geometry_msgs::msg::Pose pose_2;
-    pose_2.position.x = 0.30;
-    pose_2.position.z = 0.205;
-    pose_2.orientation.w = 1.0;
-    waypoints.push_back(pose_2);
-
-    return waypoints;
-  }
 
   // Polls `pred` every 10 ms until it's true or `timeout` passes.
   // Use this instead of sleep_for: fast when things work, bounded when they don't.

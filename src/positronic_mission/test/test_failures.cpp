@@ -28,6 +28,7 @@ using positronic_mission::State;
 using rclcpp_action::ResultCode;
 namespace lc = lifecycle_msgs::msg;
 using positronic_mission::test::MissionNodeTest;
+using positronic_mission::test::valid_pose;
 using positronic_mission::test::WrappedResult;
 
 // Measures how long `fn` takes, in milliseconds

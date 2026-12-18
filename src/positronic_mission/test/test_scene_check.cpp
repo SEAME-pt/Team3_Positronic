@@ -44,6 +44,8 @@ using positronic_mission::MockBackend;
 using positronic_mission::State;
 using positronic_mission::test::LifeState;
 using positronic_mission::test::MissionNodeTest;
+using positronic_mission::test::valid_pose;
+using positronic_mission::test::valid_waypoint;
 using Ids = std::vector<std::string>;
 
 // ======================= check_scene_objects =======================
