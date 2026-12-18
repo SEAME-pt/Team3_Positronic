@@ -27,12 +27,10 @@ The node is created with rclpy initialised once for the module and fed JointStat
 built by hand, so no launch and no publisher are needed.
 """
 
-import importlib.util
 import os
 
 from builtin_interfaces.msg import Time
-import pytest
-import rclpy
+from conftest import load_script
 from sensor_msgs.msg import JointState
 
 SCRIPT = os.path.join(
@@ -42,30 +40,22 @@ SCRIPT = os.path.join(
 )
 
 
-def load_script():
-    """Import the script as a module, without running its main()."""
-    spec = importlib.util.spec_from_file_location('joint_states_rate', SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def test_stamp_ns():
     """Check that a stamp of 1 s and 500 000 ns is 1 000 500 000 ns."""
-    rate = load_script()
+    rate = load_script('joint_states_rate', SCRIPT)
     assert rate.stamp_ns(Time(sec=1, nanosec=500_000)) == 1_000_500_000
 
 
 def test_summary_line_counts_new_poses_and_the_longest_gap():
     """Check the line printed every second."""
-    rate = load_script()
+    rate = load_script('joint_states_rate', SCRIPT)
     assert rate.summary([10.0, 66.0, 12.5]) == '3 new poses  max gap 66.0 ms'
     assert rate.summary([]) is None
 
 
 def test_final_summary_lists_count_min_median_p90_and_max():
     """Check the end-of-run summary."""
-    rate = load_script()
+    rate = load_script('joint_states_rate', SCRIPT)
     samples = [(0.1, 10.0), (0.2, 66.0), (0.3, 200.0)]
     lines = rate.final_summary(samples)
     assert lines[0] == '3 new poses in 0 s'
@@ -76,13 +66,13 @@ def test_final_summary_lists_count_min_median_p90_and_max():
 
 def test_final_summary_says_so_without_samples():
     """Check that measuring nothing is reported, not hidden."""
-    rate = load_script()
+    rate = load_script('joint_states_rate', SCRIPT)
     assert rate.final_summary([]) == ['no new poses received']
 
 
 def test_write_results_writes_the_csv_and_the_summary(tmp_path):
     """Check both files, in a folder that does not exist yet."""
-    rate = load_script()
+    rate = load_script('joint_states_rate', SCRIPT)
     out = tmp_path / 'run'
     rate.write_results(
         str(out), [(0.1, 10.0), (0.25, 66.0)], ['first line', 'second line']
@@ -91,14 +81,6 @@ def test_write_results_writes_the_csv_and_the_summary(tmp_path):
         'seconds,interval_ms\n' '0.100,10.000\n' '0.250,66.000\n'
     )
     assert (out / 'summary.txt').read_text() == 'first line\nsecond line\n'
-
-
-@pytest.fixture(scope='module')
-def ros():
-    """Bring rclpy up for the node tests of this module, and down at the end."""
-    rclpy.init()
-    yield
-    rclpy.shutdown()
 
 
 def joint_state(sec, nanosec, positions):
@@ -111,7 +93,7 @@ def joint_state(sec, nanosec, positions):
 
 def test_node_keeps_the_interval_between_new_poses_and_ignores_repeats(ros):
     """Check on_message: the first pose starts the clock, a repeat is ignored, a new one counts."""
-    rate = load_script()
+    rate = load_script('joint_states_rate', SCRIPT)
     node = rate.JointStatesRate()
     try:
         rest = [0.0] * 6
@@ -133,7 +115,7 @@ def test_node_keeps_the_interval_between_new_poses_and_ignores_repeats(ros):
 
 def test_report_closes_the_second(ros):
     """Check report: it logs the second and starts a new one, with or without poses."""
-    rate = load_script()
+    rate = load_script('joint_states_rate', SCRIPT)
     node = rate.JointStatesRate()
     try:
         node.intervals_ms = [10.0, 66.0]

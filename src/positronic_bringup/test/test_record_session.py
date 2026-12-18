@@ -35,11 +35,11 @@
 """Check record_session.py without ROS: the topics, the folder, session.txt and main()."""
 
 import datetime
-import importlib.util
 import os
 import signal
 import subprocess
 
+from conftest import load_script
 import pytest
 
 SCRIPT = os.path.join(
@@ -51,18 +51,10 @@ SCRIPT = os.path.join(
 NOW = datetime.datetime(2026, 11, 24, 15, 30, 5)
 
 
-def load_script():
-    """Import the script as a module, without running its main()."""
-    spec = importlib.util.spec_from_file_location('record_session', SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.fixture
 def record():
     """Return the script as a module."""
-    return load_script()
+    return load_script('record_session', SCRIPT)
 
 
 class FakeProcess:

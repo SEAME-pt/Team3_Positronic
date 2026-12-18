@@ -89,12 +89,12 @@
 #   joint_limits.yaml. A new activate (a mode other than MONITORING, or none, then MONITORING)
 #   forgets a latched park, a repeated MONITORING does not.
 
-import importlib.util
 import os
 import re
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
+from conftest import load_script
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 import pytest
 import yaml
@@ -116,14 +116,7 @@ SERVO_TEMPERATURE_HPP = os.path.join(
     'servo_temperature.hpp')
 
 
-def _load_script():
-    spec = importlib.util.spec_from_file_location('thermal_park', SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-MOD = _load_script()
+MOD = load_script('thermal_park', SCRIPT)
 
 
 def _array(hardware_id, pairs):

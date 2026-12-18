@@ -30,9 +30,10 @@ arguments, the spin loop, the shutdown, the summary and the two files, and is th
 node tests of test_joint_states_rate.py cannot reach.
 """
 
-import importlib.util
 import os
 import sys
+
+from conftest import load_script
 
 SCRIPT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -41,17 +42,9 @@ SCRIPT = os.path.join(
 )
 
 
-def load_script():
-    """Import the script as a module, without running its main()."""
-    spec = importlib.util.spec_from_file_location('joint_states_rate', SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def test_main_runs_for_the_duration_and_writes_the_files(tmp_path, monkeypatch, capsys):
     """Check main() with --duration and --out: returns 0, reports no poses, writes both files."""
-    rate = load_script()
+    rate = load_script('joint_states_rate', SCRIPT)
     out = tmp_path / 'run'
     monkeypatch.setattr(
         sys, 'argv', ['joint_states_rate.py', '--duration', '0.3', '--out', str(out)]

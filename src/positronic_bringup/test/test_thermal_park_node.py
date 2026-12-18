@@ -50,10 +50,10 @@ Each test starts rclpy with its own parameters, builds the node, and calls its c
 messages built here. The trajectory publisher is replaced by a recorder, so nothing moves.
 """
 
-import importlib.util
 import os
 from types import SimpleNamespace
 
+from conftest import load_script
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from positronic_interfaces.msg import SafetyStatus
 import pytest
@@ -66,14 +66,7 @@ SCRIPT = os.path.join(PKG, 'scripts', 'thermal_park.py')
 STOP_SERVICE = f'/thermal_park_test_{os.getpid()}/stop'
 
 
-def _load_script():
-    spec = importlib.util.spec_from_file_location('thermal_park_node_under_test', SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-MOD = _load_script()
+MOD = load_script('thermal_park_node_under_test', SCRIPT)
 
 
 @pytest.fixture

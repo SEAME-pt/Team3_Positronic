@@ -39,13 +39,12 @@
 
 """Check wrist_camera.py without a camera: the maths, the calibration, and the node."""
 
-import importlib.util
 import os
 
+from conftest import load_script
 import cv2
 import numpy
 import pytest
-import rclpy
 from rclpy.parameter import Parameter
 
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -76,15 +75,7 @@ projection_matrix:
 """
 
 
-def load_script():
-    """Import the script as a module, without running its main()."""
-    spec = importlib.util.spec_from_file_location('wrist_camera', SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-camera = load_script()
+camera = load_script('wrist_camera', SCRIPT)
 
 
 def test_rotated_size_swaps_for_a_quarter_turn_only():
@@ -254,14 +245,6 @@ class FakePublisher:
     def get_subscription_count(self):
         """Return the fixed number of subscribers."""
         return self.subscribers
-
-
-@pytest.fixture(scope='module')
-def ros():
-    """Bring rclpy up for the node tests of this module, and down at the end."""
-    rclpy.init()
-    yield
-    rclpy.shutdown()
 
 
 def make_node(opener, compressed_subscribers=0, image_subscribers=1, **parameters):

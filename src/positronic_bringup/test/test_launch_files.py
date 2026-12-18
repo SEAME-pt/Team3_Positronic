@@ -63,11 +63,11 @@
 
 """Check that the launch files of the real arm build their description."""
 
-import importlib.util
 import os
 import xml.etree.ElementTree as ElementTree
 
 from ament_index_python.packages import get_package_share_directory
+from conftest import load_script
 from launch import LaunchContext, LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch_ros.actions import LifecycleNode, Node
@@ -82,12 +82,7 @@ LAUNCH_DIR = os.path.join(
 
 def load(name):
     """Import launch/<name> as a module, without launching anything."""
-    spec = importlib.util.spec_from_file_location(
-        name.replace('.', '_'), os.path.join(LAUNCH_DIR, name)
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_script(name.replace('.', '_'), os.path.join(LAUNCH_DIR, name))
 
 
 def describe(name):

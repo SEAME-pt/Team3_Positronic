@@ -29,13 +29,13 @@
 
 """Drive the idle park of the real ThermalPark node, without spinning it."""
 
-import importlib.util
 import math
 import os
 from types import SimpleNamespace
 
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from builtin_interfaces.msg import Duration
+from conftest import load_script
 from positronic_interfaces.msg import Heartbeat, SafetyStatus
 import pytest
 import rclpy
@@ -49,14 +49,7 @@ STOP_SERVICE = f'/idle_park_test_{os.getpid()}/stop'
 IDLE_S = 60.0
 
 
-def _load_script():
-    spec = importlib.util.spec_from_file_location('idle_park_node_under_test', SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-MOD = _load_script()
+MOD = load_script('idle_park_node_under_test', SCRIPT)
 
 
 class _Logger:
