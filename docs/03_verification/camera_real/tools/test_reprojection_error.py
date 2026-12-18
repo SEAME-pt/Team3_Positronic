@@ -12,33 +12,19 @@
 """Check reprojection_error.py on synthetic checkerboard views with a known camera."""
 
 import argparse
-import importlib.util
 import io
-import os
 import tarfile
 
 import cv2
 import numpy
 import pytest
-
-TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reprojection_error.py')
+import reprojection_error as tool
 
 COLS, ROWS, SQUARE = 7, 5, 0.025  # inner corners and square side of the synthetic board
 WIDTH, HEIGHT = 480, 640  # the published wrist camera image, portrait
 K = numpy.array([[550.0, 0.0, 240.0], [0.0, 550.0, 320.0], [0.0, 0.0, 1.0]])
 PIXELS_PER_SQUARE = 40
 MARGIN = PIXELS_PER_SQUARE  # white border, one square wide: the detector needs it
-
-
-def load_tool():
-    """Import the tool as a module, without running its main()."""
-    spec = importlib.util.spec_from_file_location('reprojection_error', TOOL)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-tool = load_tool()
 
 
 def board_raster():
