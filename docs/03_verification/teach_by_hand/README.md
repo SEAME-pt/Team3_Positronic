@@ -1,9 +1,3 @@
-<!--
-AI-generated (Claude, Anthropic), from the data of the session.
-Prompt: "Check the bag, the csv and if they are correct, write the README" (#285: the protocol,
-the drop and jump tables, the get_angles rate and the go / no-go for #286, from
-data/teach_by_hand.csv, data/teach_by_hand_rate.csv and the session bag).
--->
 # Evidence: release, move by hand, lock again (#285)
 
 ## Verdict
@@ -20,7 +14,7 @@ in 3 tries each.
 | Date | 2026-12-17 |
 | Arm | myCobot 280 Jetson Nano, gripper and wrist camera mounted |
 | People | 2: one with two hands on the links, one at the plug |
-| Start pose of every try | near home: J1 −1 to 5, J2 −5 to 4, J3 0 to 10, J4 26 to 39, J5 −2 to 9, J6 39 to 84 deg (each row of the CSV logs its own) |
+| Start pose of every try | near home: J1 −1 to 7, J2 −5 to 4, J3 0 to 10, J4 26 to 39, J5 −2 to 9, J6 39 to 84 deg (each row of the CSV logs its own) |
 | pymycobot tries | [`release_by_hand.py`](../../../scripts/touch_by_hand/release_by_hand.py) on the Jetson, driver stopped, `/dev/ttyTHS1` at 1 Mbaud |
 | Activate tries | `supervised.launch.py` on the Jetson; `move_group` and `mission.launch.py` on a laptop over Wi-Fi, `ROS_DOMAIN_ID` 17; [`activate_jump.py`](../../../scripts/touch_by_hand/activate_jump.py) on the Jetson |
 | Pose check | `valid_angles()` in [`teach_check.py`](../../../scripts/touch_by_hand/teach_check.py): 6 finite numbers inside the URDF limits, tested in CI ([`test_teach_check.py`](../../../scripts/touch_by_hand/test_teach_check.py)) |
