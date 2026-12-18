@@ -14,17 +14,18 @@ terminal on your machine or in your editor's dev container terminal (see the REA
   why: [pauses.md](03_verification/rt_profile/pauses.md), #142).
 
 **What runs where on the real arm.** The Jetson runs the driver, `controller_manager` and the joint trajectory
-controller: the loop that talks to the servos. Your machine runs MoveIt (`move_group`), RViz and Gazebo.
-MoveIt sends each planned trajectory once over the network to the controller on the Jetson, so a Wi-Fi hiccup
-delays the next plan but never stalls the control loop. It also keeps MoveIt's memory use and size off the
-Jetson (4 GB RAM, small disk). Two consequences:
+controller: the loop that talks to the servos. Your machine runs RViz and Gazebo. MoveIt (`move_group`)
+and the mission node run on your machine or on the Jetson, never both at once (ADR 0011): on the Jetson a
+node plans with no Wi-Fi in between, on your machine MoveIt sends each planned trajectory once over the
+network, so a Wi-Fi hiccup delays the next plan but never stalls the control loop. Two consequences:
 
 - The clocks of your machine and the Jetson must agree (NTP). MoveIt rejects `/joint_states` that look old
   ("didn't receive robot state with recent timestamp").
 - If your machine dies mid-motion, the Jetson's controller still finishes the trajectory it already has.
   The e-stop must never depend on your machine.
 
-Why, and when to revisit: [ADR 0003](02_architecture/adr/0003-moveit-on-laptops.md).
+Why, and when to revisit: [ADR 0003](02_architecture/adr/0003-moveit-on-laptops.md) and
+[ADR 0011](02_architecture/adr/0011-moveit-also-on-the-jetson.md).
 
 Always edit on your machine. Every `nano-*` command first mirrors your machine's repo onto the Jetson, so anything
 you change directly on the Jetson is overwritten.
@@ -35,8 +36,8 @@ One `docker/Dockerfile`, three targets that share their lower layers (why: [ADR 
 
 | Target | Image | Used by | Has |
 | --- | --- | --- | --- |
-| `runtime` | `positronic-runtime:nano` | The Jetson (`make nano-image`) | ros2_control, pymycobot, ROS lint set |
-| `ci` | `positronic-dev:jazzy` in CI, pulled from `ghcr.io/seame-pt/team3_positronic-ci` | GitHub Actions | `runtime` + clang tools + MoveIt |
+| `runtime` | `positronic-runtime:nano` | The Jetson (`make nano-image`) | ros2_control, pymycobot, ROS lint set, `move_group` with OMPL and Pilz (no RViz) |
+| `ci` | `positronic-dev:jazzy` in CI, pulled from `ghcr.io/seame-pt/team3_positronic-ci` | GitHub Actions | `runtime` + clang tools + all of MoveIt |
 | `dev` | `positronic-dev:jazzy` | Your machine (`make image`) | `ci` + Gazebo, RViz, rqt |
 
 **Adding a package:** put it in the lowest stage that needs it (rules at the top of the Dockerfile),
@@ -140,8 +141,8 @@ the Jetson builds its own. You rarely call it directly; the two commands below r
 **`make nano-build`**: syncs, then compiles on the Jetson in a throwaway container. It compiles only the
 packages in `NANO_PACKAGES` (top of the Jetson section of the Makefile) and what they depend on, 2 at a
 time at most, because the Jetson has 4 GB of RAM. Slower than our machines; that's normal. A new package
-the Jetson must run goes into `NANO_PACKAGES`; laptop-only packages (MoveIt config, mission node, Gazebo
-launch) stay out, so they can depend on MoveIt and Gazebo. `make nano-packages` prints the list; CI builds
+the Jetson must run goes into `NANO_PACKAGES` (the MoveIt config and the mission node are in it since #316);
+laptop-only packages stay out, so they can depend on RViz and Gazebo. `make nano-packages` prints the list; CI builds
 exactly that list in the Jetson image.
 
 **`make nano-shell`**: syncs, then opens a shell in a Jetson container that can use the arm

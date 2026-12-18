@@ -300,9 +300,9 @@ jobs:
           cache-from: type=gha,scope=image
 
       # Same build as `make nano-build`: the Jetson's packages (NANO_PACKAGES in the Makefile) in
-      # the runtime image. If one of them needs something only in tools or sim (MoveIt, Gazebo,
-      # clang tools), it fails here, not on the Jetson. Outputs go to /tmp. No ccache: the
-      # runtime image doesn't have it, and this build is small.
+      # the runtime image. If one of them needs something only in tools or sim (MoveIt's RViz
+      # plugins, Gazebo, clang tools), it fails here, not on the Jetson. Outputs go to /tmp.
+      # No ccache: the runtime image doesn't have it.
       # Limit: CI is amd64 and the Jetson arm64, so an arm64-only problem still shows up there.
       - name: Build the Jetson packages in the Jetson image
         run: |

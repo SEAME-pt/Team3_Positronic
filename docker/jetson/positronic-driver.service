@@ -3,7 +3,7 @@
 # /etc/systemd/system/ on the Jetson. Never edit the installed copy.
 #
 # The image is positronic-runtime:nano: the `runtime` target of docker/Dockerfile (ros2_control,
-# pymycobot, no MoveIt/Gazebo/RViz). Build it on the Jetson with `make nano-image` BEFORE
+# pymycobot, move_group with OMPL and Pilz (ADR 0011), no Gazebo/RViz). Build it on the Jetson with `make nano-image` BEFORE
 # installing this unit, or the service fails to start (it stops retrying after 5 attempts).
 #
 # For now the container runs a placeholder that only keeps it alive, so ROS 2 is reachable
