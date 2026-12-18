@@ -888,6 +888,13 @@ protected:
       hardware_interface::lifecycle_state_names::ACTIVE);
   }
 
+  hardware_interface::return_type deactivate()
+  {
+    return go_to(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
+      hardware_interface::lifecycle_state_names::INACTIVE);
+  }
+
   /// Opens a pseudo-terminal and loads the plugin on its serial backend, port not opened yet
   /// (that is configure). The controller side is in controller_, for a ReplyingArm to answer
   /// on, or for a test to close. False when the terminal could not be opened or the plugin did
@@ -1477,11 +1484,7 @@ TEST_F(LoadRobotSystem, ConfigureFailsWhenTheSerialPortIsMissing)
     all_good_joints(), param("backend", "serial") + param("port", "/dev/positronic_no_such_port")));
   ASSERT_TRUE(loaded_);
 
-  EXPECT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
-      hardware_interface::lifecycle_state_names::INACTIVE),
-    hardware_interface::return_type::ERROR);
+  EXPECT_EQ(configure(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
 }
 
@@ -1602,11 +1605,7 @@ TEST_F(LoadRobotSystem, DeactivateFailsWhenTheStopCannotLeaveAndTheComponentIsCo
   arm.reset();
   ::close(controller_);
   const auto start{std::chrono::steady_clock::now()};
-  EXPECT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
-      hardware_interface::lifecycle_state_names::INACTIVE),
-    hardware_interface::return_type::ERROR);
+  EXPECT_EQ(deactivate(), hardware_interface::return_type::ERROR);
   const auto elapsed{std::chrono::steady_clock::now() - start};
   EXPECT_GE(elapsed, positronic_hardware::ArmBackend::REQUEST_TIMEOUT);
   EXPECT_LT(elapsed, 2 * positronic_hardware::ArmBackend::REQUEST_TIMEOUT);
@@ -1994,11 +1993,7 @@ TEST_F(LoadRobotSystem, DeactivateFailsWhenTheArmDoesNotAcknowledgeTheStop)
 
   arm->set_ack_requests(false);
   const auto start{std::chrono::steady_clock::now()};
-  EXPECT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
-      hardware_interface::lifecycle_state_names::INACTIVE),
-    hardware_interface::return_type::ERROR);
+  EXPECT_EQ(deactivate(), hardware_interface::return_type::ERROR);
   const auto elapsed{std::chrono::steady_clock::now() - start};
   EXPECT_GE(elapsed, positronic_hardware::ArmBackend::REQUEST_TIMEOUT);
   EXPECT_LT(elapsed, 2 * positronic_hardware::ArmBackend::REQUEST_TIMEOUT);
@@ -2414,12 +2409,7 @@ TEST_F(LoadRobotSystem, AfterActivateTheGripperHoldGoesOutOnlyWhenItLeavesTheMea
     std::this_thread::sleep_for(GRIPPER_TURNS);
     EXPECT_EQ(arm->received_gripper_sets(), before + 1) << round;
 
-    ASSERT_EQ(
-      go_to(
-        lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
-        hardware_interface::lifecycle_state_names::INACTIVE),
-      hardware_interface::return_type::OK)
-      << round;
+    ASSERT_EQ(deactivate(), hardware_interface::return_type::OK) << round;
   }
 
   release_arm(arm);
