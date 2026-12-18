@@ -965,6 +965,13 @@ protected:
     return loaned.set_value(value);
   }
 
+  void release_arm(std::unique_ptr<ReplyingArm> & arm)
+  {
+    resource_manager_.reset();
+    arm.reset();
+    ::close(controller_);
+  }
+
   rclcpp::Clock clock_;
   std::unique_ptr<hardware_interface::ResourceManager> resource_manager_;
   bool loaded_{false};
@@ -1619,9 +1626,7 @@ TEST_F(LoadRobotSystem, ActivateRefusesAHotArm)
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
   EXPECT_EQ(arm->received_requests(0x10), 0U);  // no power_on
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, ActivateRefusesAnArmThatDoesNotReportItsTemperature)
@@ -1634,9 +1639,7 @@ TEST_F(LoadRobotSystem, ActivateRefusesAnArmThatDoesNotReportItsTemperature)
   EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 // #291: ACTIVE and blind (no temperature reply for stale_timeout): read() returns ERROR and the
@@ -1664,9 +1667,7 @@ TEST_F(LoadRobotSystem, StaleTemperaturesWhileActiveHaltTheArmAndReturnError)
   std::this_thread::sleep_for(std::chrono::milliseconds{500});
   EXPECT_GT(arm->received_requests(0x29), stops_before);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 // #291: INACTIVE, nothing moves, and the first read() after an activate trips the guard: blind
@@ -1685,9 +1686,7 @@ TEST_F(LoadRobotSystem, StaleTemperaturesWhileInactiveAreNoError)
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
   EXPECT_EQ(arm->received_requests(0x29), 0U);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 namespace
@@ -1732,9 +1731,7 @@ TEST_F(LoadRobotSystem, ActivateWritesTheServoGainsBeforeThePowerOn)
     write_start.begin(), write_start.end())};
   EXPECT_EQ(first_after, bytes.end());
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 // #160: the servos already hold the gains: they are read, nothing is written.
@@ -1749,9 +1746,7 @@ TEST_F(LoadRobotSystem, ActivateWritesNothingWhenTheServosAlreadyHoldTheGains)
   EXPECT_EQ(arm->received_servo_reads(), JOINT_5_GAINS.size());
   EXPECT_EQ(arm->received_servo_writes(), 0U);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 // #160: a servo that does not answer its gains: the arm would run on unknown tuning, so it is not
@@ -1766,9 +1761,7 @@ TEST_F(LoadRobotSystem, ActivateRefusesWhenAServoDoesNotAnswerItsGains)
   EXPECT_EQ(arm->received_requests(0x10), 0U);  // no power_on
   EXPECT_EQ(arm->received_servo_writes(), 0U);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 // #160: an empty servo_gains_file (the default) turns the check off: no register is read.
@@ -1780,9 +1773,7 @@ TEST_F(LoadRobotSystem, ActivateReadsNoRegisterWithoutAGainsFile)
   EXPECT_EQ(arm->received_servo_reads(), 0U);
   EXPECT_EQ(arm->received_servo_writes(), 0U);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, AnOverheatCutsTheArmAndTakesTheComponentOutOfService)
@@ -1822,9 +1813,7 @@ TEST_F(LoadRobotSystem, AnOverheatCutsTheArmAndTakesTheComponentOutOfService)
   ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
   EXPECT_DOUBLE_EQ(state("driver", "fault_code").value_or(std::nan("")), NO_FAULT);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, AnOverheatIsStillTheFaultWhenTheArmGoesSilentAfterTheCut)
@@ -1858,9 +1847,7 @@ TEST_F(LoadRobotSystem, AnOverheatIsStillTheFaultWhenTheArmGoesSilentAfterTheCut
   ASSERT_EQ(configure(), hardware_interface::return_type::OK);
   EXPECT_DOUBLE_EQ(state("driver", "fault_code").value_or(std::nan("")), OVERHEAT_FAULT);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 // AI-generated (Claude, Anthropic).
@@ -1888,9 +1875,7 @@ TEST_F(LoadRobotSystem, ShutdownFromActiveSendsAStop)
   // halt() returns only once the arm acknowledged the stop, so it has already arrived.
   EXPECT_GT(arm->received_requests(0x29), stops_before) << "No stop reached the arm on shutdown";
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, InitRejectsAMissingOrWrongFaultInterface)
@@ -2027,9 +2012,7 @@ TEST_F(LoadRobotSystem, DeactivateFailsWhenTheArmDoesNotAcknowledgeTheStop)
   EXPECT_EQ(configure(), hardware_interface::return_type::OK);
   EXPECT_EQ(activate(), hardware_interface::return_type::OK);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, ActivateFailsWhenTheArmDoesNotAcknowledgeThePowerOn)
@@ -2061,9 +2044,7 @@ TEST_F(LoadRobotSystem, ActivateFailsWhenTheArmDoesNotAcknowledgeThePowerOn)
   arm->set_ack_requests(true);
   EXPECT_EQ(activate(), hardware_interface::return_type::OK);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, LinkTimeoutLatchesTheFaultHoldsTargetsAndActivateClearsIt)
@@ -2114,9 +2095,7 @@ TEST_F(LoadRobotSystem, LinkTimeoutLatchesTheFaultHoldsTargetsAndActivateClearsI
   }
   EXPECT_TRUE(sent);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, ActivateRefusesASilentLink)
@@ -2157,9 +2136,7 @@ TEST_F(LoadRobotSystem, ATargetInsideTheTrackingThresholdIsNeverAFault)
   EXPECT_DOUBLE_EQ(state("driver", "fault_code").value_or(std::nan("")), NO_FAULT);
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, ATargetTheArmDoesNotFollowLatchesTheTrackingFault)
@@ -2193,9 +2170,7 @@ TEST_F(LoadRobotSystem, ATargetTheArmDoesNotFollowLatchesTheTrackingFault)
   ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
   EXPECT_DOUBLE_EQ(state("driver", "fault_code").value_or(std::nan("")), NO_FAULT);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, ATargetThatComesBackInsideBeforeTheTimeIsNoFault)
@@ -2216,9 +2191,7 @@ TEST_F(LoadRobotSystem, ATargetThatComesBackInsideBeforeTheTimeIsNoFault)
   EXPECT_DOUBLE_EQ(state("driver", "fault_code").value_or(std::nan("")), NO_FAULT);
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, InitRejectsABadTrackingParameter)
@@ -2407,9 +2380,7 @@ TEST_F(LoadRobotSystem, ActivateRefusesAnArmThatAnswers255ForTheGripper)
   // Refused on the 255, not after the wait for an answer runs out (FIRST_SAMPLE_TIMEOUT, 2 s).
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds{1500});
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, AfterActivateTheGripperHoldGoesOutOnlyWhenItLeavesTheMeasuredValue)
@@ -2451,9 +2422,7 @@ TEST_F(LoadRobotSystem, AfterActivateTheGripperHoldGoesOutOnlyWhenItLeavesTheMea
       << round;
   }
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 // #136, the dead-man check. The tests sleep because the plugin reads the real clock; the exact
@@ -2517,9 +2486,7 @@ TEST_F(LoadRobotSystem, SupervisorSilenceHaltsTheArmAndLatchesFault4UntilTheNext
   EXPECT_TRUE(sent);
 
   stop_spinning();
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
 
 TEST_F(LoadRobotSystem, ActivateWaitsForTheSupervisorHeartbeat)
@@ -2749,7 +2716,5 @@ TEST_F(FaultDiagnostics, ALinkTimeoutIsOnDiagnosticsAtOnceAndActivateBringsOkBac
   ASSERT_EQ(activate(), hardware_interface::return_type::OK);
   EXPECT_EQ(newest(DiagnosticStatus::OK), "NONE: no fault");
 
-  resource_manager_.reset();
-  arm.reset();
-  ::close(controller_);
+  release_arm(arm);
 }
