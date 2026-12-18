@@ -506,12 +506,8 @@ protected:
     ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
     // Discovery takes a moment. Until the supervisor has heard a heartbeat and found the
     // services it refuses to activate, as it should: ask until it accepts.
-    ASSERT_TRUE(spin_until([this]() {
-        return try_activate();
-    }));
-    ASSERT_TRUE(spin_until([this]() {
-        return mode_is(SafetyStatus::MODE_MONITORING);
-    }));
+    ASSERT_TRUE(spin_until_activated());
+    ASSERT_TRUE(spin_until_mode_is(SafetyStatus::MODE_MONITORING));
     ASSERT_TRUE(spin_until([this]() {
         return fake_->ready();
     }));
@@ -550,6 +546,34 @@ protected:
   {
     return std::any_of(log_.begin(), log_.end(), [&text](const std::string & line) {
                return line.find(text) != std::string::npos;
+    });
+  }
+
+  bool spin_until_activated()
+  {
+    return spin_until([this]() {
+               return try_activate();
+    });
+  }
+
+  bool spin_until_mode_is(std::uint8_t mode)
+  {
+    return spin_until([this, mode]() {
+               return mode_is(mode);
+    });
+  }
+
+  bool spin_until_stopped_because(std::uint8_t reason)
+  {
+    return spin_until([this, reason]() {
+               return stopped_because(reason);
+    });
+  }
+
+  bool spin_until_logged(const std::string & text)
+  {
+    return spin_until([this, &text]() {
+               return logged(text);
     });
   }
 
@@ -628,9 +652,7 @@ TEST_F(SafetySupervisorTest, StopServiceHaltsInOrderAndCancelsTheGoal)
   }));
 
   fake_->call_stop();
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_STOP_SERVICE);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_STOP_SERVICE));
 
   EXPECT_EQ(fake_->calls, HALT_WITH_A_GOAL);
   const Calls expected{"arm_controller", "forward_position_controller"};
@@ -645,9 +667,7 @@ TEST_F(SafetySupervisorTest, LostHeartbeatHalts)
   ASSERT_NO_FATAL_FAILURE(start_monitoring());
 
   fake_->publish_heartbeat = false;  // the mission node died, or its network did
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST));
 
   EXPECT_EQ(fake_->calls, HALT);
   EXPECT_EQ(supervisor_state(), State::PRIMARY_STATE_INACTIVE);
@@ -658,9 +678,7 @@ TEST_F(SafetySupervisorTest, DriverFaultHalts)
   ASSERT_NO_FATAL_FAILURE(start_monitoring());
 
   fake_->fault_code = 1.0;  // LINK_TIMEOUT in positronic_hardware
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_DRIVER_FAULT);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
 
   EXPECT_EQ(fake_->calls, HALT);
   EXPECT_DOUBLE_EQ(fake_->statuses.back().fault_code, 1.0);
@@ -672,9 +690,7 @@ TEST_F(SafetySupervisorTest, MissingFaultDataHalts)
   ASSERT_NO_FATAL_FAILURE(start_monitoring());
 
   fake_->publish_fault_data = false;  // the broadcaster was deactivated
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_FAULT_DATA_LOST);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_FAULT_DATA_LOST));
 
   EXPECT_EQ(fake_->calls, HALT);
 }
@@ -685,9 +701,7 @@ TEST_F(SafetySupervisorTest, FaultCodeThatIsNotANumberHalts)
 
   // Bad data: messages keep coming, but none of them says whether there is a fault.
   fake_->fault_code = std::numeric_limits<double>::quiet_NaN();
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_FAULT_DATA_LOST);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_FAULT_DATA_LOST));
 
   EXPECT_EQ(fake_->calls, HALT);
 }
@@ -700,9 +714,7 @@ TEST_F(SafetySupervisorTest, UnconfiguredAfterAFailedDeactivateCountsAsStopped)
   // hardware component ends UNCONFIGURED.
   fake_->deactivation_succeeds = false;
   fake_->fault_code = 1.0;
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_DRIVER_FAULT);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
 
   EXPECT_EQ(fake_->calls, HALT);
   EXPECT_TRUE(fake_->statuses.back().hardware_stopped);
@@ -717,9 +729,7 @@ TEST_F(SafetySupervisorTest, ResumeIsRefusedAfterAHaltOnADeadLinkUntilTheDriverR
   // and the controller manager keeps the command controllers active.
   fake_->deactivation_succeeds = false;
   fake_->fault_code = 1.0;
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_DRIVER_FAULT);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
   fake_->fault_code = 0.0;
   fake_->calls.clear();
 
@@ -735,9 +745,7 @@ TEST_F(SafetySupervisorTest, ResumeIsRefusedAfterAHaltOnADeadLinkUntilTheDriverR
   EXPECT_TRUE(fake_->calls.empty());
   EXPECT_TRUE(stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
   // The activate's own log: the STOPPED line also says "Restart the driver".
-  EXPECT_TRUE(spin_until([this]() {
-      return logged(REFUSED_FOR_RESTART);
-  }));
+  EXPECT_TRUE(spin_until_logged(REFUSED_FOR_RESTART));
 
   // Configured again by hand, a command controller still active: still refused.
   fake_->publish_activity(State::PRIMARY_STATE_INACTIVE, {"arm_controller"});
@@ -749,12 +757,8 @@ TEST_F(SafetySupervisorTest, ResumeIsRefusedAfterAHaltOnADeadLinkUntilTheDriverR
   // activate resumes, without restarting the supervisor.
   fake_->deactivation_succeeds = true;
   fake_->publish_activity(State::PRIMARY_STATE_INACTIVE, {"joint_state_broadcaster"});
-  ASSERT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
-  ASSERT_TRUE(spin_until([this]() {
-      return mode_is(SafetyStatus::MODE_MONITORING);
-  }));
+  ASSERT_TRUE(spin_until_activated());
+  ASSERT_TRUE(spin_until_mode_is(SafetyStatus::MODE_MONITORING));
   EXPECT_EQ(fake_->calls, RESUME);
 }
 
@@ -764,22 +768,16 @@ TEST_F(SafetySupervisorTest, SupervisorConfiguredAfterADeadLinkHaltRefusesToResu
   // The supervisor was restarted after the halt: the latched activity still shows the state.
   fake_->publish_activity(State::PRIMARY_STATE_UNCONFIGURED, {"arm_controller"});
   ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
-  ASSERT_TRUE(spin_until([this]() {
-      return logged(ACTIVITY_SAYS_RESTART);
-  }));
+  ASSERT_TRUE(spin_until_logged(ACTIVITY_SAYS_RESTART));
   spin_for(milliseconds{500});  // long enough to find the services and the heartbeat
 
   // Refused for the dead link, not for a heartbeat or a service not found yet.
   EXPECT_FALSE(try_activate());
-  EXPECT_TRUE(spin_until([this]() {
-      return logged(REFUSED_FOR_RESTART);
-  }));
+  EXPECT_TRUE(spin_until_logged(REFUSED_FOR_RESTART));
   EXPECT_TRUE(fake_->calls.empty());
 
   fake_->publish_activity(State::PRIMARY_STATE_INACTIVE, {});
-  EXPECT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
+  EXPECT_TRUE(spin_until_activated());
 }
 
 TEST_F(SafetySupervisorTest, FinalizedHardwareWithACommandControllerActiveRefusesToResume)
@@ -787,15 +785,11 @@ TEST_F(SafetySupervisorTest, FinalizedHardwareWithACommandControllerActiveRefuse
   watch_log();
   fake_->publish_activity(State::PRIMARY_STATE_FINALIZED, {"arm_controller"});
   ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
-  ASSERT_TRUE(spin_until([this]() {
-      return logged(ACTIVITY_SAYS_RESTART);
-  }));
+  ASSERT_TRUE(spin_until_logged(ACTIVITY_SAYS_RESTART));
   spin_for(milliseconds{500});  // long enough to find the services and the heartbeat
 
   EXPECT_FALSE(try_activate());
-  EXPECT_TRUE(spin_until([this]() {
-      return logged(REFUSED_FOR_RESTART);
-  }));
+  EXPECT_TRUE(spin_until_logged(REFUSED_FOR_RESTART));
   EXPECT_TRUE(fake_->calls.empty());
 }
 
@@ -807,9 +801,7 @@ TEST_F(SafetySupervisorTest, UnconfiguredHardwareWithNoCommandControllerActiveAl
   ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
   spin_for(milliseconds{500});  // the latched activity has come by now
 
-  EXPECT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
+  EXPECT_TRUE(spin_until_activated());
   EXPECT_FALSE(logged(ACTIVITY_SAYS_RESTART));
 }
 
@@ -820,9 +812,7 @@ TEST_F(SafetySupervisorTest, ActivityOfAnotherHardwareComponentIsIgnored)
   ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
   spin_for(milliseconds{500});  // the latched activity has come by now
 
-  EXPECT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
+  EXPECT_TRUE(spin_until_activated());
   EXPECT_FALSE(logged(ACTIVITY_SAYS_RESTART));
 }
 
@@ -837,16 +827,12 @@ TEST_F(SafetySupervisorTest, CommandControllerActiveWithTheHardwareInactiveRefus
 
   // Refused for the controller, not for a heartbeat or a service not found yet.
   EXPECT_FALSE(try_activate());
-  EXPECT_TRUE(spin_until([this]() {
-      return logged(REFUSED_FOR_COMMAND_ACTIVE);
-  }));
+  EXPECT_TRUE(spin_until_logged(REFUSED_FOR_COMMAND_ACTIVE));
   EXPECT_TRUE(fake_->calls.empty());
 
   // The controller deactivated by hand: the next activate resumes.
   fake_->publish_activity(State::PRIMARY_STATE_INACTIVE, {"joint_state_broadcaster"});
-  EXPECT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
+  EXPECT_TRUE(spin_until_activated());
 }
 
 TEST_F(SafetySupervisorTest, DeadLinkHaltIsKeptAcrossCleanupAndConfigure)
@@ -858,9 +844,7 @@ TEST_F(SafetySupervisorTest, DeadLinkHaltIsKeptAcrossCleanupAndConfigure)
   // memory can refuse after the configure.
   fake_->deactivation_succeeds = false;
   fake_->fault_code = 1.0;
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_DRIVER_FAULT);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
   fake_->fault_code = 0.0;
   ASSERT_TRUE(spin_until([this]() {
       return supervisor_state() == State::PRIMARY_STATE_INACTIVE;
@@ -872,9 +856,7 @@ TEST_F(SafetySupervisorTest, DeadLinkHaltIsKeptAcrossCleanupAndConfigure)
   spin_for(milliseconds{500});  // long enough to find the services and the heartbeat
 
   EXPECT_FALSE(try_activate());
-  EXPECT_TRUE(spin_until([this]() {
-      return logged(REFUSED_FOR_RESTART);
-  }));
+  EXPECT_TRUE(spin_until_logged(REFUSED_FOR_RESTART));
   EXPECT_TRUE(fake_->calls.empty());
 }
 
@@ -885,9 +867,7 @@ TEST_F(SafetySupervisorTest, HardwareStillActiveIsNotReportedAsStopped)
   fake_->deactivation_succeeds = false;
   fake_->state_after_failed_deactivation = State::PRIMARY_STATE_ACTIVE;
   fake_->call_stop();
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_STOP_SERVICE);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_STOP_SERVICE));
 
   EXPECT_EQ(fake_->calls, HALT);  // the controllers were still deactivated
   EXPECT_FALSE(fake_->statuses.back().hardware_stopped);
@@ -900,9 +880,7 @@ TEST_F(SafetySupervisorTest, HaltGoesOnWhenTheControllerManagerDoesNotAnswer)
   fake_->answer_hardware = false;
   const auto start = std::chrono::steady_clock::now();
   fake_->call_stop();
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_STOP_SERVICE);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_STOP_SERVICE));
 
   // It waited for the answer (halt_step_timeout_ms is 200 here), then sent the rest anyway.
   EXPECT_GE(std::chrono::steady_clock::now() - start, milliseconds{200});
@@ -914,12 +892,8 @@ TEST_F(SafetySupervisorTest, FailedResumeBecomesAHalt)
 {
   fake_->activation_succeeds = false;  // the driver refuses to activate
   ASSERT_EQ(supervisor_->configure().id(), State::PRIMARY_STATE_INACTIVE);
-  ASSERT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_RESUME_FAILED);
-  }));
+  ASSERT_TRUE(spin_until_activated());
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_RESUME_FAILED));
 
   // The controllers were never activated, and the full halt ran.
   const Calls expected{"hardware:active", "hardware:inactive", "controllers:off"};
@@ -931,9 +905,7 @@ TEST_F(SafetySupervisorTest, StaysStoppedUntilAPersonActivatesAgain)
 {
   ASSERT_NO_FATAL_FAILURE(start_monitoring());
   fake_->call_stop();
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_STOP_SERVICE);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_STOP_SERVICE));
   fake_->calls.clear();
 
   // Heartbeat and fault code are fine, and still nothing comes back by itself.
@@ -942,12 +914,8 @@ TEST_F(SafetySupervisorTest, StaysStoppedUntilAPersonActivatesAgain)
   EXPECT_TRUE(stopped_because(SafetyStatus::REASON_STOP_SERVICE));
   EXPECT_EQ(supervisor_state(), State::PRIMARY_STATE_INACTIVE);
 
-  ASSERT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
-  ASSERT_TRUE(spin_until([this]() {
-      return mode_is(SafetyStatus::MODE_MONITORING);
-  }));
+  ASSERT_TRUE(spin_until_activated());
+  ASSERT_TRUE(spin_until_mode_is(SafetyStatus::MODE_MONITORING));
   EXPECT_EQ(fake_->calls, RESUME);
 }
 
@@ -955,18 +923,12 @@ TEST_F(SafetySupervisorTest, ResumesAfterADriverFaultOnceTheDriverClearedIt)
 {
   ASSERT_NO_FATAL_FAILURE(start_monitoring());
   fake_->fault_code = 1.0;
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_DRIVER_FAULT);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
 
   // The fake clears the code when it is activated, like the driver. Messages that still carry
   // the old code may be on their way: they must not halt the arm again.
-  ASSERT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
-  ASSERT_TRUE(spin_until([this]() {
-      return mode_is(SafetyStatus::MODE_MONITORING);
-  }));
+  ASSERT_TRUE(spin_until_activated());
+  ASSERT_TRUE(spin_until_mode_is(SafetyStatus::MODE_MONITORING));
   spin_for(milliseconds{500});
   EXPECT_TRUE(mode_is(SafetyStatus::MODE_MONITORING));
   EXPECT_EQ(supervisor_state(), State::PRIMARY_STATE_ACTIVE);
@@ -977,9 +939,7 @@ TEST_F(SafetySupervisorTest, DeactivatingTheSupervisorHalts)
   ASSERT_NO_FATAL_FAILURE(start_monitoring());
 
   EXPECT_EQ(supervisor_->deactivate().id(), State::PRIMARY_STATE_INACTIVE);
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_DEACTIVATED);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_DEACTIVATED));
 
   EXPECT_EQ(fake_->calls, HALT);
   EXPECT_TRUE(fake_->statuses.back().hardware_stopped);
@@ -1001,9 +961,7 @@ TEST_F(SafetySupervisorTest, RestartAfterADeadSupervisorRefusesToResume)
   spin_for(milliseconds{500});  // long enough for the latched activity, services and heartbeat
 
   EXPECT_FALSE(try_activate());
-  EXPECT_TRUE(spin_until([this]() {
-      return logged(REFUSED_FOR_COMMAND_ACTIVE);
-  }));
+  EXPECT_TRUE(spin_until_logged(REFUSED_FOR_COMMAND_ACTIVE));
   EXPECT_TRUE(fake_->calls.empty());
 
   // The halt again, with what the controller manager publishes after its first and last steps.
@@ -1013,14 +971,10 @@ TEST_F(SafetySupervisorTest, RestartAfterADeadSupervisorRefusesToResume)
   }));
   fake_->publish_activity(
     State::PRIMARY_STATE_INACTIVE, {"joint_state_broadcaster", "arm_controller"});
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_STOP_SERVICE);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_STOP_SERVICE));
   EXPECT_EQ(fake_->calls, HALT_WITH_A_GOAL);
   fake_->publish_activity(State::PRIMARY_STATE_INACTIVE, {"joint_state_broadcaster"});
-  EXPECT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
+  EXPECT_TRUE(spin_until_activated());
 }
 
 // #291: a stop script runs deactivate, then cleanup at once. The cleanup must not drop the
@@ -1037,9 +991,7 @@ TEST_F(SafetySupervisorTest, CleanupIsRefusedWhileAHaltRuns)
   EXPECT_EQ(supervisor_->cleanup().id(), State::PRIMARY_STATE_INACTIVE);
 
   // The halt runs to its end, and then the cleanup is allowed.
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_DEACTIVATED);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_DEACTIVATED));
   EXPECT_EQ(fake_->calls, HALT_WITH_A_GOAL);
   EXPECT_EQ(supervisor_->cleanup().id(), State::PRIMARY_STATE_UNCONFIGURED);
 }
@@ -1072,20 +1024,14 @@ TEST_F(SafetySupervisorTest, StaleFaultCodeAfterAResumeDoesNotHaltButANewOneDoes
 {
   ASSERT_NO_FATAL_FAILURE(start_monitoring());
   fake_->fault_code = 1.0;
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_DRIVER_FAULT);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
 
   // Resume. For 500 ms after it activates the hardware, every other message from the fake has
   // code 1 and a stamp from before the activation. Without the filter, the first one seen in
   // MONITORING halts.
   fake_->stale_fault_after_activation = true;
-  ASSERT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
-  ASSERT_TRUE(spin_until([this]() {
-      return mode_is(SafetyStatus::MODE_MONITORING);
-  }));
+  ASSERT_TRUE(spin_until_activated());
+  ASSERT_TRUE(spin_until_mode_is(SafetyStatus::MODE_MONITORING));
   spin_for(FakeArmSide::STALE_WINDOW + milliseconds{100});  // the whole stale window, and more
   EXPECT_TRUE(mode_is(SafetyStatus::MODE_MONITORING)) << "A stale fault code halted the arm";
   EXPECT_EQ(supervisor_state(), State::PRIMARY_STATE_ACTIVE);
@@ -1093,9 +1039,7 @@ TEST_F(SafetySupervisorTest, StaleFaultCodeAfterAResumeDoesNotHaltButANewOneDoes
   // The filter is not too wide: a fault stamped after the activation still halts.
   fake_->calls.clear();
   fake_->fault_code = 1.0;
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_DRIVER_FAULT);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_DRIVER_FAULT));
   EXPECT_EQ(fake_->calls, HALT);
 }
 
@@ -1108,9 +1052,7 @@ TEST_F(SafetySupervisorTest, HaltWithTheControllerManagerGoneEndsAtOnceAndSaysNo
 
   const auto start = std::chrono::steady_clock::now();
   fake_->call_stop();
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_STOP_SERVICE);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_STOP_SERVICE));
 
   // Every step failed at once ("not available"): no waiting for the 200 ms step timeouts.
   EXPECT_LT(std::chrono::steady_clock::now() - start, milliseconds{200});
@@ -1169,12 +1111,8 @@ TEST_F(SafetySupervisorTest, HeartbeatIsSilentWhileStoppedAndGoesOutWhileMonitor
   spin_for(milliseconds{300});  // 15 checks of 20 ms
   EXPECT_EQ(fake_->supervisor_heartbeats, 0U);
 
-  ASSERT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
-  ASSERT_TRUE(spin_until([this]() {
-      return mode_is(SafetyStatus::MODE_MONITORING);
-  }));
+  ASSERT_TRUE(spin_until_activated());
+  ASSERT_TRUE(spin_until_mode_is(SafetyStatus::MODE_MONITORING));
   const std::size_t before = fake_->supervisor_heartbeats;
   // 20 ms period: 500 ms holds about 25, so 5 leaves room for a slow runner.
   spin_for(milliseconds{500});
@@ -1191,12 +1129,8 @@ TEST_F(SafetySupervisorTest, HeartbeatGoesOutWhileResuming)
       return fake_->hears_supervisor();
   }));
   fake_->answer_hardware = false;
-  ASSERT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
-  ASSERT_TRUE(spin_until([this]() {
-      return mode_is(SafetyStatus::MODE_RESUMING);
-  }));
+  ASSERT_TRUE(spin_until_activated());
+  ASSERT_TRUE(spin_until_mode_is(SafetyStatus::MODE_RESUMING));
 
   const std::size_t before = fake_->supervisor_heartbeats;
   // 200 ms holds about 10; 3 leaves room for a slow runner, and 200 ms is far inside the 500.
@@ -1215,18 +1149,14 @@ TEST_F(SafetySupervisorTest, HeartbeatGoesOutWhileHaltingAndStopsOnceStopped)
   // is active until that step lands.
   fake_->answer_hardware = false;
   EXPECT_EQ(supervisor_->deactivate().id(), State::PRIMARY_STATE_INACTIVE);
-  ASSERT_TRUE(spin_until([this]() {
-      return mode_is(SafetyStatus::MODE_HALTING);
-  }));
+  ASSERT_TRUE(spin_until_mode_is(SafetyStatus::MODE_HALTING));
   const std::size_t at_deactivate = fake_->supervisor_heartbeats;
   // 120 ms holds about 6; 2 leaves room for a slow runner, and 120 ms is inside the 200.
   spin_for(milliseconds{120});
   EXPECT_TRUE(mode_is(SafetyStatus::MODE_HALTING));
   EXPECT_GE(fake_->supervisor_heartbeats, at_deactivate + 2);
 
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_DEACTIVATED);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_DEACTIVATED));
   spin_for(milliseconds{100});  // heartbeats already sent arrive
   const std::size_t once_stopped = fake_->supervisor_heartbeats;
   spin_for(milliseconds{300});  // 15 checks of 20 ms
@@ -1316,9 +1246,7 @@ TEST_F(SafetySupervisorTest, AnotherPublisherNextToTheMissionNodeHalts)
 
   // A bag with /mission/heartbeat played while the mission node runs.
   add_other_publisher("rosbag2_player");
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST));
 
   EXPECT_EQ(fake_->calls, HALT);
   EXPECT_EQ(supervisor_state(), State::PRIMARY_STATE_INACTIVE);
@@ -1334,14 +1262,10 @@ TEST_F(SafetySupervisorTest, TwoPublishersOfTheExpectedNodeHalt)
 
   // A second mission node with the same name: the supervisor cannot tell the real one.
   add_other_publisher("fake_arm_side");
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST));
 
   EXPECT_EQ(fake_->calls, HALT);
-  EXPECT_TRUE(spin_until([this]() {
-      return logged("two publishers of the expected node");
-  }));
+  EXPECT_TRUE(spin_until_logged("two publishers of the expected node"));
 }
 
 TEST_F(SafetySupervisorTest, AnotherNodeAloneCannotActivate)
@@ -1367,21 +1291,15 @@ TEST_F(SafetySupervisorTest, HeartbeatsCountAgainOnceTheOtherPublisherLeaves)
   ASSERT_NO_FATAL_FAILURE(start_monitoring());
   watch_log();
   add_other_publisher("rosbag2_player");
-  ASSERT_TRUE(spin_until([this]() {
-      return stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST);
-  }));
+  ASSERT_TRUE(spin_until_stopped_because(SafetyStatus::REASON_HEARTBEAT_LOST));
   // Refused while the other node is still there.
   EXPECT_EQ(supervisor_->activate().id(), State::PRIMARY_STATE_INACTIVE);
 
   // The bag ends: the fake is the only publisher again, and a person activates.
   remove_other_publisher();
   fake_->calls.clear();
-  ASSERT_TRUE(spin_until([this]() {
-      return try_activate();
-  }));
-  ASSERT_TRUE(spin_until([this]() {
-      return mode_is(SafetyStatus::MODE_MONITORING);
-  }));
+  ASSERT_TRUE(spin_until_activated());
+  ASSERT_TRUE(spin_until_mode_is(SafetyStatus::MODE_MONITORING));
   EXPECT_EQ(fake_->calls, RESUME);
   EXPECT_TRUE(logged("count again"));
 }
