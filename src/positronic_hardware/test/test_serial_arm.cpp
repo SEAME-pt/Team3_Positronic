@@ -2260,6 +2260,17 @@ std::vector<std::uint8_t> without_frame(std::vector<std::uint8_t> frames, std::s
   return frames;
 }
 
+/// The controller at rest: the same pose written every 33 ms for `duration`.
+void write_rest(SerialArm & arm, std::chrono::milliseconds duration)
+{
+  const JointPositions rest{0.1, 0.0, 0.0, 0.0, 0.0, 0.0};
+  const auto end{std::chrono::steady_clock::now() + duration};
+  while (std::chrono::steady_clock::now() < end) {
+    arm.write_angles(rest);
+    std::this_thread::sleep_for(std::chrono::milliseconds{33});
+  }
+}
+
 }  // namespace
 
 TEST(SerialArmPollPose, ThePollFramesAreThePoseAndNoGetAnglesFollowsTheSend)
@@ -2447,18 +2458,9 @@ TEST(SerialArmPollPose, AtRestTheGripperTakesTheTurnOfTheRepeatedSend)
   ReplayTransport & port{*transport};
   SerialArm arm{std::move(transport), POLL_TIMING, TemperatureGuard{}, true};
   static_cast<void>(wait_for_reply(arm));
-  const JointPositions rest{0.1, 0.0, 0.0, 0.0, 0.0, 0.0};
-  const auto write_rest{[&arm, &rest](std::chrono::milliseconds duration) {
-      const auto end{std::chrono::steady_clock::now() + duration};
-      while (std::chrono::steady_clock::now() < end) {
-        arm.write_angles(rest);
-        std::this_thread::sleep_for(std::chrono::milliseconds{33});
-      }
-    }};
-
-  write_rest(std::chrono::milliseconds{300});
+  write_rest(arm, std::chrono::milliseconds{300});
   arm.write_gripper(30);
-  write_rest(std::chrono::milliseconds{600});
+  write_rest(arm, std::chrono::milliseconds{600});
 
   // Between the first and the last send only: the turns before the stream are idle and serve
   // the gripper anyway.
@@ -2483,12 +2485,7 @@ TEST(SerialArmPollPose, AWriteDuringAGetAnglesCountsForItsTurn)
   port.set_answer_gripper(true);
   SerialArm arm{std::move(transport), POLL_TIMING, TemperatureGuard{}, true};
   static_cast<void>(wait_for_reply(arm));
-  const JointPositions rest{0.1, 0.0, 0.0, 0.0, 0.0, 0.0};
-  const auto end{std::chrono::steady_clock::now() + std::chrono::milliseconds{1500}};
-  while (std::chrono::steady_clock::now() < end) {
-    arm.write_angles(rest);
-    std::this_thread::sleep_for(std::chrono::milliseconds{33});
-  }
+  write_rest(arm, std::chrono::milliseconds{1500});
 
   // The sends after the first gripper read that comes after a send.
   const auto frames{port.written()};
@@ -2555,17 +2552,6 @@ std::vector<std::uint8_t> poll_with_gripper()
   const std::vector<std::uint8_t> gripper{parse_hex(RECORDED_GRIPPER_FRAME)};
   frames.insert(frames.end(), gripper.begin(), gripper.end());
   return frames;
-}
-
-/// The controller at rest: the same pose written every 33 ms for `duration`.
-void write_rest(SerialArm & arm, std::chrono::milliseconds duration)
-{
-  const JointPositions rest{0.1, 0.0, 0.0, 0.0, 0.0, 0.0};
-  const auto end{std::chrono::steady_clock::now() + duration};
-  while (std::chrono::steady_clock::now() < end) {
-    arm.write_angles(rest);
-    std::this_thread::sleep_for(std::chrono::milliseconds{33});
-  }
 }
 
 /// How many frames with request id `id` were written after `from`.
