@@ -1020,9 +1020,14 @@ TEST(SerialArm, SkipsACommandItCannotEncode)
   ReplayTransport & port{*transport};
   SerialArm arm{std::move(transport)};
 
+  arm.write_angles(JointPositions{0.1, 0.0, 0.0, 0.0, 0.0, 0.0});
+  ASSERT_EQ(wait_for_sends(port, 1).size(), 1u);
+
+  // Three more polls are at least two whole turns in which the thread had the NaN to send.
   arm.write_angles(JointPositions{std::nan(""), 0.0, 0.0, 0.0, 0.0, 0.0});
-  std::this_thread::sleep_for(3 * SerialArm::Timing{}.moving_period);
-  EXPECT_TRUE(send_angles_frames(port.written()).empty());
+  const std::size_t polls{frames_with_id(port.written(), GET_ANGLES_ID).size() + 3};
+  ASSERT_GE(wait_for_requests(port, GET_ANGLES_ID, polls).size(), polls);
+  EXPECT_EQ(send_angles_frames(port.written()).size(), 1u);
 }
 
 TEST(SerialArm, StopsCleanly)
