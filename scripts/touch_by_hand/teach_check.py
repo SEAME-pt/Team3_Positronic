@@ -51,7 +51,7 @@ import os
 SPEED_SEND = 30
 
 # The rest pose, REST_POSITIONS of positronic_bringup/scripts/thermal_park.py in degrees.
-REST_DEG = [147.83, 0.87, -126.65, -16.08, -14.58, 107.88]
+REST_DEG = [-29.70, 85.60, -147.04, -22.00, -2.02, 15.55]
 
 # The <limit> of each arm joint, J1 to J6, in mycobot_280_jn_gripper_camera.urdf, the URDF the
 # driver checks its commands against. Kept in radians so they match the file to the digit.
