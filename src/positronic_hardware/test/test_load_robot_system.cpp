@@ -1250,11 +1250,7 @@ TEST_F(LoadRobotSystem, ReadReportsTheFakeArmPose)
 TEST_F(LoadRobotSystem, ActivatesAndReadStillWorks)
 {
   load(urdf_with(all_good_joints()));
-  ASSERT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
-      hardware_interface::lifecycle_state_names::ACTIVE),
-    hardware_interface::return_type::OK);
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
 
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
   EXPECT_EQ(read_once(), hardware_interface::return_type::OK);
@@ -1263,11 +1259,7 @@ TEST_F(LoadRobotSystem, ActivatesAndReadStillWorks)
 TEST_F(LoadRobotSystem, WriteSendsTheCommandToTheFakeArm)
 {
   load(urdf_with(all_good_joints()));
-  ASSERT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
-      hardware_interface::lifecycle_state_names::ACTIVE),
-    hardware_interface::return_type::OK);
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
 
   // A controller asks J1 for 0.25 rad. The fake arm gets there at once, so the next read()
   // reports it: the whole path from command interface to backend and back.
@@ -1288,11 +1280,7 @@ TEST_F(LoadRobotSystem, MeasuredFakeModeLagsOnThePeriodsOfRead)
 {
   using positronic_hardware::FakeArm;
   load(urdf_with(all_good_joints(), std::string{FAKE_BACKEND} + param("fake_mode", "measured")));
-  ASSERT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
-      hardware_interface::lifecycle_state_names::ACTIVE),
-    hardware_interface::return_type::OK);
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
 
   const double step{0.1};
   const double rest_error{FakeArm::REST_ERROR_DEG.at(0) * 3.14159265358979323846 / 180.0};
@@ -1328,11 +1316,7 @@ TEST_F(LoadRobotSystem, MeasuredFakeArmKeepsTheToleranceAt10DegPerSecondNotAt30)
   const auto largest_error_rad{[this](double deg_per_s) {
       load(urdf_with(all_good_joints(),
         std::string{FAKE_BACKEND} + param("fake_mode", "measured")));
-      EXPECT_EQ(
-      go_to(
-        lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
-        hardware_interface::lifecycle_state_names::ACTIVE),
-      hardware_interface::return_type::OK);
+      EXPECT_EQ(activate(), hardware_interface::return_type::OK);
       const auto cycle{[this]() {
           EXPECT_EQ(write_once(), hardware_interface::return_type::OK);
           EXPECT_EQ(
@@ -1529,11 +1513,7 @@ TEST_F(LoadRobotSystem, ActivateFailsWhenTheArmIsSilent)
   }
 
   // And the component refuses to become active on an arm that never answered.
-  EXPECT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
-      hardware_interface::lifecycle_state_names::ACTIVE),
-    hardware_interface::return_type::ERROR);
+  EXPECT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_NE(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
 
   resource_manager_.reset();  // closes the port before its pseudo-terminal goes away
@@ -1543,11 +1523,7 @@ TEST_F(LoadRobotSystem, ActivateFailsWhenTheArmIsSilent)
 TEST_F(LoadRobotSystem, DeactivateHoldsCommandsAndActivateResumesThem)
 {
   load(urdf_with(all_good_joints()));
-  ASSERT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
-      hardware_interface::lifecycle_state_names::ACTIVE),
-    hardware_interface::return_type::OK);
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
   ASSERT_TRUE(command(JOINTS.at(0), 0.25));
   ASSERT_EQ(write_once(), hardware_interface::return_type::OK);
   ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
@@ -1565,11 +1541,7 @@ TEST_F(LoadRobotSystem, DeactivateHoldsCommandsAndActivateResumesThem)
   EXPECT_DOUBLE_EQ(state(JOINTS.at(0), "position").value_or(std::nan("")), 0.25);
 
   // Activate again: power_on, commands start from the measured pose, and then follow.
-  ASSERT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
-      hardware_interface::lifecycle_state_names::ACTIVE),
-    hardware_interface::return_type::OK);
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
   ASSERT_TRUE(command(JOINTS.at(0), 0.5));
   ASSERT_EQ(write_once(), hardware_interface::return_type::OK);
@@ -1593,11 +1565,7 @@ TEST_F(LoadRobotSystem, AFailedActivateLeavesTheComponentConfigurable)
   // it again.
   ASSERT_TRUE(load_on_pseudo_terminal());
   ASSERT_EQ(configure(), hardware_interface::return_type::OK);
-  ASSERT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
-      hardware_interface::lifecycle_state_names::ACTIVE),
-    hardware_interface::return_type::ERROR);
+  ASSERT_EQ(activate(), hardware_interface::return_type::ERROR);
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
 
   // on_error kept the backend, and with it the port: configure drops it before opening again.
@@ -1615,11 +1583,7 @@ TEST_F(LoadRobotSystem, DeactivateFailsWhenTheStopCannotLeaveAndTheComponentIsCo
   ASSERT_TRUE(load_on_pseudo_terminal());
   auto arm{std::make_unique<ReplyingArm>(controller_)};
   ASSERT_EQ(configure(), hardware_interface::return_type::OK);
-  ASSERT_EQ(
-    go_to(
-      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
-      hardware_interface::lifecycle_state_names::ACTIVE),
-    hardware_interface::return_type::OK);
+  ASSERT_EQ(activate(), hardware_interface::return_type::OK);
   ASSERT_EQ(read_once(), hardware_interface::return_type::OK);
   EXPECT_FALSE(std::isnan(state(JOINTS.at(0), "position").value_or(std::nan(""))));
 
