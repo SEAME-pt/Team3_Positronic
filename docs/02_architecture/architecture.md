@@ -33,7 +33,7 @@ Our nodes in the five layers of the Module 1 reference architecture: [diagram](d
 
 | Layer | What it does here | Our nodes and parts | Runs on | Evidence |
 |---|---|---|---|---|
-| Mission | Turns a goal into a planned, collision-free trajectory | mission_node (with its node positronic_mission_moveit), move_group (MoveIt 2), rviz2, planning_scene.py, go_to_point.py, send_goals.py | laptop | ADR 0003; `src/positronic_moveit_config/launch/move_group.launch.py:40-67`; `src/positronic_bringup/launch/mission.launch.py:88` |
+| Mission | Turns a goal into a planned, collision-free trajectory | mission_node (with its node positronic_mission_moveit), move_group (MoveIt 2), rviz2, planning_scene.py, go_to_point.py, send_goals.py | laptop; move_group, planning_scene.py and mission_node also on the Jetson | ADRs 0003, 0011; `src/positronic_moveit_config/launch/move_group.launch.py:40-67`; `src/positronic_bringup/launch/mission.launch.py:88` |
 | ROS 2 middleware | Carries every topic, action and service. The only layer that crosses the network between laptop and Jetson | DDS: CycloneDDS on every machine since #231 | both | `docker/cyclonedds.xml`; §4 |
 | Hardware abstraction | ros2_control: samples the trajectory every cycle and shows the arm as command and state interfaces | controller_manager (`ros2_control_node`, 30 Hz) with arm_controller, gripper_action_controller, joint_state_broadcaster; robot_state_publisher; wrist_camera.py | Jetson | `src/positronic_bringup/config/jetson_controllers.yaml:16`; `src/positronic_bringup/launch/driver.launch.py:217-265` |
 | Real-time layer (low-latency, soft deadlines: §1) | Everything with a deadline: the control loop, the plugin's `read()` and `write()`, the serial thread that alone owns the port | positronic_hardware plugin (the driver), its SerialArm thread, positronic_protocol frames; the Atom firmware in the arm's base | Jetson, arm | §6, §7.1; `src/positronic_hardware/README.md` |
@@ -56,17 +56,18 @@ Rules:
 
 ## 3. Nodes (deployment view)
 
-Every node of the running system, the machine it runs on and who starts it. MoveIt runs on the
-laptops because the Jetson Nano is too small for it (ADR 0003); everything that touches or guards
-the arm runs on the Jetson, so a laptop or Wi-Fi failure cannot leave the arm unguarded (ADR 0006).
+Every node of the running system, the machine it runs on and who starts it. RViz and Gazebo run on
+the laptops; move_group and the mission node run on a laptop or on the Jetson, one of the two
+(ADRs 0003, 0011); everything that touches or guards the arm runs on the Jetson, so a laptop or
+Wi-Fi failure cannot leave the arm unguarded (ADR 0006).
 
 | Node | Package | Machine | Lifecycle node? | Started by | What it does | Evidence |
 |---|---|---|---|---|---|---|
-| mission_node | positronic_mission | laptop | yes | `mission.launch.py`; a person configures and activates it | Serves `/mission/go_to_pose`, sends the 25 Hz mission heartbeat, serves `/mission/stop` and `/mission/reset` | `src/positronic_mission/include/positronic_mission/mission_node.hpp:74`; `src/positronic_mission/src/mission_node.cpp:121-158` |
-| positronic_mission_moveit | positronic_mission | laptop, inside mission_node's process | no: a plain node the MoveIt backend makes for `MoveGroupInterface` | mission_node | Checks the planning scene, plans, executes, stops | `src/positronic_mission/src/moveit_backend.cpp:52-54` |
-| move_group | moveit_ros_move_group | laptop | no | `move_group.launch.py` | Plans (OMPL by default, Pilz since #253); hands the trajectory to arm_controller | `src/positronic_moveit_config/launch/move_group.launch.py:30-31,40` |
+| mission_node | positronic_mission | laptop or Jetson | yes | `mission.launch.py`; a person configures and activates it | Serves `/mission/go_to_pose`, sends the 25 Hz mission heartbeat, serves `/mission/stop` and `/mission/reset` | `src/positronic_mission/include/positronic_mission/mission_node.hpp:74`; `src/positronic_mission/src/mission_node.cpp:121-158` |
+| positronic_mission_moveit | positronic_mission | laptop or Jetson, inside mission_node's process | no: a plain node the MoveIt backend makes for `MoveGroupInterface` | mission_node | Checks the planning scene, plans, executes, stops | `src/positronic_mission/src/moveit_backend.cpp:52-54` |
+| move_group | moveit_ros_move_group | laptop or Jetson | no | `move_group.launch.py` | Plans (OMPL by default, Pilz since #253); hands the trajectory to arm_controller | `src/positronic_moveit_config/launch/move_group.launch.py:30-31,40` |
 | rviz2 | rviz2 | laptop | no | `move_group.launch.py` (`rviz:=true`) | Shows the arm; its MotionPlanning panel can send goals to move_group | `move_group.launch.py:50`; `src/positronic_moveit_config/config/moveit.rviz` |
-| planning_scene.py | positronic_moveit_config | laptop | no, one-shot | `move_group.launch.py` | Loads the bench and five walls into the planning scene, then exits | `move_group.launch.py:65`; `src/positronic_moveit_config/scripts/planning_scene.py:95` |
+| planning_scene.py | positronic_moveit_config | laptop or Jetson | no, one-shot | `move_group.launch.py` | Loads the bench and five walls into the planning scene, then exits | `move_group.launch.py:65`; `src/positronic_moveit_config/scripts/planning_scene.py:95` |
 | go_to_point.py | positronic_moveit_config | laptop | no | a person | Sends a GoToPose goal for each x y z typed in cm from a jog zero, with a fixed orientation. On quit, the all-zero joint pose, through `/compute_fk` | `src/positronic_moveit_config/scripts/go_to_point.py:65-66` (#229) |
 | send_goals.py | positronic_moveit_config | laptop | no, a test tool | a person | The sim-to-real goals of #53: plans with Pilz PTP, checks each plan, then executes it on move_group, without the mission node. It reads the servo temperatures first (#261) | `src/positronic_moveit_config/scripts/send_goals.py:81-84,436-439,557-558` (#253, from the code: merged after the check) |
 | `ros2_control_node`: controller_manager, arm_controller, gripper_action_controller, joint_state_broadcaster, and the hardware component positronic_arm | controller_manager, positronic_hardware | Jetson | no: the controllers and the hardware component have the ros2_control lifecycle, driven through controller_manager's services | `driver.launch.py`, the hardware component left inactive under `supervised.launch.py` | The 30 Hz control loop and the driver; one process (§7.1) | `src/positronic_bringup/launch/driver.launch.py:229-265` |

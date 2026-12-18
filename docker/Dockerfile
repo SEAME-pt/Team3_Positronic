@@ -1,8 +1,9 @@
 # One Dockerfile, three targets that share their lower layers:
 #
 #   runtime  The Jetson (arm64). Builds and runs the driver: ros2_control, the ROS lint set,
-#            pymycobot. No MoveIt, Gazebo, RViz or clang tools (4 GB RAM, small disk).
-#   ci       GitHub Actions. runtime's packages + clang tools + MoveIt. No Gazebo, no GUI.
+#            pymycobot, and MoveIt's move_group with OMPL and Pilz (ADR 0011). No Gazebo, RViz,
+#            MoveIt visualization or clang tools (4 GB RAM, small disk).
+#   ci       GitHub Actions. runtime's packages + clang tools + all of MoveIt. No Gazebo, no GUI.
 #   dev      Laptops and the dev container. ci + Gazebo, RViz, rqt: the old single image.
 #
 #   docker build --target <name> docker        (the last stage, dev, is the default)
@@ -52,13 +53,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-${ROS_DISTRO}-ament-lint-common \
     && rm -rf /var/lib/apt/lists/*
 
-# Temporary: make build compiles positronic_mission on the Jetson,
-# which needs MoveIt's planning interface
-# The mission node never runs on the Jetson,
-# the proper fix is a COLCON_DEFAULTS_FILE that skips positronic_mission there,
-# after which this block goes.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ros-${ROS_DISTRO}-moveit-ros-planning-interface \
+# move_group on the Jetson (#316, ADR 0011), so a node there plans with no Wi-Fi in between
+# (the thermal park, #314). Only what move_group.launch.py and the mission node need, not the
+# ros-moveit meta-package: that one brings MoveIt's RViz plugins and Qt.
+#  - moveit-ros-move-group, moveit-configs-utils: move_group and the launch file's config builder
+#  - moveit-planners-ompl, pilz-industrial-motion-planner: the two planning pipelines
+#  - moveit-kinematics: the KDL solver of positronic_moveit_config's kinematics.yaml
+#  - moveit-simple-controller-manager: hands each trajectory to arm_controller
+#  - moveit-ros-planning-interface: MoveGroupInterface, which positronic_mission builds against
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ros-${ROS_DISTRO}-moveit-ros-move-group \
+      ros-${ROS_DISTRO}-moveit-configs-utils \
+      ros-${ROS_DISTRO}-moveit-planners-ompl \
+      ros-${ROS_DISTRO}-pilz-industrial-motion-planner \
+      ros-${ROS_DISTRO}-moveit-kinematics \
+      ros-${ROS_DISTRO}-moveit-simple-controller-manager \
+      ros-${ROS_DISTRO}-moveit-ros-planning-interface \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip3 install --no-cache-dir pymycobot

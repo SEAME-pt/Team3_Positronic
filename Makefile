@@ -136,9 +136,11 @@ NANO_DIR      ?= positronic/$(USER)
 # Also written in docker/jetson/positronic-driver.service, change both together.
 NANO_IMAGE    := positronic-runtime:nano
 # The packages the Jetson builds, plus whatever they depend on (colcon --packages-up-to).
-# MoveIt, Gazebo and RViz run on laptops only, so a package that needs them to build stays out
-# of this list. CI builds exactly this list in the runtime image (make nano-packages).
-NANO_PACKAGES := positronic_hardware positronic_bringup positronic_hil positronic_safety
+# move_group and the mission node also run on the Jetson (ADR 0011); Gazebo and RViz run on
+# laptops only, so a package that needs them to build stays out of this list. CI builds exactly
+# this list in the runtime image (make nano-packages).
+NANO_PACKAGES := positronic_hardware positronic_bringup positronic_hil positronic_safety \
+  positronic_moveit_config positronic_mission
 ROS_DOMAIN_ID ?= 17
 export ROS_DOMAIN_ID
 # CycloneDDS on every machine (#142), also in compose.yaml and docker/jetson/positronic-driver.service.

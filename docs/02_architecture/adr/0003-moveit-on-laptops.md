@@ -2,6 +2,9 @@
 
 2026-10-28, accepted, Felipe Suassuna (issue #82), approved by the PR reviewers.
 
+Superseded in part by [ADR 0011](0011-moveit-also-on-the-jetson.md) (#316): `move_group` and the
+mission node now also run on the Jetson. RViz and Gazebo still run on laptops only.
+
 ## Context
 
 M1 needs MoveIt 2 planning for the real arm. The Jetson Nano in the arm's base has 4 GB of RAM and a

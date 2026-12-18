@@ -35,6 +35,30 @@ ros2 launch positronic_moveit_config gazebo_moveit.launch.py
 ros2 launch positronic_moveit_config move_group.launch.py
 ```
 
+## On the Jetson
+
+`move_group` can also run on the Jetson, next to the driver (ADR 0011, #316). The Jetson image has
+`move_group` with OMPL and Pilz but no RViz, so start it with `rviz:=false`. Run it on one machine
+only: two `move_group` on the same `ROS_DOMAIN_ID` answer the same actions.
+
+From your machine, after `make nano-build`. Terminal 1, the driver (the fake backend here):
+
+```bash
+make nano-shell
+ros2 launch positronic_bringup supervised.launch.py backend:=fake
+```
+
+Terminal 2, inside the same container (`make nano-shell` names it `positronic-arm`):
+
+```bash
+ssh -t nano docker exec -it positronic-arm bash
+source /opt/ros/jazzy/setup.bash && source /ws/install/setup.bash
+ros2 launch positronic_moveit_config move_group.launch.py rviz:=false
+```
+
+The log must show both pipelines loaded (OMPL and `pilz_industrial_motion_planner`) and end with
+`You can start planning now!`.
+
 <!-- nav:auto -->
 <p align="left">
   <a href="#top"><b>Top</b></a>
