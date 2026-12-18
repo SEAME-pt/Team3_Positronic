@@ -1164,7 +1164,10 @@ TEST_F(LoadRobotSystem, InitAcceptsEveryParameter)
                          param("baud", "115200") + param("velocity_filter_alpha", "0.5") +
                          param("moving_period_ms", "40") + param("echo_timeout_ms", "45") +
                          param("pose_from_poll", "false") + param("servo_temp_limit_c", "50") +
-                         param("send_speed", "50") + param("serial_priority", "40")));
+                         param("send_speed", "50") + param("serial_priority", "40") +
+                         param("fake_mode", "instant") + param("load_relief", "false") +
+                         param("servo_gains_file", "") + param("tracking_error_deg", "10") +
+                         param("tracking_error_ms", "500") + param("supervisor_timeout_ms", "0")));
 
   EXPECT_TRUE(loaded_);
   EXPECT_EQ(component_state(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
