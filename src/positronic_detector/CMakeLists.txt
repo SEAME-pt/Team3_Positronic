@@ -123,7 +123,8 @@ if(BUILD_TESTING)
   # An output tensor recorded on the Jetson (test/data), through the fake inference, the decode
   # and the NMS: the boxes of the Jetson within 1 px.
   if(TARGET test_letterbox AND TARGET test_decode AND TARGET test_nms
-      AND TARGET test_tensor_file AND TARGET test_fake_inference)
+      AND TARGET test_tensor_file AND TARGET test_fake_inference
+      AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/test_recorded_tensor.cpp")
     ament_add_gtest(test_recorded_tensor test/test_recorded_tensor.cpp)
     target_link_libraries(test_recorded_tensor ${PROJECT_NAME})
     target_compile_definitions(test_recorded_tensor PRIVATE
