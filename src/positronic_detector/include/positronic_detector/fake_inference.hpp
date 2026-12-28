@@ -33,7 +33,7 @@ namespace positronic_detector
 class FakeInference : public Inference
 {
 public:
-  // `output` must have (4 + classes) * candidates values, or infer() fails.
+  // `output` must have the size of `shape`, or infer() fails.
   FakeInference(int width, int height, OutputShape shape, std::vector<float> output);
 
   int input_width() const override

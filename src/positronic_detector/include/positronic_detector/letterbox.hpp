@@ -35,7 +35,7 @@ namespace positronic_detector
 bool make_letterbox(
   int image_width, int image_height, int net_width, int net_height, Letterbox & letterbox);
 
-// Writes the network input for a BGR image: RGB, 0 to 1, one plane per channel (CHW), grey (114)
+// Writes the network input for a BGR image: RGB, 0 to 1, one plane per channel (CHW), grey
 // around the scaled image. `tensor` is resized to 3 * net_height * net_width.
 // False when the image is empty, is not 8-bit BGR or does not have the size of `letterbox`.
 bool letterbox_image(const cv::Mat & bgr, const Letterbox & letterbox, std::vector<float> & tensor);

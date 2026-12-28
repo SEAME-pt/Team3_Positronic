@@ -28,7 +28,7 @@
 namespace positronic_detector
 {
 
-// The network: an input of 3 x height x width floats in, (4 + classes) x candidates floats out.
+// The network: 3 x height x width floats in, an output of the size of output_shape() out.
 // The node knows only this interface, so TensorRT can be replaced with the same topics.
 class Inference
 {
@@ -39,7 +39,7 @@ public:
   virtual int input_height() const = 0;
   virtual OutputShape output_shape() const = 0;
 
-  // Runs the network once. `output` is resized to (4 + classes) * candidates.
+  // Runs the network once. `output` is resized to the size of output_shape().
   // False when `input` does not have 3 * height * width values or the run failed.
   virtual bool infer(const std::vector<float> & input, std::vector<float> & output) = 0;
 };
