@@ -6,12 +6,15 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 
 find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(vision_msgs REQUIRED)
 find_package(OpenCV REQUIRED COMPONENTS core imgproc)
 
 add_library(${PROJECT_NAME} SHARED
   src/decode.cpp
+  src/detector_node.cpp
   src/fake_inference.cpp
   src/letterbox.cpp
   src/nms.cpp
@@ -24,6 +27,8 @@ target_include_directories(${PROJECT_NAME} PUBLIC
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
 )
 target_link_libraries(${PROJECT_NAME} PUBLIC
+  rclcpp::rclcpp
+  ${sensor_msgs_TARGETS}
   ${std_msgs_TARGETS}
   ${vision_msgs_TARGETS}
   ${OpenCV_LIBS}
