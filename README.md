@@ -18,6 +18,7 @@ together: [architecture](docs/02_architecture/architecture.md).
 | [`positronic_description`](src/positronic_description/) | URDF and meshes of the arm |
 | [`positronic_bringup`](src/positronic_bringup/) | Launch files (driver, supervised, mission, mirror, Gazebo, wrist camera), controller configs, and the scripts `thermal_park.py` and `record_session.py` |
 | [`positronic_interfaces`](src/positronic_interfaces/) | Our action, messages and service: `GoToPose`, `Heartbeat`, `SafetyStatus`, `StateTrigger` |
+| [`positronic_detector`](src/positronic_detector/) | The object detector: the steps around the network (letterbox, decode, non-maximum suppression, detection message); its node is being written (#271) |
 | [`positronic_hil`](src/positronic_hil/) | Hardware-in-the-loop tests: the real driver against the real arm, started by hand (`hil.yml`) |
 
 ## Docs

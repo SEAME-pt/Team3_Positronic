@@ -1,0 +1,59 @@
+cmake_minimum_required(VERSION 3.8)
+project(positronic_detector)
+
+if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+find_package(ament_cmake REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(vision_msgs REQUIRED)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc)
+
+add_library(${PROJECT_NAME} SHARED
+  src/decode.cpp
+  src/fake_inference.cpp
+  src/letterbox.cpp
+  src/nms.cpp
+  src/tensor_file.cpp
+  src/to_msg.cpp
+)
+target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
+target_include_directories(${PROJECT_NAME} PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+)
+target_link_libraries(${PROJECT_NAME} PUBLIC
+  ${std_msgs_TARGETS}
+  ${vision_msgs_TARGETS}
+  ${OpenCV_LIBS}
+)
+install(
+  TARGETS ${PROJECT_NAME}
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+
+install(
+  DIRECTORY include/
+  DESTINATION include/${PROJECT_NAME}
+)
+
+if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+
+  # One test per part of the library, and one with an output recorded on the Jetson (test/data).
+  # No ROS node and no GPU.
+  foreach(part letterbox decode nms to_msg tensor_file fake_inference recorded_tensor)
+    ament_add_gtest(test_${part} test/test_${part}.cpp)
+    target_link_libraries(test_${part} ${PROJECT_NAME})
+    target_compile_definitions(test_${part} PRIVATE
+      TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
+  endforeach()
+endif()
+
+ament_package()
