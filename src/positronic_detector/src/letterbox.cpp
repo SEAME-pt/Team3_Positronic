@@ -44,7 +44,7 @@ bool make_letterbox(
   letterbox.net_width = net_width;
   letterbox.net_height = net_height;
   letterbox.scale = scale;
-  // At least one pixel, and never past the input: rounding can give net + 1 on the tight axis.
+  // At least one pixel: a very thin image rounds to 0.
   letterbox.scaled_width = std::clamp(
     static_cast<int>(std::lround(static_cast<float>(image_width) * scale)), 1, net_width);
   letterbox.scaled_height = std::clamp(
@@ -56,36 +56,29 @@ bool make_letterbox(
 
 bool letterbox_image(const cv::Mat & bgr, const Letterbox & letterbox, std::vector<float> & tensor)
 {
+  const cv::Rect place(
+    letterbox.left, letterbox.top, letterbox.scaled_width, letterbox.scaled_height);
+  const cv::Rect input(0, 0, letterbox.net_width, letterbox.net_height);
   if (
     bgr.empty() || bgr.type() != CV_8UC3 || bgr.cols != letterbox.image_width ||
-    bgr.rows != letterbox.image_height)
+    bgr.rows != letterbox.image_height || place.empty() || (place & input) != place)
   {
     return false;
   }
-  cv::Mat scaled;
-  cv::resize(
-    bgr, scaled, cv::Size(letterbox.scaled_width, letterbox.scaled_height), 0.0, 0.0,
-    cv::INTER_LINEAR);
-  cv::Mat canvas(letterbox.net_height, letterbox.net_width, CV_8UC3, cv::Scalar(114, 114, 114));
-  scaled.copyTo(canvas(
-    cv::Rect(letterbox.left, letterbox.top, letterbox.scaled_width, letterbox.scaled_height)));
+  const cv::Mat canvas(input.size(), CV_8UC3, cv::Scalar(114, 114, 114));
+  cv::Mat inside = canvas(place);
+  cv::resize(bgr, inside, inside.size(), 0.0, 0.0, cv::INTER_LINEAR);
 
-  const std::size_t plane =
-    static_cast<std::size_t>(letterbox.net_height) * static_cast<std::size_t>(letterbox.net_width);
+  const std::size_t plane = canvas.total();
   tensor.resize(3 * plane);
-  float * red = tensor.data();
-  float * green = tensor.data() + plane;
-  float * blue = tensor.data() + 2 * plane;
-  const float to_unit = 1.0F / 255.0F;
-  for (int row = 0; row < canvas.rows; ++row) {
-    const unsigned char * pixel = canvas.ptr<unsigned char>(row);
-    for (int col = 0; col < canvas.cols; ++col) {
-      *blue++ = static_cast<float>(pixel[0]) * to_unit;
-      *green++ = static_cast<float>(pixel[1]) * to_unit;
-      *red++ = static_cast<float>(pixel[2]) * to_unit;
-      pixel += 3;
-    }
-  }
+  cv::Mat unit;
+  canvas.convertTo(unit, CV_32FC3, 1.0 / 255.0);
+  // In the order of the channels of `unit` (blue, green, red): split() writes into `tensor`.
+  std::vector<cv::Mat> planes{
+    cv::Mat(canvas.rows, canvas.cols, CV_32FC1, &tensor[2 * plane]),
+    cv::Mat(canvas.rows, canvas.cols, CV_32FC1, &tensor[plane]),
+    cv::Mat(canvas.rows, canvas.cols, CV_32FC1, tensor.data())};
+  cv::split(unit, planes);
   return true;
 }
 

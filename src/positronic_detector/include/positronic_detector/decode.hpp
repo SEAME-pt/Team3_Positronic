@@ -21,7 +21,6 @@
 #ifndef POSITRONIC_DETECTOR__DECODE_HPP_
 #define POSITRONIC_DETECTOR__DECODE_HPP_
 
-#include <cstddef>
 #include <vector>
 
 #include "positronic_detector/types.hpp"
@@ -29,16 +28,16 @@
 namespace positronic_detector
 {
 
-// Reads the output of a YOLOv8 detection network, of the shape `shape` (OutputShape).
-// Rows 0 to 3 are the centre x, centre y, width and height of each candidate in pixels of the
-// network input; the rows after them are the score of each class.
-// Keeps the candidates whose best score is at or above `score_threshold`, and gives their boxes
-// in pixels of the camera image, cut at its edges. A candidate with a value that is not finite,
-// or with no area after the cut, is left out.
-// False, with `boxes` empty, when `size` is not the size of `shape` or the shape is not
-// positive.
+/// Reads the output of a YOLOv8 detection network, of the shape `shape` (OutputShape).
+/// Rows 0 to 3 are the centre x, centre y, width and height of each candidate in pixels of the
+/// network input; the rows after them are the score of each class.
+/// Keeps the candidates whose best score is at or above `score_threshold`, and gives their boxes
+/// in pixels of the camera image, cut at its edges. A candidate with a value that is not finite,
+/// or with no area after the cut, is left out.
+/// False, with `boxes` empty, when `output` does not have the size of `shape`, or the shape,
+/// or the scale or the image size of `letterbox`, is not positive.
 bool decode(
-  const float * output, std::size_t size, const OutputShape & shape, const Letterbox & letterbox,
+  const std::vector<float> & output, const OutputShape & shape, const Letterbox & letterbox,
   float score_threshold, std::vector<Box> & boxes);
 
 }  // namespace positronic_detector

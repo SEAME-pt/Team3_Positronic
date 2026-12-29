@@ -28,19 +28,27 @@
 namespace positronic_detector
 {
 
-// The network: 3 x height x width floats in, an output of the size of output_shape() out.
-// The node knows only this interface, so TensorRT can be replaced with the same topics.
+/// The network: the input that letterbox_image() writes in, an output of the shape
+/// output_shape() out. The node knows only this interface, so TensorRT can be replaced with the
+/// same topics.
 class Inference
 {
 public:
+  Inference() = default;
   virtual ~Inference() = default;
+  Inference(const Inference &) = delete;
+  Inference & operator=(const Inference &) = delete;
+  Inference(Inference &&) = delete;
+  Inference & operator=(Inference &&) = delete;
 
   virtual int input_width() const = 0;
   virtual int input_height() const = 0;
   virtual OutputShape output_shape() const = 0;
 
-  // Runs the network once. `output` is resized to the size of output_shape().
-  // False when `input` does not have 3 * height * width values or the run failed.
+  /// Runs the network once; one call at a time. `output` is resized to the size of
+  /// output_shape().
+  /// False, with `output` not to be used, when `input` does not have 3 * height * width values
+  /// or the run failed.
   virtual bool infer(const std::vector<float> & input, std::vector<float> & output) = 0;
 };
 

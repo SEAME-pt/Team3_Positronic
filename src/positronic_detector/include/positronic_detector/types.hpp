@@ -21,10 +21,12 @@
 #ifndef POSITRONIC_DETECTOR__TYPES_HPP_
 #define POSITRONIC_DETECTOR__TYPES_HPP_
 
+#include <cstddef>
+
 namespace positronic_detector
 {
 
-// A box in pixels of the camera image: (x1, y1) the top left corner, (x2, y2) the bottom right.
+/// A box in pixels of the camera image: (x1, y1) the top left corner, (x2, y2) the bottom right.
 struct Box
 {
   float x1{0.0F};
@@ -35,8 +37,8 @@ struct Box
   int class_id{0};
 };
 
-// How an image of image_width x image_height fits in the network input of net_width x
-// net_height: scaled by `scale` (same on both axes), then moved by (left, top) pixels.
+/// How an image of image_width x image_height fits in the network input of net_width x
+/// net_height: scaled by `scale` (same on both axes), then moved by (left, top) pixels.
 struct Letterbox
 {
   int image_width{0};
@@ -50,11 +52,21 @@ struct Letterbox
   int top{0};
 };
 
-// The shape of the output of the network: (4 + classes) rows, `candidates` columns.
+/// The shape of the output of the network: (4 + classes) rows of `candidates` values, one row
+/// after the other.
 struct OutputShape
 {
   int classes{0};
   int candidates{0};
+
+  /// How many values the output has. 0 when the shape is not positive.
+  std::size_t size() const
+  {
+    if (classes <= 0 || candidates <= 0) {
+      return 0;
+    }
+    return (4 + static_cast<std::size_t>(classes)) * static_cast<std::size_t>(candidates);
+  }
 };
 
 }  // namespace positronic_detector

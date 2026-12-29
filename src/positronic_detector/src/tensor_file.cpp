@@ -31,110 +31,107 @@
 namespace positronic_detector
 {
 
+namespace
+{
+
+// Far more than a detection network gives: a file that asks for more is broken.
+constexpr std::size_t MAX_VALUES = std::size_t{1} << 24;
+
+// Puts the next line that is not empty and not a comment in `words`. False at the end.
+bool next_line(std::istream & file, std::istringstream & words)
+{
+  for (std::string line; std::getline(file, line); ) {
+    if (!line.empty() && line[0] != '#') {
+      words.clear();
+      words.str(line);
+      return true;
+    }
+  }
+  return false;
+}
+
+// Reads a line "<key> <positive number>", with nothing after the number.
+bool read_size(std::istream & file, const std::string & key, int & value)
+{
+  std::istringstream words;
+  std::string word;
+  return next_line(file, words) && (words >> word >> value) && word == key && value > 0 &&
+         (words >> std::ws).eof();
+}
+
+}  // namespace
+
 bool write_tensor(
   const std::string & path, const std::vector<float> & output, const OutputShape & shape,
   float min_score, const std::string & comment)
 {
-  if (shape.classes <= 0 || shape.candidates <= 0) {
+  if (shape.size() == 0 || output.size() != shape.size()) {
     return false;
   }
   const auto classes = static_cast<std::size_t>(shape.classes);
   const auto candidates = static_cast<std::size_t>(shape.candidates);
-  if (output.size() != (4 + classes) * candidates) {
-    return false;
-  }
   std::ofstream file(path);
-  if (!file) {
-    return false;
-  }
   std::istringstream lines(comment);
   for (std::string line; std::getline(lines, line); ) {
     file << "# " << line << '\n';
   }
   file << "classes " << classes << '\n' << "candidates " << candidates << '\n';
-  // 9 significant digits: a float read back from them is the same float.
+  // Enough digits for a float read back from them to be the same float.
   file << std::setprecision(std::numeric_limits<float>::max_digits10);
   for (std::size_t k = 0; k < candidates; ++k) {
     std::ostringstream scores;
     scores << std::setprecision(std::numeric_limits<float>::max_digits10);
-    bool any = false;
     for (std::size_t c = 0; c < classes; ++c) {
       const float score = output[(4 + c) * candidates + k];
       if (score >= min_score) {
         scores << ' ' << c << ':' << score;
-        any = true;
       }
     }
-    if (any) {
+    if (scores.tellp() > 0) {
       file << k << ' ' << output[k] << ' ' << output[candidates + k] << ' '
            << output[2 * candidates + k] << ' ' << output[3 * candidates + k] << scores.str()
            << '\n';
     }
   }
-  return static_cast<bool>(file);
+  // No check after the open: a file that did not open fails the flush too. A short file is
+  // still in the buffer here: only the flush says whether the disk took it.
+  return static_cast<bool>(file.flush());
 }
 
 bool read_tensor(const std::string & path, std::vector<float> & output, OutputShape & shape)
 {
   std::ifstream file(path);
-  if (!file) {
+  OutputShape read;
+  if (
+    !read_size(file, "classes", read.classes) || !read_size(file, "candidates", read.candidates) ||
+    read.size() > MAX_VALUES)
+  {
     return false;
   }
-  std::size_t classes = 0;
-  std::size_t candidates = 0;
-  bool sized = false;
-  for (std::string line; std::getline(file, line); ) {
-    if (line.empty() || line[0] == '#') {
-      continue;
-    }
-    std::istringstream words(line);
-    if (!sized) {
-      std::string key;
-      std::size_t value = 0;
-      if (!(words >> key >> value) || value == 0) {
-        return false;
-      }
-      if (key == "classes") {
-        classes = value;
-      } else if (key == "candidates") {
-        candidates = value;
-      } else {
-        return false;
-      }
-      if (classes > 0 && candidates > 0) {
-        output.assign((4 + classes) * candidates, 0.0F);
-        sized = true;
-      }
-      continue;
-    }
+  const auto classes = static_cast<std::size_t>(read.classes);
+  const auto candidates = static_cast<std::size_t>(read.candidates);
+  output.assign(read.size(), 0.0F);
+  for (std::istringstream words; next_line(file, words); ) {
     std::size_t k = 0;
-    float box[4] = {0.0F, 0.0F, 0.0F, 0.0F};
-    if (!(words >> k >> box[0] >> box[1] >> box[2] >> box[3]) || k >= candidates) {
+    if (
+      !(words >> k) || k >= candidates ||
+      !(words >> output[k] >> output[candidates + k] >> output[2 * candidates + k] >>
+      output[3 * candidates + k]))
+    {
       return false;
     }
-    for (std::size_t row = 0; row < 4; ++row) {
-      output[row * candidates + k] = box[row];
-    }
-    for (std::string pair; words >> pair; ) {
-      const std::size_t colon = pair.find(':');
-      if (colon == std::string::npos) {
-        return false;
-      }
+    while (!(words >> std::ws).eof()) {
       std::size_t c = 0;
-      float score = 0.0F;
-      std::istringstream left(pair.substr(0, colon));
-      std::istringstream right(pair.substr(colon + 1));
-      if (!(left >> c) || !(right >> score) || c >= classes) {
+      char colon = 0;
+      if (
+        !(words >> c >> colon) || colon != ':' || c >= classes ||
+        !(words >> output[(4 + c) * candidates + k]))
+      {
         return false;
       }
-      output[(4 + c) * candidates + k] = score;
     }
   }
-  if (!sized) {
-    return false;
-  }
-  shape.classes = static_cast<int>(classes);
-  shape.candidates = static_cast<int>(candidates);
+  shape = read;
   return true;
 }
 

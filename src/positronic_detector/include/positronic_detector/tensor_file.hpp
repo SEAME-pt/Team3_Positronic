@@ -29,20 +29,27 @@
 namespace positronic_detector
 {
 
-// A network output kept as text, so the repo takes it. Only the candidates whose best score is
-// at or above `min_score` are written; read_tensor() fills the others with zeros.
-//
-//   # comment lines
-//   classes 80
-//   candidates 2100
-//   <candidate> <cx> <cy> <w> <h> <class>:<score> <class>:<score> ...
-//
-// Scores under `min_score` are left out of a line too (they read back as 0).
+/// A network output kept as text, so the repo takes it. Only the candidates whose best score is
+/// at or above `min_score` are written; read_tensor() fills the others with zeros.
+///
+///   # comment lines
+///   classes <number of classes>
+///   candidates <number of candidates>
+///   <candidate> <cx> <cy> <w> <h> <class>:<score> <class>:<score> ...
+///
+/// Only the scores at or above `min_score` are in a line: the others, a NaN among them, read
+/// back as 0.
+/// A value that is not finite, when written, gives a file that read_tensor() refuses.
+/// False when `output` does not have the size of `shape`, the shape is not positive or the file
+/// cannot be written.
 bool write_tensor(
   const std::string & path, const std::vector<float> & output, const OutputShape & shape,
   float min_score, const std::string & comment);
 
-// False when the file cannot be read or a line is not as above.
+/// False when the file cannot be read, a line is not as above, a size is not positive, the
+/// sizes ask for more values than a detection network gives, a candidate or a class is past
+/// its size or a value is not a finite number. `shape` changes only on true; `output` is not
+/// to be used after a false.
 bool read_tensor(const std::string & path, std::vector<float> & output, OutputShape & shape);
 
 }  // namespace positronic_detector

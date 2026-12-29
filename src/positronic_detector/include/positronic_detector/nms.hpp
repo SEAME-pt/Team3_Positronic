@@ -28,12 +28,13 @@
 namespace positronic_detector
 {
 
-// Area of the overlap of two boxes over the area of their union, 0 to 1. 0 when they do not touch.
+/// Area of the overlap of two boxes over the area of their union, 0 to 1. 0 when they do not touch.
 float iou(const Box & a, const Box & b);
 
-// Non-maximum suppression per class: from the highest score down, a box is kept unless a kept
-// box of the same class overlaps it by more than `iou_threshold`. The result is sorted by score,
-// highest first; equal scores keep the order they came in.
+/// Non-maximum suppression per class: from the highest score down, a box is kept unless a kept
+/// box of the same class overlaps it by more than `iou_threshold`. The result is sorted by score,
+/// highest first; equal scores keep the order they came in. The scores must be finite, as
+/// decode() gives them.
 std::vector<Box> nms(std::vector<Box> boxes, float iou_threshold);
 
 }  // namespace positronic_detector

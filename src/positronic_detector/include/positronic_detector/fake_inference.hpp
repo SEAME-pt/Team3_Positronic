@@ -28,12 +28,13 @@
 namespace positronic_detector
 {
 
-// An Inference with no network: it gives back the output it was built with, whatever the input.
-// For the tests and for runs with no GPU.
+/// An Inference with no network: it gives back the output it was built with, whatever the input.
+/// For the tests and for runs with no GPU.
 class FakeInference : public Inference
 {
 public:
-  // `output` must have the size of `shape`, or infer() fails.
+  /// `width`, `height` and `shape` must be positive and `output` have the size of `shape`, or
+  /// infer() fails.
   FakeInference(int width, int height, OutputShape shape, std::vector<float> output);
 
   int input_width() const override

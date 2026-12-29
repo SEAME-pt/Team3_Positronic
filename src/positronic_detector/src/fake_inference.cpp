@@ -37,14 +37,10 @@ FakeInference::FakeInference(int width, int height, OutputShape shape, std::vect
 
 bool FakeInference::infer(const std::vector<float> & input, std::vector<float> & output)
 {
-  if (width_ <= 0 || height_ <= 0 || shape_.classes <= 0 || shape_.candidates <= 0) {
+  if (width_ <= 0 || height_ <= 0 || shape_.size() == 0 || output_.size() != shape_.size()) {
     return false;
   }
-  const std::size_t in_size =
-    3U * static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_);
-  const std::size_t out_size =
-    (4U + static_cast<std::size_t>(shape_.classes)) * static_cast<std::size_t>(shape_.candidates);
-  if (input.size() != in_size || output_.size() != out_size) {
+  if (input.size() != 3U * static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_)) {
     return false;
   }
   output = output_;

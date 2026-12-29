@@ -22,7 +22,7 @@
 // Prompt:
 //   Write a GoogleTest for issue #271 that feeds an output tensor recorded on the Jetson through
 //   a fake implementation of the inference interface, then the decode and the NMS, and checks
-//   the boxes against the ones the Jetson printed in the same run, within 1 px. The tensor is of
+//   the boxes against the ones the Jetson gave in the same run, within 1 px. The tensor is of
 //   the yolov8n engine of #270 (320x320, FP16), kept as text in test/data: Ultralytics' bus.jpg
 //   (810x1080: a bus and three people). No TensorRT and no CUDA.
 
@@ -45,7 +45,8 @@ namespace pd = positronic_detector;
 namespace
 {
 
-// The thresholds of the runs on the Jetson.
+// The network input and the thresholds of the run on the Jetson.
+constexpr int NET_SIZE = 320;
 constexpr float SCORE_THRESHOLD = 0.25F;
 constexpr float IOU_THRESHOLD = 0.45F;
 
@@ -57,14 +58,14 @@ std::vector<pd::Box> boxes_of(const std::string & file, int image_width, int ima
   EXPECT_TRUE(pd::read_tensor(std::string(TEST_DATA_DIR) + "/" + file, recorded, shape));
   EXPECT_EQ(shape.classes, 80);
   EXPECT_EQ(shape.candidates, 2100);
-  pd::FakeInference network(320, 320, shape, std::move(recorded));
+  pd::FakeInference network(NET_SIZE, NET_SIZE, shape, std::move(recorded));
   pd::Letterbox letterbox;
-  EXPECT_TRUE(pd::make_letterbox(image_width, image_height, 320, 320, letterbox));
+  EXPECT_TRUE(pd::make_letterbox(image_width, image_height, NET_SIZE, NET_SIZE, letterbox));
   std::vector<float> output;
-  EXPECT_TRUE(network.infer(std::vector<float>(3U * 320U * 320U, 0.0F), output));
+  const std::size_t side = NET_SIZE;
+  EXPECT_TRUE(network.infer(std::vector<float>(3 * side * side, 0.0F), output));
   std::vector<pd::Box> candidates;
-  EXPECT_TRUE(
-    pd::decode(output.data(), output.size(), shape, letterbox, SCORE_THRESHOLD, candidates));
+  EXPECT_TRUE(pd::decode(output, shape, letterbox, SCORE_THRESHOLD, candidates));
   return pd::nms(candidates, IOU_THRESHOLD);
 }
 

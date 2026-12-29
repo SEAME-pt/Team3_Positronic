@@ -32,8 +32,9 @@
 namespace positronic_detector
 {
 
-// One Detection2D per box, each with the header of the image (stamp and frame). The class id is
-// the name at `class_names[box.class_id]`, or the number as text when there is no name for it.
+/// One Detection2D per box, each with the header of the image (stamp and frame). The class id is
+/// the name at `class_names[box.class_id]`, or the number as text when there is no name for it.
+/// The pose of a result is left empty: the detector knows a place in the image, not a pose.
 vision_msgs::msg::Detection2DArray to_msg(
   const std_msgs::msg::Header & header, const std::vector<Box> & boxes,
   const std::vector<std::string> & class_names);

@@ -29,25 +29,25 @@ namespace positronic_detector
 {
 
 bool decode(
-  const float * output, std::size_t size, const OutputShape & shape, const Letterbox & letterbox,
+  const std::vector<float> & output, const OutputShape & shape, const Letterbox & letterbox,
   float score_threshold, std::vector<Box> & boxes)
 {
   boxes.clear();
-  if (output == nullptr || shape.classes <= 0 || shape.candidates <= 0 || letterbox.scale <= 0.0F) {
+  // Negated comparison so that a NaN scale is refused too.
+  if (
+    shape.size() == 0 || output.size() != shape.size() || !(letterbox.scale > 0.0F) ||
+    letterbox.image_width <= 0 || letterbox.image_height <= 0)
+  {
     return false;
   }
   const auto classes = static_cast<std::size_t>(shape.classes);
   const auto candidates = static_cast<std::size_t>(shape.candidates);
-  if (size != (4 + classes) * candidates) {
-    return false;
-  }
   const auto width = static_cast<float>(letterbox.image_width);
   const auto height = static_cast<float>(letterbox.image_height);
   const auto left = static_cast<float>(letterbox.left);
   const auto top = static_cast<float>(letterbox.top);
 
   for (std::size_t k = 0; k < candidates; ++k) {
-    // The best class. A NaN score fails every comparison, so it is never the best.
     int best_class = -1;
     float best_score = 0.0F;
     for (std::size_t c = 0; c < classes; ++c) {
@@ -57,19 +57,21 @@ bool decode(
         best_score = score;
       }
     }
-    if (best_class < 0 || !std::isfinite(best_score)) {
+    if (best_class < 0) {
+      continue;
+    }
+    // Checked here and not in the loop above: few candidates get this far.
+    bool finite = true;
+    for (std::size_t row = 0; row < 4 + classes; ++row) {
+      finite = finite && std::isfinite(output[row * candidates + k]);
+    }
+    if (!finite) {
       continue;
     }
     const float cx = output[k];
     const float cy = output[candidates + k];
     const float w = output[2 * candidates + k];
     const float h = output[3 * candidates + k];
-    if (
-      !std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(w) || !std::isfinite(h) ||
-      w <= 0.0F || h <= 0.0F)
-    {
-      continue;
-    }
     Box box;
     box.x1 = std::clamp((cx - 0.5F * w - left) / letterbox.scale, 0.0F, width);
     box.y1 = std::clamp((cy - 0.5F * h - top) / letterbox.scale, 0.0F, height);

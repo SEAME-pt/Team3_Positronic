@@ -35,20 +35,17 @@ vision_msgs::msg::Detection2DArray to_msg(
   array.header = header;
   array.detections.reserve(boxes.size());
   for (const Box & box : boxes) {
-    vision_msgs::msg::Detection2D detection;
+    auto & detection = array.detections.emplace_back();
     detection.header = header;
     detection.bbox.center.position.x = 0.5 * (static_cast<double>(box.x1) + box.x2);
     detection.bbox.center.position.y = 0.5 * (static_cast<double>(box.y1) + box.y2);
     detection.bbox.size_x = static_cast<double>(box.x2) - box.x1;
     detection.bbox.size_y = static_cast<double>(box.y2) - box.y1;
-    vision_msgs::msg::ObjectHypothesisWithPose result;
-    const bool named =
-      box.class_id >= 0 && static_cast<std::size_t>(box.class_id) < class_names.size();
-    result.hypothesis.class_id =
-      named ? class_names[static_cast<std::size_t>(box.class_id)] : std::to_string(box.class_id);
-    result.hypothesis.score = static_cast<double>(box.score);
-    detection.results.push_back(result);
-    array.detections.push_back(detection);
+    auto & hypothesis = detection.results.emplace_back().hypothesis;
+    // A negative id becomes an index past every name.
+    const auto id = static_cast<std::size_t>(box.class_id);
+    hypothesis.class_id = id < class_names.size() ? class_names[id] : std::to_string(box.class_id);
+    hypothesis.score = static_cast<double>(box.score);
   }
   return array;
 }
