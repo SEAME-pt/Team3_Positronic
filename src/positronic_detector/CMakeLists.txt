@@ -5,6 +5,12 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
+# With no build type the compiler does not optimise, and decode() and the check of the output
+# take several times longer on each image.
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
@@ -59,6 +65,14 @@ if(BUILD_TESTING)
     target_compile_definitions(test_${part} PRIVATE
       TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
   endforeach()
+
+  # The node with the fake inference. It starts ROS, so it gets a ROS_DOMAIN_ID of its own: the
+  # tests of other packages run at the same time.
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_detector_node test/test_detector_node.cpp)
+  target_link_libraries(test_detector_node ${PROJECT_NAME})
+  target_compile_definitions(test_detector_node PRIVATE
+    TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
 endif()
 
 ament_package()

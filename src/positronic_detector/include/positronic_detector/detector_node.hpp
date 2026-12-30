@@ -21,6 +21,9 @@
 #ifndef POSITRONIC_DETECTOR__DETECTOR_NODE_HPP_
 #define POSITRONIC_DETECTOR__DETECTOR_NODE_HPP_
 
+#include <chrono>
+#include <cstddef>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,36 +33,63 @@
 #include "vision_msgs/msg/detection2_d_array.hpp"
 
 #include "positronic_detector/inference.hpp"
-#include "positronic_detector/types.hpp"
 
 namespace positronic_detector
 {
 
-/// Subscribes to image_raw (bgr8 or rgb8), runs the network on each image and publishes the
-/// boxes on `detections`, with the stamp and the frame of the image. Both names are relative.
+/// Subscribes to image_raw (bgr8 or rgb8, rows with no padding), runs the network on the newest
+/// image and publishes its boxes on `detections`, with the stamp and the frame of that image.
+/// Both names are relative. An image that comes during a run waits, and a newer one replaces it.
+/// An empty array says that the network ran and found nothing. For an image the node cannot
+/// use, or a run that fails, nothing is published and the log has the error: no message means
+/// not known, never "no object".
+///
+/// Parameters, read by start() (a later change has no effect):
+/// - score_threshold, iou_threshold: 0 to 1, as decode() and nms() take them.
+/// - class_names: the name of each class of the network, in order. Not given: a class goes out
+///   as its number.
+/// - reliable: asks for reliable images, not best effort.
+/// - stats_period_s: seconds between two lines of timing in the log, 0.1 to 3600. A line comes
+///   also when there was no image.
+/// - timing_csv: a file for the times of each image, started again by start() and written to
+///   disk with each line of timing. A write that fails ends it, with an error in the log.
+///   Empty: none.
 class DetectorNode : public rclcpp::Node
 {
 public:
   explicit DetectorNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
 
   /// Takes the network and starts listening. Call once.
-  void start(std::unique_ptr<Inference> inference);
+  /// False, with the reason in the log, when a parameter is not as above, class_names is neither
+  /// empty nor one name per class, timing_csv cannot be opened, or there is no network or its
+  /// input or output size is not positive. A parameter of another type throws, as rclcpp does.
+  bool start(std::unique_ptr<Inference> inference);
 
 private:
-  void on_image(const sensor_msgs::msg::Image::ConstSharedPtr & image);
+  void on_image(const sensor_msgs::msg::Image & image);
+  void report();
 
   std::unique_ptr<Inference> inference_;
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr subscription_;
   rclcpp::Publisher<vision_msgs::msg::Detection2DArray>::SharedPtr publisher_;
+  rclcpp::TimerBase::SharedPtr timer_;
 
-  float score_threshold_{0.25F};
-  float iou_threshold_{0.45F};
+  float score_threshold_{0.0F};
+  float iou_threshold_{0.0F};
   std::vector<std::string> class_names_;
 
-  Letterbox letterbox_;
+  // Kept between images: their memory is allocated once.
   std::vector<float> input_;
   std::vector<float> output_;
-  std::vector<Box> candidates_;
+
+  // One value per image of the current window, in ms.
+  std::vector<double> pre_ms_;
+  std::vector<double> infer_ms_;
+  std::vector<double> post_ms_;
+  std::vector<double> age_ms_;
+  std::chrono::steady_clock::time_point window_start_;
+  std::size_t windows_{0};
+  std::ofstream timing_csv_;
 };
 
 }  // namespace positronic_detector
