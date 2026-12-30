@@ -46,10 +46,15 @@ install(
   RUNTIME DESTINATION bin
 )
 
+add_executable(detector_node src/main.cpp)
+target_link_libraries(detector_node ${PROJECT_NAME})
+install(TARGETS detector_node DESTINATION lib/${PROJECT_NAME})
+
 install(
   DIRECTORY include/
   DESTINATION include/${PROJECT_NAME}
 )
+install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
@@ -73,6 +78,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_detector_node ${PROJECT_NAME})
   target_compile_definitions(test_detector_node PRIVATE
     TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
+
+  # The installed executable and the launch file, with the fake inference.
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_ros_isolated_pytest_test(test_detector_main test/test_detector_main.py TIMEOUT 300)
 endif()
 
 ament_package()
