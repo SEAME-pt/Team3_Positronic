@@ -64,6 +64,11 @@ if(TENSORRT_INCLUDE_DIR AND NVINFER_LIBRARY AND CUDA_INCLUDE_DIR AND CUDART_LIBR
   # library.
   target_link_options(${PROJECT_NAME} PUBLIC -Wl,-rpath-link,/usr/lib/aarch64-linux-gnu/tegra)
   target_compile_definitions(detector_node PRIVATE POSITRONIC_HAS_TENSORRT)
+
+  find_package(OpenCV REQUIRED COMPONENTS imgcodecs)
+  add_executable(detect_image src/detect_image.cpp)
+  target_link_libraries(detect_image ${PROJECT_NAME} opencv_imgcodecs)
+  install(TARGETS detect_image DESTINATION lib/${PROJECT_NAME})
 endif()
 
 install(
@@ -98,6 +103,13 @@ if(BUILD_TESTING)
   # The installed executable and the launch file, with the fake inference.
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_ros_isolated_pytest_test(test_detector_main test/test_detector_main.py TIMEOUT 300)
+
+  # detect_image with a saved output in place of TensorRT: no GPU, and no change to the tool.
+  find_package(OpenCV REQUIRED COMPONENTS imgcodecs)
+  add_executable(detect_image_saved src/detect_image.cpp test/saved_engine.cpp)
+  target_link_libraries(detect_image_saved ${PROJECT_NAME} opencv_imgcodecs)
+  ament_add_pytest_test(test_detect_image test/test_detect_image.py
+    ENV DETECT_IMAGE=$<TARGET_FILE:detect_image_saved>)
 endif()
 
 ament_package()
