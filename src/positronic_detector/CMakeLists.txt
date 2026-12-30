@@ -50,6 +50,22 @@ add_executable(detector_node src/main.cpp)
 target_link_libraries(detector_node ${PROJECT_NAME})
 install(TARGETS detector_node DESTINATION lib/${PROJECT_NAME})
 
+# The TensorRT inference: only where the nvidia runtime mounts TensorRT and CUDA (the Jetson).
+# Why: docs/03_verification/tensorrt_in_container.
+find_path(TENSORRT_INCLUDE_DIR NvInfer.h)
+find_library(NVINFER_LIBRARY nvinfer)
+find_path(CUDA_INCLUDE_DIR cuda_runtime_api.h PATHS /usr/local/cuda-10.2/include)
+find_library(CUDART_LIBRARY cudart PATHS /usr/local/cuda-10.2/lib64)
+if(TENSORRT_INCLUDE_DIR AND NVINFER_LIBRARY AND CUDA_INCLUDE_DIR AND CUDART_LIBRARY)
+  target_sources(${PROJECT_NAME} PRIVATE src/tensorrt_inference.cpp)
+  target_include_directories(${PROJECT_NAME} PRIVATE ${TENSORRT_INCLUDE_DIR} ${CUDA_INCLUDE_DIR})
+  target_link_libraries(${PROJECT_NAME} PRIVATE ${NVINFER_LIBRARY} ${CUDART_LIBRARY})
+  # libnvinfer needs the driver libraries of the Jetson. PUBLIC: also to link a program with this
+  # library.
+  target_link_options(${PROJECT_NAME} PUBLIC -Wl,-rpath-link,/usr/lib/aarch64-linux-gnu/tegra)
+  target_compile_definitions(detector_node PRIVATE POSITRONIC_HAS_TENSORRT)
+endif()
+
 install(
   DIRECTORY include/
   DESTINATION include/${PROJECT_NAME}

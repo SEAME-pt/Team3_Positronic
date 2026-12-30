@@ -29,16 +29,18 @@
 #include "positronic_detector/detector_node.hpp"
 #include "positronic_detector/fake_inference.hpp"
 #include "positronic_detector/inference.hpp"
+#include "positronic_detector/tensorrt_inference.hpp"
 #include "positronic_detector/types.hpp"
 
 namespace
 {
 
-// The network of `backend`, or nullptr with the reason in `error`.
+// The network of `backend`, or nullptr with the reason in `error`. Only tensorrt uses `engine`,
+// the path of its engine file.
 // fake has the shape of yolov8n and finds nothing: it shows the topics and the timing of the
 // node with no GPU.
 std::unique_ptr<positronic_detector::Inference> make_inference(
-  const std::string & backend, std::string & error)
+  const std::string & backend, [[maybe_unused]] const std::string & engine, std::string & error)
 {
   if (backend == "fake") {
     const positronic_detector::OutputShape shape{80, 2100};
@@ -46,8 +48,12 @@ std::unique_ptr<positronic_detector::Inference> make_inference(
       320, 320, shape, std::vector<float>(shape.size(), 0.0F));
   }
   if (backend == "tensorrt") {
+#ifdef POSITRONIC_HAS_TENSORRT
+    return positronic_detector::load_tensorrt_engine(engine, error);
+#else
     error = "this build has no TensorRT: use backend:=fake";
     return nullptr;
+#endif
   }
   error = "backend must be tensorrt or fake, not " + backend;
   return nullptr;
@@ -63,8 +69,9 @@ int main(int argc, char ** argv)
     rclcpp::init(argc, argv);
     const auto node = std::make_shared<positronic_detector::DetectorNode>();
     const std::string backend = node->declare_parameter<std::string>("backend", "tensorrt");
+    const std::string engine = node->declare_parameter<std::string>("engine", "");
     std::string error;
-    auto inference = make_inference(backend, error);
+    auto inference = make_inference(backend, engine, error);
     if (!inference) {
       RCLCPP_FATAL(node->get_logger(), "No network: %s.", error.c_str());
     } else if (node->start(std::move(inference))) {

@@ -26,6 +26,7 @@ The node runs in the namespace wrist_camera, so it reads /wrist_camera/image_raw
 
 Launch arguments:
   backend:=tensorrt    tensorrt | fake (no GPU: finds nothing, publishes empty arrays)
+  engine:=<file>       the TensorRT engine file; tensorrt does not start without it
   reliable:=false      true asks for reliable images, not best effort
   timing_csv:=<file>   writes the times of each image to this file; not given: no file
 """
@@ -42,6 +43,8 @@ def generate_launch_description():
     arguments = [
         DeclareLaunchArgument('backend', default_value='tensorrt',
                               description='tensorrt or fake.'),
+        DeclareLaunchArgument('engine', default_value='',
+                              description='The TensorRT engine file.'),
         DeclareLaunchArgument('reliable', default_value='false',
                               description='true asks for reliable images.'),
         DeclareLaunchArgument('timing_csv', default_value='',
@@ -58,6 +61,7 @@ def generate_launch_description():
             'backend': LaunchConfiguration('backend'),
             'reliable': LaunchConfiguration('reliable'),
             # As text: launch refuses a name like 2026-12-30, which it reads as a date.
+            'engine': ParameterValue(LaunchConfiguration('engine'), value_type=str),
             'timing_csv': ParameterValue(LaunchConfiguration('timing_csv'), value_type=str),
         }])
     return LaunchDescription(arguments + [detector])

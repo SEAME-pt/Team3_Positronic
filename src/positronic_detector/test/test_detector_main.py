@@ -21,19 +21,23 @@
 # AI-generated (Claude, Anthropic).
 # Prompt:
 #   Write a pytest for the detector_node executable and detector.launch.py of issue #271, with
-#   no GPU. Run the installed executable: a backend that is not tensorrt or fake, the default
-#   backend in a build with no TensorRT, a threshold out of its range, a parameter of another
-#   type (10 where 10.0 is wanted) and a parameter with no value each end it with exit code 1
-#   and the reason in the output, never with a signal. The launch file asks for tensorrt,
+#   no GPU. It must pass in a build with TensorRT and in one without, and ldd says which one it
+#   is. Run the installed executable: a backend that is not tensorrt or fake, the default
+#   backend with no engine and with a file that is not an engine (without TensorRT both say
+#   that the build has none), a threshold out of its range, a parameter of another type (10
+#   where 10.0 is wanted) and a parameter with no value each end it with exit code 1 and the
+#   reason in the output, never with a signal. The launch file asks for tensorrt, no engine,
 #   best effort images and no timing file by default. Start it with backend:=fake,
-#   reliable:=true and a timing file with a date as its name: an image published on
-#   /wrist_camera/image_raw comes out on /wrist_camera/detections as an empty array with the
-#   stamp of the image, the subscription of the node is reliable, and after a SIGINT the node
-#   ends cleanly and the timing file has the header and the image.
+#   reliable:=true, and an engine and a timing file with a date as their names: the node has
+#   the name of the engine, an image published on /wrist_camera/image_raw comes out on
+#   /wrist_camera/detections as an empty array with the stamp of the image, the subscription of
+#   the node is reliable, and after a SIGINT the node ends cleanly and the timing file has the
+#   header and the image.
 
 """Check the detector executable and its launch file, with the fake network."""
 
 import os
+import re
 import signal
 import subprocess
 import time
@@ -41,6 +45,7 @@ import time
 from ament_index_python.packages import get_package_prefix
 import pytest
 import rclpy
+from rclpy.parameter_client import AsyncParameterClient
 from rclpy.qos import QoSReliabilityPolicy
 from sensor_msgs.msg import Image
 from vision_msgs.msg import Detection2DArray
@@ -59,9 +64,15 @@ def run(*command):
     return done.returncode, done.stdout
 
 
+# The reason for every engine in a build without TensorRT, None in a build with it.
+NO_TENSORRT = (
+    None if 'libnvinfer' in run('ldd', EXECUTABLE)[1] else 'this build has no TensorRT')
+
+
 @pytest.mark.parametrize('parameters, reason', [
     (['backend:=onnx'], 'backend must be tensorrt or fake, not onnx'),
-    ([], 'this build has no TensorRT'),
+    ([], NO_TENSORRT or "engine '': the file cannot be read"),
+    ([f'engine:={__file__}'], NO_TENSORRT or f"engine '{__file__}': TensorRT cannot load it"),
     (['backend:=fake', 'score_threshold:=1.5'], 'score_threshold (1.5'),
     (['backend:=fake', 'stats_period_s:=10'], "'stats_period_s' has invalid type"),
     (['backend'], "rule: '-p backend'"),
@@ -77,9 +88,9 @@ def test_node_that_cannot_start_ends_with_1_and_the_reason(parameters, reason):
 def test_launch_defaults():
     """Check the defaults: with the fake, the node would report no object for every image."""
     _, output = run('ros2', 'launch', 'positronic_detector', 'detector.launch.py', '--show-args')
-    assert "(default: 'tensorrt')" in output
-    assert "(default: 'false')" in output
-    assert "(default: '')" in output
+    defaults = dict(re.findall(r"'(\w+)':.*?\(default: '(.*?)'\)", output, re.DOTALL))
+    assert defaults == {
+        'backend': 'tensorrt', 'engine': '', 'reliable': 'false', 'timing_csv': ''}, output
 
 
 def image(stamp_sec):
@@ -102,7 +113,8 @@ def test_launch_gives_an_empty_array_for_an_image(tmp_path):
     # Not interactive: the launch then sends the SIGINT it gets to the node.
     launch = subprocess.Popen(
         ['ros2', 'launch', '--noninteractive', 'positronic_detector', 'detector.launch.py',
-         'backend:=fake', 'reliable:=true', f'timing_csv:={timing.name}'],
+         'backend:=fake', 'engine:=2027-01-02', 'reliable:=true',
+         f'timing_csv:={timing.name}'],
         cwd=tmp_path, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         node = rclpy.create_node('detector_main_test')
@@ -118,6 +130,11 @@ def test_launch_gives_an_empty_array_for_an_image(tmp_path):
             publisher.publish(image(42))
             rclpy.spin_once(node, timeout_sec=0.1)
             subscriptions = node.get_subscriptions_info_by_topic('/wrist_camera/image_raw')
+        client = AsyncParameterClient(node, '/wrist_camera/detector')
+        client.wait_for_services(end - time.monotonic())
+        engine = client.get_parameters(['engine'])
+        rclpy.spin_until_future_complete(
+            node, engine, timeout_sec=max(0.0, end - time.monotonic()))
     finally:
         rclpy.shutdown()
         # Only to the launch: a second SIGINT kills a node that is already on its way out.
@@ -129,6 +146,8 @@ def test_launch_gives_an_empty_array_for_an_image(tmp_path):
     assert list(received[0].detections) == []
     assert [info.qos_profile.reliability for info in subscriptions] == [
         QoSReliabilityPolicy.RELIABLE]
+    assert engine.done(), output
+    assert [value.string_value for value in engine.result().values] == ['2027-01-02']
     assert '[detector_node-1]: process has finished cleanly' in output
     header, *rows = timing.read_text(encoding='utf-8').splitlines()
     assert header.startswith('stamp_s,')
